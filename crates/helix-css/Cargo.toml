@@ -1,0 +1,14 @@
+[package]
+name = "helix-css"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Independent, safe, zero-external-dependency CSS Syntax Level 3, Selectors Level 4, Color Level 4, and Property Registry crate for Helix Engine."
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+
+[lints]
+workspace = true
