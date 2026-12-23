@@ -494,3 +494,53 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: Delivers safe, spec-aligned script classification and ordering without faking module semantics or risking worker-thread JS execution.
 - **Trade-offs**: Scripts run after initial HTML parse rather than suspending the tokenizer mid-stream; `document.write()` is not yet supported.
 - **Testing Requirements**: Script discovery & MIME tests, classic vs `defer` execution order test, 404/network error diagnostic test, `type="module"` non-execution test, and remote→`file://` script security block test.
+
+---
+
+## ADR-0033: Shared `Rc<RefCell<Document>>` Single-Source-of-Truth DOM Bridge & Granular Rendering Invalidation
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: Phase 9's `DocumentJsRuntime` had no live access to `helix_dom::Document`. Copying the DOM into JS objects would violate the single-source-of-truth requirement and desync rendering.
+- **Selected Approach**: Store `Document` inside `Rc<RefCell<Document>>` shared between `ActiveDocumentData` (`helix-runtime`) and `DomHostState` (`helix-js-runtime`). Keep `BrowserRuntime::document(&self) -> Option<std::cell::Ref<'_, Document>>` for backward compatibility. Track granular `DomInvalidationFlags` (`style`, `layout`, `paint`, `title`, `stylesheets`) and add `FrameUpdateKind::StyleAndPaint` alongside cached parsed `Vec<Stylesheet>` so paint-only inline style mutations avoid reparsing stylesheets or unnecessarily re-running layout.
+- **Reasons**: Zero DOM duplication, zero `unsafe`, minimal churn on existing Phase 8–9 callers, and accurate incremental rendering invalidation.
+- **Trade-offs**: Runtime borrow discipline requires every bridge closure to drop `RefCell` borrows strictly before returning to JS.
+- **Testing Requirements**: DOM mutation visibility tests from both JS and Rust, paint-only vs layout invalidation tests, and repeated navigation borrow safety tests.
+
+---
+
+## ADR-0034: Private Bootstrap Hooks, Generational Arena Handles, and `WeakRef`/`FinalizationRegistry` Wrapper Identity
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: Exposing internal Rust bridge callbacks on `globalThis` pollutes the web namespace, and creating a new JS wrapper per `querySelector` breaks object identity (`document.body === document.querySelector("body")`) and leaks memory if cached strongly.
+- **Selected Approach**: Add `JsRealm::install_host_bootstrap` and `JsRealm::invoke_hook` backed by a private `Option<Persistent<Object<'static>>>` dropped strictly **before** `Context` and `Runtime`. Back every host object with generational `HostObjectRegistry` handles (`(slot << 32) | generation`), interned per `(HostObjectTag, target_id)`. Cache JS wrappers in `Map<keyStr, WeakRef<wrapper>>` paired with `FinalizationRegistry` notifying Rust on GC reclamation.
+- **Reasons**: Zero `__helix_*` globals on `window`, exact DOM wrapper identity, GC-reclaimable caches, and safe use-after-dispose rejection on document teardown.
+- **Trade-offs**: Slight indirection through the private JS bootstrap object; requires strict drop ordering in `JsRealm::dispose()`.
+- **Testing Requirements**: Identity equality tests, expando persistence, zero leaked globals test, GC collection stress test, and post-dispose stale handle rejection tests.
+
+---
+
+## ADR-0035: Unified Event Loop Integration for Timers, Microtasks, MutationObserver & Native Input
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: Running separate event loops or per-timer OS threads causes race conditions, stale callbacks after navigation, and inconsistent ordering between `Promise.then`, `queueMicrotask`, `MutationObserver`, `setTimeout`, and native input events.
+- **Selected Approach**: Keep `helix-window`'s single `winit 0.30` event loop, switching `about_to_wait` to `ControlFlow::WaitUntil(deadline)` when `BrowserRuntime::next_timer_deadline()` is `Some`. Store timers in per-document `TimerQueue` (HTML §8.6 4ms clamp for nesting > 5). Deliver `MutationObserver` records strictly at microtask checkpoints. Dispatch both JS `dispatchEvent` and native input events through step-based `helix_events::EventTargetState` bridge calls so JS callbacks never re-enter `ctx.with()` or hold `RefCell` borrows.
+- **Reasons**: Deterministic HTML §8.1 task/microtask ordering, zero per-timer threads, automatic cleanup on navigation/disposal, and unified event propagation.
+- **Trade-offs**: Timer precision depends on OS/event-loop wake latency (same as desktop browsers).
+- **Testing Requirements**: Ordering tests (`sync` → `Promise`/`queueMicrotask`/`MutationObserver` → `setTimeout(0)`), nested timer clamping, cancellation on navigation, capture/target/bubble + `once` + `passive` + `preventDefault` native click integration tests.
+
+---
+
+## ADR-0036: Fail-Closed Fetch Subset & Resumable `IncrementalHtmlParser` (`document.write`)
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: Web pages expect `fetch()` (including `POST` and `AbortController`) and parser-blocking `<script>` / `document.write()` semantics, without compromising security (SOP/CORS, `file://` isolation) or allowing runaway HTML/script re-entrancy.
+- **Selected Approach**:
+  1. Extend `helix-network` with `HttpMethod::Post`, `ResourceKind::Fetch`, header/body validation (rejecting forbidden headers), and explicit SOP/CORS gating: Same-Origin allowed; Cross-Origin requires `Access-Control-Allow-Origin` matching `*` or serialized document origin; no automatic cookies; `file://` blocked from `http(s)`/`about:blank`. Execute requests strictly on the existing worker pool and resolve JS Promises on the main thread.
+  2. Convert `helix-html::Tokenizer` input to `Cow<'a, str>` and add `IncrementalHtmlParser<S>` + `SharedDocSink` so inline classic scripts execute at the exact parse position, `document.write()` splices directly at tokenizer cursor `pos` (bounded by `max_document_write_depth = 16` and `max_input_bytes`), and external parser-blocking scripts pause/resume cleanly or abort on navigation.
+- **Reasons**: Real interactive web behavior with fail-closed security and zero fake DOM appending.
+- **Trade-offs**: Full cookie jar, streaming bodies, and `document.open()` replacement remain deferred to later phases.
+- **Testing Requirements**: GET/POST/JSON/`ArrayBuffer` fetch tests, `AbortController` pre-abort and in-flight abort tests, SOP/CORS allow & reject tests, `document.write()` insertion-point ordering tests, nested depth cap tests, and navigation cancellation during paused external script load.
