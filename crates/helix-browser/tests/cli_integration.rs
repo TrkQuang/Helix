@@ -1,0 +1,40 @@
+//! Integration tests for the `helix` CLI binary.
+
+use std::process::Command;
+
+fn helix_bin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_helix"))
+}
+
+#[test]
+fn cli_version_exits_zero() {
+    let output = helix_bin().arg("--version").output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("helix-engine 0.1.0"));
+}
+
+#[test]
+fn cli_info_exits_zero() {
+    let output = helix_bin().arg("info").output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("helix-core"));
+    assert!(stdout.contains("helix-html"));
+}
+
+#[test]
+fn cli_self_check_exits_zero() {
+    let output = helix_bin().arg("self-check").output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("PASS"));
+}
+
+#[test]
+fn cli_unknown_command_exits_nonzero() {
+    let output = helix_bin().arg("unknown-cmd").output().unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unknown-cmd"));
+}

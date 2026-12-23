@@ -1,0 +1,18 @@
+[package]
+name = "helix-browser"
+description = "Executable shell and CLI for Helix Engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "helix"
+path = "src/main.rs"
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+
+[lints]
+workspace = true
