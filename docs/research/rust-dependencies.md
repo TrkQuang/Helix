@@ -17,7 +17,7 @@ Every candidate crate is evaluated on:
 
 | Crate | Observed Version | License | Architectural Role | Helix Classification | Notes / Rationale |
 |-------|------------------|---------|--------------------|----------------------|-------------------|
-| `wgpu` | `31.0.1` | `MIT OR Apache-2.0` | Cross-platform GPU abstraction (WebGPU/Vulkan/DX12/Metal) | **Candidate (Phase 7)** | Strong fit for `helix-gpu`; avoids raw per-OS GPU API maintenance. Heavy compile — keep out of Phase 1–6 builds. |
+| `wgpu` | `31.0.x` | `MIT OR Apache-2.0` | Cross-platform GPU abstraction (WebGPU/Vulkan/DX12/Metal/GLES) | **Adopted (Phase 7, isolated in `helix-gpu`)** | Encapsulated strictly inside `helix-gpu` (ADR-0020); MSRV `1.87.0`; no extra runtime crates (`pollster`/`bytemuck`). |
 | `tiny-skia` | `0.12.0` | `BSD-3-Clause` | Pure-Rust 2D software path rasterizer | **Rejected (Phase 6)** | Helix implements an independent `#![forbid(unsafe_code)]` CPU software rasterizer directly against CSS geometry specs (ADR-0019). |
 | `cosmic-text` | `0.19.0` | `MIT` | Pure-Rust text shaping, BiDi, font fallback, layout | **Alternative (Deferred)** | Editor/terminal oriented (`fontdb`/`ttf-parser`/`harfrust`/`swash`); `parley` preferred for web inline boxes (ADR-0014, ADR-0018). |
 | `parley` | `0.14.0` | `MIT OR Apache-2.0` | Rich text layout & shaping (`fontique`/`skrifa`/`harfrust`/`ICU4X`) | **Adopted (Phase 6 — `helix-paint`)** | Encapsulated behind `ParleyTextShaper` adapter (ADR-0018); MSRV `1.96`, compatible with `rustc 1.100.1`. |

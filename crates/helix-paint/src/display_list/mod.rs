@@ -37,6 +37,15 @@ impl DisplayList {
         }
     }
 
+    /// Constructs a [`DisplayList`] from prebuilt items (used by backend tests and fuzzing).
+    pub fn from_items(
+        items: Vec<DisplayItem>,
+        viewport: Size,
+        stacking_context_count: usize,
+    ) -> Self {
+        Self::new(items, viewport, stacking_context_count)
+    }
+
     /// Returns the ordered slice of [`DisplayItem`]s.
     pub fn items(&self) -> &[DisplayItem] {
         &self.items

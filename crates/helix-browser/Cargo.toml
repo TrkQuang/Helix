@@ -16,6 +16,7 @@ helix-core = { path = "../helix-core" }
 helix-css = { path = "../helix-css" }
 helix-dom = { path = "../helix-dom" }
 helix-events = { path = "../helix-events" }
+helix-gpu = { path = "../helix-gpu" }
 helix-html = { path = "../helix-html" }
 helix-layout = { path = "../helix-layout" }
 helix-paint = { path = "../helix-paint" }

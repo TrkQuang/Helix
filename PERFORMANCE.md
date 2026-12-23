@@ -183,3 +183,69 @@ stage_png_encode_400x300   :  1376.61 us/op (2020 B)
 ```
 
 *Notes:* First-pass correctness-focused CPU software baseline (zero SIMD, single-threaded). `tmp` reflects peak per-frame offscreen opacity layer scratch bytes; persistent glyph-cache memory is tracked on `ParleyTextShaper::cached_glyph_bytes()`. Heap allocation counts are omitted under `#![forbid(unsafe_code)]`.
+
+## Measured Phase 7 Baseline (`helix-gpu`, `wgpu 31.0.1`)
+
+Executed on `2026-12-23` via `cargo run --release --example gpu_bench -p helix-gpu` (compile time `8m 24s` on `jobs = 2`).
+
+**Actual Phase 7 Benchmark Host Environment** (different from Phase 1–6 host):
+- **CPU**: `AMD Ryzen 5 4600H with Radeon Graphics` (12 logical processors)
+- **GPUs**: `AMD Radeon(TM) Graphics` (iGPU, 512 MiB reported) & `NVIDIA GeForce GTX 1650` (dGPU, 4 GiB reported)
+- **Toolchain**: `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), WinLibs MinGW-W64 GCC 16.2.0, `d3d12.dll` & `vulkan-1.dll`
+
+*Notes:* GlobalAlloc heap counts omitted (`#![forbid(unsafe_code)]`); `driver_reported_memory_bytes = None` on standard WebGPU. GPU `ts` is real hardware timestamp query time (`RenderPassTimestampWrites`).
+
+### `Auto` Policy — `AMD Radeon(TM) Graphics` (`IntegratedGpu`, `Dx12`)
+- **Cold adapter discovery**: `1978.18 ms` (6 adapters)
+- **Cold device + glyph atlas init**: `585.82 ms`
+- **Cold first frame (4 pipeline compiles + upload + submit + readback)**: `490.46 ms`
+
+```text
+Workload               |  CPU ms |  GPU ms | GPU/noRB |    enc |    upl |    sub |     rb |     ts | draws |   trk B |   est B |  png ms
+--------------------------------------------------------------------------------------------------------------------------------------
+1_small_page           |    3.48 |    1.60 |    1.17 |   0.06 |   0.08 |   0.52 |   0.43 |   0.06 |     3 | 1532416 | 1590016 |    1.61
+2_nested_blocks        |   21.42 |   24.40 |   23.24 |   0.11 |   0.16 |   1.42 |   1.16 |   0.53 |    33 | 2800128 | 2857728 |    5.41
+3_text_heavy           |   57.78 |   69.08 |   68.05 |   0.08 |   0.14 |   0.91 |   1.04 |   0.19 |     2 | 3062272 | 3119872 |    8.16
+4_flex_dashboard       |   27.73 |   22.23 |   20.09 |   0.13 |   0.19 |   1.61 |   2.14 |   0.47 |    49 | 4606464 | 4725504 |    8.63
+5_positioning_heavy    |    4.71 |    1.17 |    0.76 |   0.07 |   0.06 |   0.57 |   0.41 |   0.07 |    60 | 5224960 | 5384960 |    2.09
+6_surface_720p         |   51.39 |    4.83 |    2.25 |   0.11 |   0.17 |   1.64 |   2.58 |   0.86 |     2 | 8911360 | 9071360 |    9.76
+7_surface_1080p        |  137.32 |   10.11 |    3.48 |   0.20 |   0.29 |   2.37 |   6.63 |   1.47 |     2 | 17205760 | 17365760 |   20.93
+8_large_surface_1440p  |  224.51 |   12.57 |    4.72 |   0.29 |   0.34 |   3.16 |   7.85 |   1.98 |     2 | 31951360 | 32111360 |   35.00
+9_many_rectangles      |    8.85 |    2.09 |    1.18 |   0.09 |   0.14 |   0.69 |   0.91 |   0.07 |     1 | 33208832 | 33368832 |    3.87
+10_many_rounded_rects  |   12.40 |    2.05 |    1.13 |   0.10 |   0.13 |   0.66 |   0.92 |   0.11 |     1 | 33274368 | 33434368 |   10.13
+11_nested_clipping     |   67.61 |    1.17 |    0.75 |   0.06 |   0.06 |   0.58 |   0.41 |   0.17 |    24 | 33274368 | 33434368 |    1.49
+12_many_glyphs         |   11.03 |   12.73 |   11.54 |   0.08 |   0.11 |   0.90 |   1.20 |   0.20 |     2 | 33274368 | 33434368 |    5.69
+13_multiple_layers     |   27.88 |    2.83 |    2.08 |   0.25 |   0.19 |   1.55 |   0.74 |   0.41 |    24 | 35680512 | 36082432 |    3.32
+
+Pipeline cache: hit_rate=99.58%
+Glyph atlas: hits=23896 misses=103 resets=0 cached=103 uploaded=7562 B atlas_gpu=1048576 B
+Memory accounting: live_tex=22 live_buf=37 peak_tracked=35680512 B peak_staging=32505856 B evictions=0 driver_reported=None
+```
+
+### `HighPerformance` Policy — `NVIDIA GeForce GTX 1650` (`DiscreteGpu`, `Dx12`)
+- **Cold adapter discovery**: `1021.73 ms` (6 adapters)
+- **Cold device + glyph atlas init**: `611.98 ms`
+- **Cold first frame**: `496.36 ms`
+
+```text
+Workload               |  CPU ms |  GPU ms | GPU/noRB |    enc |    upl |    sub |     rb |     ts | draws |   trk B |   est B |  png ms
+--------------------------------------------------------------------------------------------------------------------------------------
+1_small_page           |    3.73 |    1.67 |    1.26 |   0.12 |   0.14 |   0.44 |   0.41 |   0.03 |     3 | 1532416 | 1590016 |    1.84
+2_nested_blocks        |   21.49 |   23.61 |   22.59 |   0.13 |   0.18 |   0.71 |   1.02 |   0.11 |    33 | 2800128 | 2857728 |    5.43
+3_text_heavy           |   58.05 |   69.41 |   68.37 |   0.13 |   0.16 |   0.65 |   1.04 |   0.02 |     2 | 3062272 | 3119872 |    8.73
+4_flex_dashboard       |   27.97 |   16.17 |   14.96 |   0.12 |   0.16 |   0.73 |   1.21 |   0.10 |    49 | 4606464 | 4725504 |    7.16
+5_positioning_heavy    |    4.42 |    1.28 |    0.81 |   0.12 |   0.11 |   0.50 |   0.47 |   0.04 |    60 | 5224960 | 5384960 |    2.22
+6_surface_720p         |   50.28 |    6.46 |    2.47 |   0.19 |   0.26 |   1.63 |   3.99 |   1.08 |     2 | 8911360 | 9071360 |    8.84
+7_surface_1080p        |  114.78 |   14.07 |    4.92 |   0.26 |   0.35 |   3.78 |   9.14 |   2.66 |     2 | 17205760 | 17365760 |   19.42
+8_large_surface_1440p  |  200.69 |   23.44 |    8.06 |   0.40 |   0.51 |   6.32 |  15.38 |   4.67 |     2 | 31951360 | 32111360 |   36.74
+9_many_rectangles      |    8.90 |    3.26 |    1.81 |   0.16 |   0.19 |   1.17 |   1.45 |   0.07 |     1 | 33208832 | 33368832 |    4.00
+10_many_rounded_rects  |   12.43 |    3.11 |    1.73 |   0.13 |   0.16 |   1.20 |   1.38 |   0.17 |     1 | 33274368 | 33434368 |   10.48
+11_nested_clipping     |   65.44 |    2.75 |    1.92 |   0.11 |   0.10 |   1.62 |   0.83 |   0.52 |    24 | 33274368 | 33434368 |    1.55
+12_many_glyphs         |   11.29 |   14.13 |   12.26 |   0.12 |   0.16 |   1.62 |   1.88 |   0.20 |     2 | 33274368 | 33434368 |    6.03
+13_multiple_layers     |   26.60 |    4.39 |    3.21 |   0.37 |   0.32 |   2.42 |   1.18 |   0.66 |    24 | 35680512 | 36082432 |    3.34
+```
+
+*Key measured findings:*
+- **Sustained 60 fps target (`< 16.6 ms`) achieved**: Every non-text-shaping-bound workload including `1080p` (**10.11 ms** w/ readback, **1.47 ms** GPU `ts`) and `1440p` (**12.57 ms** w/ readback, **1.98 ms** GPU `ts`) stays under `16.6 ms` on the integrated Radeon GPU.
+- **Integrated vs discrete trade-off verified (ADR-0021)**: Unified memory gives the iGPU nearly **2× faster readback** at 1440p (`7.85 ms` vs `15.38 ms` PCIe transfer on GTX 1650).
+- **Text-heavy bottleneck identified honestly**: On `3_text_heavy`, actual GPU shader execution is `0.19 ms` (`0.02 ms` on GTX 1650) while total frame time is `~69 ms` due to uncached per-frame Parley CPU shaping.

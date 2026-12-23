@@ -26,7 +26,7 @@ flowchart LR
     Sec -.-> Dom
 ```
 
-*Note: Active crates as of Phase 6 are `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, and `helix-browser`. See ADR-0009, ADR-0010, ADR-0013–0015, and ADR-0016–0019 for the strictly acyclic dependency graph.*
+*Note: Active crates as of Phase 7 are `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, `helix-gpu`, and `helix-browser`. See ADR-0009, ADR-0010, ADR-0013–0015, ADR-0016–0019, and ADR-0020–0023 for the strictly acyclic dependency graph.*
 
 ## 3. Target Crate Dependency DAG
 
@@ -47,8 +47,8 @@ All crate dependencies flow strictly downward toward `helix-core`. Cyclic depend
 | **L4** | `helix-layout` | **Phase 5 (Active)** | `BoxTree`, `FragmentTree`, box model, BFC, IFC, text metrics abstraction, Flexbox Level 1, positioning, overflow, intrinsic sizing, incremental layout | `helix-core`, `helix-dom`, `helix-css`, `helix-html`, `helix-style` |
 | **L4** | `helix-js` | Planned (Phase 8–9) | Lexer, parser, AST, bytecode VM, GC, realms, promises, DOM bindings | `helix-core`, `helix-dom`, `helix-events`, `helix-security` |
 | **L5** | `helix-paint` | **Phase 6 (Active)** | Backend-agnostic `DisplayList`, CSS 2.2 Appendix E stacking contexts, clipping/transforms, mitered borders/`border-radius`, CPU `SoftwareRasterizer`, `parley 0.14`/`swash 0.2` text shaping, `png 0.18` codec | `helix-core`, `helix-css`, `helix-style`, `helix-layout` |
-| **L6** | `helix-gpu` | Planned (Phase 7) | GPU-accelerated compositing and frame scheduling via `wgpu` | `helix-core`, `helix-paint` |
-| **L7** | `helix-browser` | **Phase 1–6 (Active)** | Executable CLI (`self-check`, `parse-html`, `parse-fragment`, `parse-css`, `inspect-dom`, `compute-style`, `layout`, `inspect-layout`, `inspect-paint`, `render`) | `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint` |
+| **L6** | `helix-gpu` | **Phase 7 (Active)** | `wgpu 31` hardware-accelerated rendering backend, adapter discovery/recovery, resource pools/budget, 4 WGSL pipelines (rect/border/glyph/layer), scissor-first clipping, `R8Unorm` glyph atlas, aligned readback, CPU fallback engine | `helix-core`, `helix-css`, `helix-paint` |
+| **L7** | `helix-browser` | **Phase 1–7 (Active)** | Executable CLI (`self-check`, `parse-*`, `inspect-*`, `compute-style`, `layout`, `render --backend cpu\|gpu\|auto`, `gpu-info`) | `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, `helix-gpu` |
 
 ## 4. Core Architectural Invariants
 

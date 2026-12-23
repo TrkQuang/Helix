@@ -9,5 +9,6 @@ Pure-`std` release microbenchmarks live inside their owning crates to keep core 
 - **Phase 4 (`helix-style`)**: `cargo run --release --example style_bench -p helix-style`
 - **Phase 5 (`helix-layout`)**: `cargo run --release --example layout_bench -p helix-layout`
 - **Phase 6 (`helix-paint`)**: `cargo run --release --example paint_bench -p helix-paint`
+- **Phase 7 (`helix-gpu`)**: `cargo run --release --example gpu_bench -p helix-gpu` (supports optional `high-power` / `low-power` / `software` arg)
 
 Recorded baseline results are tracked in [../PERFORMANCE.md](../PERFORMANCE.md). Statistical benchmarking via `criterion` remains optional for deeper regression analysis.

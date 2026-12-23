@@ -299,3 +299,60 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: CSS boxes, rounded-rectangle SDF masks, diagonal mitered 4-side borders, clip stacks, and Porter-Duff `source-over` compositing are compact, deterministic, and directly auditable against W3C specs. `png 0.18` provides mature, OSS-Fuzz-hardened pure-Rust DEFLATE/CRC32/PNG coding without reinventing compression.
 - **Trade-offs**: General-purpose Bézier path rasterization (needed later for `<svg>` / `clip-path`) is deferred until required.
 - **Testing Requirements**: Exact pixel boundary tests, nested clip tests, Porter-Duff alpha tests, opacity group layer tests, rounded-rect & 4-color mitered border tests, PNG lossless round-trip tests, and analytical reference pixel-diff tests.
+
+---
+
+## ADR-0020: Adopting `wgpu 31` Encapsulated Inside `helix-gpu` with Zero Extra Runtime Dependencies
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Phase 7 requires a real, cross-platform, hardware-accelerated GPU rendering backend capable of running headless on Windows (DX12 / Vulkan) and future desktop/web targets without violating `#![forbid(unsafe_code)]`, introducing browser-engine dependencies, or bloating the dependency graph with helper crates (`pollster`, `bytemuck`).
+- **Relevant Specification**: W3C WebGPU (`https://www.w3.org/TR/webgpu/`), WGSL (`https://www.w3.org/TR/WGSL/`).
+- **Available Approaches**:
+  1. Direct raw Vulkan/DX12 bindings (high maintenance, extensive `unsafe`).
+  2. Adopt `wgpu = "31"` plus `pollster` and `bytemuck`.
+  3. Adopt `wgpu = "31"` (`MIT OR Apache-2.0`, MSRV `1.87.0`) strictly inside `crates/helix-gpu`, paired with a tiny pure-`std` `block_on` (`std::task::Wake` + `thread::park`) and explicit little-endian `ByteWriter` serialization (zero `unsafe`, zero extra crates).
+- **Selected Approach**: Option 3.
+- **Reasons**: Keeps `wgpu` completely isolated behind `helix-gpu`, preserves `#![forbid(unsafe_code)]` across the entire workspace, compiles cleanly on `x86_64-pc-windows-gnu` (WinLibs provides `libd3d12.a`, `libdxgi.a`, `libd3dcompiler.a`), and avoids unnecessary third-party crates.
+- **Trade-offs**: `wgpu` increases compile time and initial download size; explicit `ByteWriter` packing requires keeping Rust field order strictly synchronized with WGSL struct layouts (verified by layout unit tests).
+- **Testing Requirements**: Unit tests for byte layout & `block_on`, real hardware adapter/device initialization tests, and strict zero-`wgpu` leakage across Phase 1–6 crates.
+
+---
+
+## ADR-0021: Multi-Adapter Selection Policy (`Auto` Prefers Integrated GPU) & Device-Loss Recovery
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Modern laptops frequently expose both an integrated GPU (low power, unified memory, lower wake overhead) and a discrete GPU (higher peak throughput, higher power/wakeup cost), or only a software adapter. Hardcoding `HighPerformance` wastes battery and can cause longer startup on light browser workloads.
+- **Selected Approach**: Expose `AdapterPreference::{Auto, HighPerformance, LowPower, SoftwareFallback}` and `BackendPreference::{All, Vulkan, Dx12, Metal, Gl}`. Default `Auto` prefers a capable `IntegratedGpu` over `DiscreteGpu` (filtering out adapters lacking `rgba8_unorm_renderable`). `GpuContext` attaches non-panicking `set_device_lost_callback` and `on_uncaptured_error` hooks and exposes `recover()` to rebuild device, queue, and pools cleanly.
+- **Reasons**: Matches browser power/memory efficiency goals while allowing users and benchmarks to explicitly opt into discrete GPU (`--adapter high-power`) or software fallback (`--adapter software`).
+- **Trade-offs**: Integrated GPUs have lower peak raster fill rate than discrete GPUs on extreme workloads.
+- **Testing Requirements**: Pure unit tests covering all 4 selection policies, backend tie-breaking, missing renderability filtering, and real dual-GPU enumeration verification on host hardware.
+
+---
+
+## ADR-0022: Premultiplied-Alpha `Rgba8Unorm` GPU Targets & Un-premultiply Readback for CPU Parity
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: `helix-paint::SoftwareRasterizer` composites straight-alpha RGBA8 pixels using Porter-Duff `source-over`, whereas hardware blending on GPUs operates cleanly and associatively in premultiplied alpha—especially across intermediate offscreen opacity layers.
+- **Relevant Specification**: CSS Compositing and Blending Level 1 §3.2 (`https://www.w3.org/TR/compositing-1/`).
+- **Selected Approach**: All GPU render targets and offscreen compositing layers use `Rgba8Unorm` storing premultiplied alpha with `wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING`. WGSL shaders emit `vec4(rgb * a, a)`. `readback.rs` un-premultiplies back to straight-alpha RGBA8 when producing a `PixelBuffer`.
+- **Reasons**: Eliminates dark-fringe interpolation bugs, makes nested offscreen layer compositing algebraically equivalent to straight-alpha Porter-Duff `source-over`, and keeps `helix-paint::PixelBuffer` format unchanged.
+- **Trade-offs**: 8-bit quantization of intermediate premultiplied pixels can introduce `±1..2` LSB rounding differences vs floating-point CPU math on translucent overlaps.
+- **Testing Requirements**: CPU/GPU parity tests verifying exact match (`tol = 0`) on opaque solid colors/rectangles and tight bounded tolerances (`tol = 2..3`) on translucent blending, rounded corners, borders, layers, and text.
+
+---
+
+## ADR-0023: Instanced GPU Batching, Scissor-First Clipping & Content-Hashed `R8Unorm` Glyph Atlas
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Drawing one WebGPU draw call per DOM primitive or allocating an offscreen texture per clip region creates severe CPU/GPU overhead, while CSS border instances exceed WebGPU's 16-attribute vertex limit if packed as vertex attributes.
+- **Selected Approach**:
+  1. Compile `DisplayList` into coalesced instanced batches across 4 WGSL pipelines: `rect.wgsl`, `border.wgsl` (read-only storage buffer indexed by `@builtin(instance_index)`), `glyph.wgsl`, and `layer.wgsl`.
+  2. Use hardware `set_scissor_rect` for rectangular clips with zero offscreen textures; store rounded clips in a 32-slot uniform table evaluated inside fragment shaders.
+  3. Pack `ShapedGlyphBitmap` alpha masks from `helix-paint::TextShaper` into a content-hashed `R8Unorm` shelf-packed `GlyphAtlas` with 1-px transparent gutters and safe batch-flush reset on overflow.
+- **Reasons**: Maximizes GPU batching efficiency, guarantees compatibility with WebGPU minimum vertex attribute limits across DX12/Vulkan/Metal, avoids unnecessary offscreen allocations, and reuses `ParleyTextShaper` identically to Phase 6.
+- **Trade-offs**: Rounded clip depth within a single frame is capped by the 32-slot uniform table (falling back to safe flush/limit check when exceeded); very large glyphs exceeding atlas dimensions are skipped with diagnostics rather than panicking.
+- **Testing Requirements**: Batch coalescing unit tests, glyph atlas shelf packing/hit/reset tests, oversized glyph safety test, and multi-frame leak/reuse tests.
