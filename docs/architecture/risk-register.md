@@ -1,0 +1,13 @@
+# Technical Risk Register
+
+| ID | Risk | Affected Phases | Severity | Likelihood | Mitigation Strategy |
+|----|------|-----------------|----------|------------|---------------------|
+| **R-01** | **HTML5 Parser Complexity & Reentrancy** (80+ tokenizer states, adoption agency, foster parenting, `document.write`) | 2, 9 | High | High | Implement state machines strictly from WHATWG §13.2; drive correctness via `html5lib-tests`; keep reentrancy hooks explicit; fuzz early with bounded `DiagnosticSink` and `ResourceLimits`. |
+| **R-02** | **DOM / JS Garbage Collection Cycles** (closures retaining DOM nodes retained by listeners/tree) | 8, 9 | Critical | High | Keep DOM nodes in generational `Arena<T>` (`helix-core::arena`) with generation-checked handles; design JS GC root/wrapper tracing boundary upfront in Phase 8 before exposing DOM bindings in Phase 9. |
+| **R-03** | **CSS Cascade & Invalidation Performance** (restyle storms on large DOM mutations) | 4, 5, 13 | High | Medium | Right-to-left selector matching, interned `Atom` comparisons, bloom/tag-name bucketing, and dirty-bit tracking before attempting parallel styling. |
+| **R-04** | **Unicode, Complex Script Shaping & BiDi** (HarfBuzz-level shaping, ligatures, RTL text, emoji) | 5, 6 | High | High | Isolate text shaping behind a clean trait in `helix-layout`/`helix-paint`; evaluate `cosmic-text` vs `parley` rather than hand-rolling OpenType shaping. |
+| **R-05** | **Cross-Platform Sandboxing Divergence** (Windows AppContainer/Job vs Linux seccomp/Landlock vs macOS Seatbelt) | 11 | Critical | Medium | Design a platform-agnostic `SandboxPolicy` + typed IPC broker interface first; validate each OS backend independently and never claim sandboxing on a platform where it isn't verified. |
+| **R-06** | **Low-RAM Development Host (7.63 GB RAM)** (OOM during parallel rustc builds of `wgpu`/`tokio`) | 1–13 | Medium | High | Cap Cargo build jobs to `2` in `.cargo/config.toml`; keep `helix-core` dependency-free; defer heavy GPU/async crates until Phases 7 and 10. |
+| **R-07** | **Windows GNU vs MSVC Ecosystem Friction** (some native crates assume MSVC SDK/libs) | 7, 10, 11 | Medium | Medium | Prefer pure-Rust crates (`rustls`, `tiny-skia`, `cosmic-text`); test Windows GNU linkage whenever adopting a new crate. |
+| **R-08** | **Spec Drift & Incomplete Compatibility Claims** | 2–13 | Medium | Medium | Track exact spec versions and access dates in `docs/research/`; tie every compatibility claim to reproducible WPT / Test262 pass counts. |
+| **R-09** | **Hostile Input DoS (Deep nesting, giant stylesheets, quadratic layout)** | 2, 4, 5, 11 | High | High | Enforce `helix-core::limits::ResourceLimits` consistently across parsing, styling, and layout; fuzz parsers continuously. |

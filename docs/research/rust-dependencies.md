@@ -1,0 +1,45 @@
+# Rust Dependencies & Licensing Evaluation
+
+- **Access Date**: 2026-12-23
+- **Sources**: Official crates.io metadata queried on `2026-12-23`.
+- **Policy**: `helix-core` and `helix-browser` have **zero third-party dependencies in Phase 1**. Core browser algorithms (HTML parser, DOM, CSS parser, style cascade, layout, JS VM) are implemented independently (see ADR-0003 & ADR-0004).
+
+## Evaluation Criteria
+
+Every candidate crate is evaluated on:
+1. Maintenance status & ecosystem adoption.
+2. License compatibility (`MIT`, `Apache-2.0`, `BSD-3-Clause`, `ISC` preferred; `MPL-2.0` flagged for explicit review).
+3. Security posture & `unsafe` footprint.
+4. Compilation cost & memory overhead (critical on 8 GB RAM host).
+5. Alignment with Helix's independence goals.
+
+## Candidate Dependency Matrix
+
+| Crate | Observed Version | License | Architectural Role | Helix Classification | Notes / Rationale |
+|-------|------------------|---------|--------------------|----------------------|-------------------|
+| `wgpu` | `31.0.1` | `MIT OR Apache-2.0` | Cross-platform GPU abstraction (WebGPU/Vulkan/DX12/Metal) | **Candidate (Phase 7)** | Strong fit for `helix-gpu`; avoids raw per-OS GPU API maintenance. Heavy compile — keep out of Phase 1–6 builds. |
+| `tiny-skia` | `0.12.0` | `BSD-3-Clause` | Pure-Rust 2D software path rasterizer | **Candidate (Phase 6)** | Evaluate for `helix-paint` anti-aliased paths/fills vs custom minimal rasterizer. |
+| `cosmic-text` | `0.19.0` | `MIT` | Pure-Rust text shaping, BiDi, font fallback, layout | **Candidate (Phase 5–6)** | Compare against `parley` for Unicode/complex script shaping before Phase 5. |
+| `parley` | `0.12.0` | `MIT OR Apache-2.0` | Rich text layout engine (Linebender ecosystem) | **Candidate (Phase 5–6)** | Alternative to `cosmic-text`; evaluate API stability and dependency weight. |
+| `winit` | `0.30.13` | `Apache-2.0` | Cross-platform windowing & input events | **Candidate (Phase 6–7)** | Standard Rust windowing layer for `helix-browser` GUI mode. |
+| `softbuffer` | `0.4.8` | `MIT OR Apache-2.0` | Zero-GPU framebuffer presentation to `winit` windows | **Candidate (Phase 6)** | Lightweight bridge to display Phase 6 software renders before `wgpu`. |
+| `tokio` | `1.54.2` | `MIT` | Async I/O runtime | **Candidate (Phase 10)** | Industry-standard async runtime for `helix-network`. |
+| `hyper` | `1.13.1` | `MIT` | HTTP/1.1 & HTTP/2 protocol implementation | **Candidate (Phase 10)** | Mature, audited HTTP stack; keeps Helix focused on Fetch/browser semantics. |
+| `rustls` | `0.23.x` stable (`0.24.0-dev.3` dev) | `Apache-2.0 OR ISC OR MIT` | Memory-safe TLS 1.2/1.3 | **Candidate (Phase 10)** | Avoids OpenSSL C dependency and memory-safety risks. Pin stable `0.23.x` when adopted. |
+| `quinn` | `0.11.12` | `MIT OR Apache-2.0` | QUIC transport implementation | **Candidate (Phase 10+)** | For HTTP/3 support once HTTP/1.1 & HTTP/2 are stable. |
+| `h3` | `0.0.7` / `0.0.8` | `MIT` | Async HTTP/3 over QUIC | **Deferred (Phase 10+)** | Pre-1.0 / experimental; re-evaluate stability when implementing HTTP/3. |
+| `url` | `2.5.9` | `MIT OR Apache-2.0` | WHATWG URL parsing | **Candidate (Phase 10)** | Battle-tested WHATWG URL implementation (used across Rust ecosystem). |
+| `rusqlite` | `0.44.0` | `MIT` | SQLite bindings | **Candidate (Phase 10+)** | Cookie jar, history, and persistent storage (`helix-storage`). Check GNU bundling before adoption. |
+| `ipc-channel` | `0.23.2` | `MIT OR Apache-2.0` | OS-level typed IPC channels (Servo ecosystem) | **Candidate (Phase 11)** | Evaluate Windows backend maturity vs named pipes / custom framed IPC. |
+| `criterion` | `0.8.2` | `MIT OR Apache-2.0` | Statistical benchmarking harness (dev-dep only) | **Candidate (Phase 2)** | Dev-only dependency for parser/layout throughput benchmarks; Phase 1 uses pure `std` timing. |
+| `html5ever` | `0.39.0` | `MIT OR Apache-2.0` | Servo HTML5 parser | **Reference Only** | Per ADR-0004, Helix builds an independent `helix-html` parser directly from WHATWG spec. |
+| `cssparser` | `~0.34.0` | `MPL-2.0` | Servo CSS tokenizer/parser | **Reference Only (Rejected for Core)** | Per ADR-0004 + copyleft-file MPL-2.0 review, Helix builds independent `helix-css`. |
+| `stylo` | *(workspace)* | `MPL-2.0` | Gecko/Servo CSS style engine | **Reference Only (Rejected)** | Tightly coupled engine subsystem; violates Helix independence goals. |
+| `taffy` | `0.4.x`+ | `MIT` | Standalone Flexbox/Grid layout library | **Reference Only (Rejected for Core)** | Layout engine is a core Helix subsystem (`helix-layout`) implemented independently. |
+
+## Current Active Dependencies (Phase 1)
+
+| Crate | External Dependencies |
+|-------|-----------------------|
+| `helix-core` | **None** (pure `std`) |
+| `helix-browser` | **None** (pure `std` + local `helix-core`) |

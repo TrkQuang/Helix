@@ -1,0 +1,126 @@
+# Helix Engine Roadmap
+
+Every phase requires objective, measurable acceptance criteria. Compiling alone never qualifies a phase as complete.
+
+| Phase | Title | Primary Crates | Status |
+|-------|-------|----------------|--------|
+| 0 | Research & Architecture | `docs/`, root docs | **Completed** |
+| 1 | Workspace & Core Infrastructure | `helix-core`, `helix-browser` | **In Progress** |
+| 2 | HTML Parser | `helix-html` | Planned |
+| 3 | DOM Implementation | `helix-dom`, `helix-events` | Planned |
+| 4 | CSS Parser & Styling | `helix-css`, `helix-style` | Planned |
+| 5 | Layout Engine | `helix-layout` | Planned |
+| 6 | Software Rendering Pipeline | `helix-paint` | Planned |
+| 7 | GPU Acceleration | `helix-gpu` | Planned |
+| 8 | JavaScript VM | `helix-js` | Planned |
+| 9 | DOM–JavaScript Integration | `helix-js`, `helix-dom`, `helix-events` | Planned |
+| 10 | Networking & Fetch | `helix-network`, `helix-fetch`, `helix-storage` | Planned |
+| 11 | Security & Process Architecture | `helix-security`, IPC boundary | Planned |
+| 12 | Web Compatibility | All subsystems | Planned |
+| 13 | Performance Optimization | All subsystems | Planned |
+
+---
+
+## Phase 0 — Research & Architecture (`Completed`)
+- **Scope**: Environment audit, Servo/Ladybird/Chromium architectural analyses, WHATWG/W3C/ECMA-262 specification notes, Rust crate & license evaluation, architecture diagram, ADRs, risk register, testing strategy.
+- **Acceptance Criteria**:
+  - All 7 research documents in `docs/research/` cite official URLs and access date `2026-12-23`, distinguishing doc study from source inspection.
+  - `ARCHITECTURE.md`, `ROADMAP.md`, `ENGINEERING_DECISIONS.md`, `PERFORMANCE.md`, `docs/architecture/risk-register.md`, and `docs/testing/strategy.md` exist and align internally.
+
+## Phase 1 — Workspace & Core Infrastructure (`In Progress`)
+- **Scope**: Git repo, Rust GNU toolchain setup, Cargo workspace configuration (`.cargo/config.toml`, `rustfmt.toml`, `.gitignore`), `helix-core` pure-`std` primitives, `helix-browser` Phase 1 CLI, and reproducible core microbenchmark.
+- **Acceptance Criteria**:
+  - Rust toolchain operational with `rustc`, `cargo`, `rustfmt`, and `clippy`.
+  - `helix-core` implements safe (`#![forbid(unsafe_code)]`), zero-dependency: `Arena<T>`/`Index`, `StringInterner`/`Atom`, `Point`/`Size`/`Rect`/`EdgeSizes`, `Color`, `SourcePos`/`Span`/`Diagnostic`/`DiagnosticSink`, `ResourceLimits`, `SecurityOrigin`/`OriginGenerator`, `HelixError`.
+  - `helix-browser` (`helix`) supports `--version`, `info`, `self-check`, `--help`, and returns non-zero on unknown commands.
+  - `cargo fmt --all -- --check` exits 0.
+  - `cargo clippy --workspace --all-targets -- -D warnings` exits 0 with 0 warnings.
+  - `cargo test --workspace` exits 0 with 0 failures (covering normal paths and all edge cases in the unit/integration suites).
+  - Reproducible release microbenchmark executed and actual baseline recorded in `PERFORMANCE.md`.
+
+## Phase 2 — HTML Parser (`Planned`)
+- **Target Crate**: `helix-html`
+- **Scope**: Independent WHATWG §13.2 tokenizer (all core states + character references + RCDATA/RAWTEXT/Script data), tree builder (insertion modes, implicit closing, foster parenting, adoption agency algorithm), error recovery, fragment parsing, fuzz target.
+- **Acceptance Criteria**:
+  - Parses real-world malformed HTML without panicking or fatal errors.
+  - Passes documented baseline subset of `html5lib-tests` tokenizer and tree-construction fixtures with exact pass/fail counts tracked.
+  - Fuzz harness runs 1M+ malformed inputs with zero panics/OOMs.
+  - Criterion throughput benchmark recorded in `PERFORMANCE.md`.
+
+## Phase 3 — DOM Implementation (`Planned`)
+- **Target Crates**: `helix-dom`, `helix-events`
+- **Scope**: Arena-backed `Document`, `Element`, `Text`, `Comment`, `DocumentType`, attributes, tree mutation APIs, traversal iterators, mutation observers hook, event dispatch (capturing/target/bubbling), DOM depth/node limits enforced.
+- **Acceptance Criteria**:
+  - Enforces all WHATWG DOM tree-integrity invariants (no cycles, unique parent, consistent sibling links).
+  - Passes targeted WPT `dom/nodes` and `dom/events` conformance tests (tracked count).
+  - Zero stale-index bugs or panics on complex remove/reparent sequences.
+
+## Phase 4 — CSS Parser & Styling (`Planned`)
+- **Target Crates**: `helix-css`, `helix-style`
+- **Scope**: CSS Syntax Level 3 tokenizer and parser, Selectors Level 4 matching (`:is`, `:where`, `:not`, combinators, attributes), specificity, Cascade Level 4 (origin, `!important`, layers, inheritance, `initial`/`inherit`/`unset`/`revert`), computed values, custom properties, basic media queries.
+- **Acceptance Criteria**:
+  - Error recovery skips invalid declarations/rules cleanly per CSS Syntax Level 3.
+  - Passes unit & WPT-derived selector/cascade test suite with exact pass/fail tracking.
+  - User-agent stylesheet supports core HTML elements.
+
+## Phase 5 — Layout Engine (`Planned`)
+- **Target Crate**: `helix-layout`
+- **Scope**: CSS box model (content/padding/border/margin, collapsing margins), block formatting context, inline formatting & line breaking, text measurement abstraction, Flexbox Level 1, CSS Grid Levels 1–2 (core tracks + placement), `position` (`static`/`relative`/`absolute`/`fixed`), `overflow`, intrinsic sizing (`min-content`/`max-content`).
+- **Acceptance Criteria**:
+  - Produces deterministic box/fragment trees for static, flex, and grid test fixtures.
+  - Passes curated WPT `css/CSS2`, `css/css-flexbox`, and `css/css-grid` reftests/geometry assertions.
+  - Bounded layout-pass termination enforced via `ResourceLimits::max_layout_passes`.
+
+## Phase 6 — Software Rendering Pipeline (`Planned`)
+- **Target Crate**: `helix-paint`
+- **Scope**: Immutable display list format, stacking contexts (`z-index`), clipping, backgrounds/borders/rounded corners, text glyph rasterization integration (`cosmic-text` or `parley` candidate), PNG output for headless reftests, optional window display (`winit` + `softbuffer`).
+- **Acceptance Criteria**:
+  - Headless CLI renders HTML+CSS test pages to real PNG pixels via custom display list & rasterizer.
+  - Pixel-diff regression suite passes against reference images for layout/paint fixtures.
+
+## Phase 7 — GPU Acceleration (`Planned`)
+- **Target Crate**: `helix-gpu`
+- **Scope**: `wgpu` backend consuming the same `helix-paint` display list, texture/glyph atlas, batched quads, clip stacks, compositor layer caching, frame pacing.
+- **Acceptance Criteria**:
+  - GPU output matches software rasterizer within documented pixel tolerance.
+  - Sustained frame time measurements recorded in `PERFORMANCE.md` across benchmark scenes.
+
+## Phase 8 — JavaScript VM (`Planned`)
+- **Target Crate**: `helix-js`
+- **Scope**: Independent Rust ECMAScript runtime: lexer, parser, AST, bytecode compiler, stack/register interpreter, execution contexts, realms, lexical/variable environments, closures, objects/prototypes, core built-ins, promises, job queue (microtasks), garbage collector.
+- **Acceptance Criteria**:
+  - Executes ES core language semantics reliably without host leaks or stack overflows.
+  - Tracked Test262 conformance percentage across language, built-ins, and promises (no unsupported compliance claims).
+
+## Phase 9 — DOM–JavaScript Integration (`Planned`)
+- **Target Crates**: `helix-js`, `helix-dom`, `helix-events`
+- **Scope**: Event loop integration (macrotasks + microtasks), `<script>` execution order, WebIDL-aligned binding layer (`document`, `Element`, `Node`, `EventTarget`, `console`, timers), DOM/GC cycle collection.
+- **Acceptance Criteria**:
+  - Interactive HTML+CSS+JS pages mutate DOM, dispatch events, trigger incremental restyle/relayout/repaint.
+  - GC stress tests prove cyclic DOM+JS closures are reclaimed without leaking memory.
+
+## Phase 10 — Networking & Fetch (`Planned`)
+- **Target Crates**: `helix-network`, `helix-fetch`, `helix-storage`
+- **Scope**: WHATWG URL integration, async HTTP/1.1 & HTTP/2 (`tokio` + `hyper` + `rustls`), HTTP/3 evaluation (`quinn`/`h3`), redirects, gzip/br/zstd decompression, HTTP cache, cookies, `localStorage` (`rusqlite` candidate), Fetch API lifecycle.
+- **Acceptance Criteria**:
+  - Loads live HTTPS pages end-to-end with verified TLS certificates.
+  - Passes local loopback integration tests for redirects, status codes, streaming bodies, compression, and caching.
+
+## Phase 11 — Security & Process Architecture (`Planned`)
+- **Target Crate**: `helix-security` + IPC boundary
+- **Scope**: Same-origin policy enforcement, CORS preflight/response checks, CSP directives, multi-process split (Hub, RequestServer, WebContent, ImageDecoder, Compositor), OS sandboxing (Windows Job/AppContainer research, Linux seccomp/Landlock, macOS Seatbelt), IPC validation & fuzzing.
+- **Acceptance Criteria**:
+  - Cross-origin isolation enforced by security tests and WPT CORS/origin fixtures.
+  - Renderer process runs without direct filesystem/network access.
+  - IPC decoders survive fuzzing without crashes or panics.
+
+## Phase 12 — Web Compatibility (`Planned`)
+- **Scope**: Systematic WPT + Test262 campaign across top web features, real-world website compatibility debugging (spec-driven fixes only—no site-specific hacks).
+- **Acceptance Criteria**:
+  - Automated CI dashboard tracks WPT and Test262 pass rates monotonically over time.
+  - Zero site-specific hardcoded rendering branches.
+
+## Phase 13 — Performance Optimization (`Planned`)
+- **Scope**: Evidence-driven profiling of parsing, selector matching/invalidation, incremental layout, display list diffing, GPU batching, JS IC/JIT research, allocator tuning.
+- **Acceptance Criteria**:
+  - Every optimization is backed by before/after benchmark numbers in `PERFORMANCE.md` and preserves full test/conformance pass rates.
