@@ -171,6 +171,222 @@ impl Document {
         out
     }
 
+    /// Returns `nodeValue` per WHATWG DOM §4.4 (`Some` only for `Text` and `Comment`).
+    pub fn node_value(&self, node: NodeId) -> Option<&str> {
+        match self.arena.get(node.0)?.kind {
+            NodeKind::Text(ref t) | NodeKind::Comment(ref t) => Some(t.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Updates `nodeValue` for `Text` and `Comment` nodes. Returns `true` if updated.
+    pub fn set_node_value(&mut self, node: NodeId, value: &str) -> bool {
+        if let Some(n) = self.arena.get_mut(node.0) {
+            match &mut n.kind {
+                NodeKind::Text(ref mut t) | NodeKind::Comment(ref mut t) => {
+                    value.clone_into(t);
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Replaces all children of an `Element`/`DocumentFragment` with a single `Text` node
+    /// (or removes all children when `text` is empty), or updates `Text`/`Comment` data.
+    ///
+    /// # Errors
+    /// Returns [`crate::DomError`] if `max_dom_nodes` is exceeded when allocating the new `Text` node.
+    pub fn set_text_content(&mut self, node: NodeId, text: &str) -> Result<(), crate::DomError> {
+        let kind_tag = match self.arena.get(node.0).map(|n| &n.kind) {
+            Some(NodeKind::Text(_) | NodeKind::Comment(_)) => 1,
+            Some(NodeKind::Element(_) | NodeKind::DocumentFragment) => 2,
+            _ => return Ok(()),
+        };
+        if kind_tag == 1 {
+            let _ = self.set_node_value(node, text);
+            return Ok(());
+        }
+        while let Some(child) = self.first_child(node) {
+            self.unlink_raw(child);
+        }
+        if !text.is_empty() {
+            let text_node = self.create_text(text)?;
+            self.link_before_raw(node, text_node, None);
+        }
+        Ok(())
+    }
+
+    /// Returns `true` if `other` is an inclusive descendant of `ancestor` per DOM §4.4 `contains()`.
+    pub fn contains(&self, ancestor: NodeId, other: NodeId) -> bool {
+        let mut cur = Some(other);
+        while let Some(id) = cur {
+            if id == ancestor {
+                return true;
+            }
+            cur = self.parent_node(id);
+        }
+        false
+    }
+
+    /// Returns all attributes on `elem` in source order as `(name, value)` pairs.
+    pub fn element_attributes(&self, elem: NodeId) -> Vec<(String, String)> {
+        let Some(NodeKind::Element(ref data)) = self.arena.get(elem.0).map(|n| &n.kind) else {
+            return Vec::new();
+        };
+        data.attrs
+            .iter()
+            .map(|a| {
+                let name = self.interner.resolve(a.local_name).unwrap_or("").to_owned();
+                (name, a.value.clone())
+            })
+            .collect()
+    }
+
+    /// Returns the first `<head>` child of `documentElement`, if any.
+    pub fn head_element(&self) -> Option<NodeId> {
+        let doc_el = self.document_element()?;
+        self.children(doc_el)
+            .find(|&id| self.element_name(id) == Some((Namespace::Html, "head")))
+    }
+
+    /// Returns the first `<body>` (or `<frameset>`) child of `documentElement`, if any.
+    pub fn body_element(&self) -> Option<NodeId> {
+        let doc_el = self.document_element()?;
+        self.children(doc_el).find(|&id| {
+            matches!(
+                self.element_name(id),
+                Some((Namespace::Html, "body" | "frameset"))
+            )
+        })
+    }
+
+    /// Returns `document.title` collapsed per HTML §3.2.5.1 (trimmed ASCII whitespace runs).
+    pub fn title(&self) -> String {
+        let Some(head) = self.head_element() else {
+            return String::new();
+        };
+        let Some(title_el) = self
+            .descendants_preorder(head)
+            .find(|&id| self.element_name(id) == Some((Namespace::Html, "title")))
+        else {
+            return String::new();
+        };
+        self.text_content(title_el)
+            .split_ascii_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// Sets `document.title`, creating `<title>` inside `<head>` if needed.
+    ///
+    /// # Errors
+    /// Returns [`crate::DomError`] if node allocation fails.
+    pub fn set_title(&mut self, title: &str) -> Result<(), crate::DomError> {
+        let Some(head) = self.head_element() else {
+            return Ok(());
+        };
+        let title_el = if let Some(existing) = self
+            .descendants_preorder(head)
+            .find(|&id| self.element_name(id) == Some((Namespace::Html, "title")))
+        {
+            existing
+        } else {
+            let el = self.create_element("title")?;
+            self.link_before_raw(head, el, None);
+            el
+        };
+        self.set_text_content(title_el, title)
+    }
+
+    /// Serializes the direct children of `node` as HTML markup (`innerHTML` getter).
+    pub fn serialize_inner_html(&self, node: NodeId) -> String {
+        let mut out = String::new();
+        for child in self.children(node) {
+            self.serialize_html_node(child, &mut out);
+        }
+        out
+    }
+
+    fn serialize_html_node(&self, id: NodeId, out: &mut String) {
+        let Some(node) = self.arena.get(id.0) else {
+            return;
+        };
+        match &node.kind {
+            NodeKind::Document | NodeKind::DocumentFragment => {
+                for child in self.children(id) {
+                    self.serialize_html_node(child, out);
+                }
+            }
+            NodeKind::DocumentType { name, .. } => {
+                let _ = write!(out, "<!DOCTYPE {name}>");
+            }
+            NodeKind::Text(t) => {
+                for ch in t.chars() {
+                    match ch {
+                        '&' => out.push_str("&amp;"),
+                        '<' => out.push_str("&lt;"),
+                        '>' => out.push_str("&gt;"),
+                        c => out.push(c),
+                    }
+                }
+            }
+            NodeKind::Comment(c) => {
+                let _ = write!(out, "<!--{c}-->");
+            }
+            NodeKind::Element(data) => {
+                let local = self.interner.resolve(data.local_name).unwrap_or("");
+                let _ = write!(out, "<{local}");
+                for attr in &data.attrs {
+                    let k = self.interner.resolve(attr.local_name).unwrap_or("");
+                    let _ = write!(out, " {k}=\"");
+                    for ch in attr.value.chars() {
+                        match ch {
+                            '&' => out.push_str("&amp;"),
+                            '"' => out.push_str("&quot;"),
+                            '<' => out.push_str("&lt;"),
+                            '>' => out.push_str("&gt;"),
+                            c => out.push(c),
+                        }
+                    }
+                    out.push('"');
+                }
+                out.push('>');
+                let is_void = data.namespace == Namespace::Html
+                    && matches!(
+                        local,
+                        "area"
+                            | "base"
+                            | "br"
+                            | "col"
+                            | "embed"
+                            | "hr"
+                            | "img"
+                            | "input"
+                            | "link"
+                            | "meta"
+                            | "param"
+                            | "source"
+                            | "track"
+                            | "wbr"
+                    );
+                if !is_void {
+                    if let Some(tmpl) = data.template_contents {
+                        for child in self.children(tmpl) {
+                            self.serialize_html_node(child, out);
+                        }
+                    } else {
+                        for child in self.children(id) {
+                            self.serialize_html_node(child, out);
+                        }
+                    }
+                    let _ = write!(out, "</{local}>");
+                }
+            }
+        }
+    }
+
     /// Serializes the document root in the exact `html5lib-tests` `#document` format
     /// (including `|   content` for HTML `<template>` elements).
     pub fn to_html5lib_tree_string(&self) -> String {

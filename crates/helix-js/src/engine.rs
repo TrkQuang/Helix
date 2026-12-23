@@ -382,7 +382,7 @@ impl JsRealm {
         let start = Instant::now();
         self.cancel.set_deadline(self.limits.max_execution_ms);
         let ctx = self.alive_context()?;
-        let res = ctx.with(|c| {
+        let mut res = ctx.with(|c| {
             let mut opts = EvalOptions::default();
             opts.global = true;
             opts.strict = false;
@@ -395,6 +395,16 @@ impl JsRealm {
                 Err(err) => Err(map_caught_error(err, filename, &self.cancel)),
             }
         });
+        if let Err(ref mut err) = res {
+            // QuickJS-NG throws `null` when hard `set_memory_limit` prevents allocating an Error object.
+            if err.kind == JsErrorKind::RuntimeException && err.message.starts_with("Null") {
+                let mem = self.memory_usage();
+                if mem.malloc_limit > 0 && mem.malloc_size.saturating_mul(2) >= mem.malloc_limit {
+                    err.kind = JsErrorKind::MemoryLimitExceeded;
+                    err.message = String::from("JavaScript heap limit exceeded");
+                }
+            }
+        }
         self.cancel.clear_deadline();
         self.nesting_depth.set(next_depth.saturating_sub(1));
 

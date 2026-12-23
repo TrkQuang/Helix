@@ -1,18 +1,26 @@
 //! Per-document JavaScript runtime bound 1-to-1 to a browser `DocumentSession`.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use helix_core::SecurityOrigin;
-use helix_dom::DocumentId;
+use helix_dom::{Document, DocumentId};
 use helix_js::{
     JsCancelHandle, JsExecutionStats, JsMemoryUsage, JsRealm, JsRuntimeLimits, JsValue, ScriptKind,
 };
 use helix_js_bindings::{
-    ConsoleBuffer, ConsoleEntry, HostEnvironmentInstaller, HostObjectRegistry, MinimalHostEnv,
+    install_console, ConsoleBuffer, ConsoleEntry, HostEnvironmentInstaller, HostObjectRegistry,
+    MinimalHostEnv,
 };
-use helix_network::CancellationToken;
+use helix_network::{CancellationToken, HelixUrl};
 
 use crate::diagnostics::{JsDiagnostic, JsDiagnosticKind};
+use crate::dom_bindings::build_dom_bridge_fns;
+use crate::dom_host::{DomHostState, DomInvalidationFlags, SharedDomHost};
 use crate::microtask::MicrotaskScheduler;
 use crate::script_loader::DiscoveredScript;
+
+const WEB_BOOTSTRAP_JS: &str = include_str!("web_bootstrap.js");
 
 /// Owns the isolated JS realm, host handles, console buffer, microtask scheduler, and diagnostics
 /// for a single navigated document.
@@ -26,6 +34,7 @@ pub struct DocumentJsRuntime {
     cancel_token: CancellationToken,
     realm: JsRealm,
     handles: HostObjectRegistry,
+    dom_host: Option<SharedDomHost>,
     console: ConsoleBuffer,
     microtasks: MicrotaskScheduler,
     diagnostics: Vec<JsDiagnostic>,
@@ -55,8 +64,58 @@ impl DocumentJsRuntime {
         )
     }
 
-    /// Creates a new isolated runtime and installs a custom [`HostEnvironmentInstaller`]
-    /// (extension point for Phase 10 DOM & Web APIs).
+    /// Creates a new isolated runtime backed by a live shared `helix_dom::Document`
+    /// and installs the Phase 10 Web IDL DOM environment (`Node`, `Element`, `Document`, etc.).
+    ///
+    /// # Errors
+    /// Returns [`JsDiagnostic`] if VM or DOM bootstrap initialization fails.
+    pub fn with_document(
+        nav_id: u64,
+        doc: Rc<RefCell<Document>>,
+        doc_url: HelixUrl,
+        origin: SecurityOrigin,
+        cancel_token: CancellationToken,
+        limits: JsRuntimeLimits,
+    ) -> Result<Self, JsDiagnostic> {
+        let doc_id = doc.borrow().id();
+        let mut realm =
+            JsRealm::new(limits).map_err(|e| JsDiagnostic::from_js_error(&e, "init"))?;
+        let handles = HostObjectRegistry::new(limits.max_host_handles);
+        let console = ConsoleBuffer::new(limits.max_output_bytes);
+        install_console(&realm, &console)
+            .map_err(|e| JsDiagnostic::from_js_error(&e, "console-init"))?;
+        realm
+            .set_global_property("__helix_version__", &JsValue::String(String::from("0.1.0")))
+            .map_err(|e| JsDiagnostic::from_js_error(&e, "version-init"))?;
+
+        let dom_host = Rc::new(RefCell::new(DomHostState::new(
+            doc,
+            doc_url,
+            origin.clone(),
+            limits,
+        )));
+        let bridge_fns = build_dom_bridge_fns(&dom_host);
+        realm
+            .install_host_bootstrap(WEB_BOOTSTRAP_JS, bridge_fns)
+            .map_err(|e| JsDiagnostic::from_js_error(&e, "web-bootstrap"))?;
+
+        Ok(Self {
+            nav_id,
+            document_id: Some(doc_id),
+            origin,
+            cancel_token,
+            realm,
+            handles,
+            dom_host: Some(dom_host),
+            console,
+            microtasks: MicrotaskScheduler::new(limits.max_microtask_queue_size),
+            diagnostics: Vec::new(),
+            max_output_bytes: limits.max_output_bytes,
+            disposed: false,
+        })
+    }
+
+    /// Creates a new isolated runtime and installs a custom [`HostEnvironmentInstaller`].
     ///
     /// # Errors
     /// Returns [`JsDiagnostic`] if VM initialization or installer fails.
@@ -82,6 +141,7 @@ impl DocumentJsRuntime {
             cancel_token,
             realm,
             handles,
+            dom_host: None,
             console,
             microtasks: MicrotaskScheduler::new(limits.max_microtask_queue_size),
             diagnostics: Vec::new(),
@@ -225,12 +285,39 @@ impl DocumentJsRuntime {
         &mut self.handles
     }
 
+    /// Returns and clears accumulated rendering invalidation flags emitted by DOM/CSSOM mutations.
+    pub fn take_invalidation(&mut self) -> DomInvalidationFlags {
+        self.dom_host
+            .as_ref()
+            .map_or_else(DomInvalidationFlags::default, |h| {
+                h.borrow_mut().invalidation.take()
+            })
+    }
+
+    /// Returns the shared [`SharedDomHost`] if created with [`Self::with_document`].
+    pub const fn dom_host(&self) -> Option<&SharedDomHost> {
+        self.dom_host.as_ref()
+    }
+
+    /// Invokes a private bootstrap hook (used internally for tests and native events/timers).
+    ///
+    /// # Errors
+    /// Returns [`JsDiagnostic`] on failure.
+    pub fn invoke_hook(&mut self, name: &str, args: &[JsValue]) -> Result<JsValue, JsDiagnostic> {
+        self.realm
+            .invoke_hook(name, args)
+            .map_err(|e| JsDiagnostic::from_js_error(&e, name))
+    }
+
     /// Cancels execution, invalidates all host handles, and tears down the JS realm safely.
     pub fn dispose(&mut self) {
         if self.disposed {
             return;
         }
         self.disposed = true;
+        if let Some(ref host) = self.dom_host {
+            host.borrow_mut().dispose();
+        }
         self.handles.dispose_all();
         self.realm.dispose();
     }

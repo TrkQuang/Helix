@@ -5,10 +5,13 @@
 
 pub mod diagnostics;
 pub mod document_runtime;
+pub mod dom_bindings;
+pub mod dom_host;
 pub mod microtask;
 pub mod script_loader;
 
 pub use diagnostics::{JsDiagnostic, JsDiagnosticKind};
 pub use document_runtime::DocumentJsRuntime;
+pub use dom_host::{DomHostState, DomInvalidationFlags, SharedDomHost};
 pub use microtask::MicrotaskScheduler;
 pub use script_loader::{discover_scripts, DiscoveredScript, ScriptExecutionMode};
