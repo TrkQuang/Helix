@@ -49,6 +49,12 @@
   - `helix-network`: `tests/fetch_post_and_cors.rs` (1 test: POST echo, forbidden headers, `file://` block, CORS allow/reject).
   - `helix-js-runtime`: `dom_wrappers_identity` (2), `dom_manipulation_and_queries` (2), `dom_events_js` (2), `window_location_navigator` (1), `cssom_and_invalidation` (1), `timers_and_event_loop` (2), `mutation_observer` (2), `phase10_fuzz_and_limits` (2), `wpt_dom_conformance` (14 unmodified vendored WPT files in `tests/fixtures/wpt-dom/` — 351 pass / 129 fail / 0 skip / 4 file_errors).
   - `helix-runtime`: `js_dom_events_integration` (1), `fetch_and_abort` (1), `parser_script_reentrancy` (2), `real_website_integration` (1).
+- **Phase 11 (Security, Origin Isolation, IPC & Process Sandbox)**:
+  - `helix-security`: `origin_and_network_security` (4), `cors_conformance` (2), `csp_conformance` (1), `wpt_security_conformance` (8 verbatim unmodified official WPT files in `tests/fixtures/wpt-security/`).
+  - `helix-runtime`: `cors_preflight_and_credentials` (1), `csp_and_mixed_content` (1).
+  - `helix-ipc`: `ipc_protocol_and_fuzz` (3 tests incl. 1,000 randomized malformed frames & `u32::MAX` pre-allocation check).
+  - `helix-sandbox`: `windows_sandbox_enforcement` (1 test verifying live Job Object + `GetProcessMemoryInfo`).
+  - `helix-browser`: `multiprocess_isolation` (1 test spawning live `helix.exe renderer-worker`, verifying PID separation, CSP `eval()` block, `BrokerCapabilityGate` `file://` block, OS kill, and `recover()`).
 
 Run all workspace tests with:
 

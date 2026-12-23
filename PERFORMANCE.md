@@ -341,3 +341,31 @@ size_of::<DocumentJsRuntime>(): 584 bytes
 ```
 
 Detailed analysis: [docs/performance/javascript-dom-benchmarks.md](docs/performance/javascript-dom-benchmarks.md) & [docs/performance/javascript-dom-memory-report.md](docs/performance/javascript-dom-memory-report.md).
+
+## Measured Phase 11 Baseline (`helix-security`, `helix-ipc`, `helix-sandbox`, `renderer-worker`)
+
+Executed on `2026-12-24` via `cargo run --release -p helix-sandbox --example security_perf_bench` (release build `helix-browser`: `4m 47s`; bench compile: `14.33s`; `rustc 1.100.1` `stable-x86_64-pc-windows-gnu`, Windows PowerShell 5.1):
+
+```text
+=== Helix Engine Phase 11 Security, IPC & Process Benchmarks (release) ===
+1. is_same_site (10k pairs)          :  14.171 ms (1.42 us/op, hits=10000)
+2. CORS preflight+cache+filter (5k)  :   5.558 ms (1.11 us/op)
+3. CSP parse + SHA-256 check (2k)    :   1.783 ms (0.89 us/op)
+4. IPC enc+dec 64B   (1k)           :   0.773 ms (0.77 us/op)
+4. IPC enc+dec 4KiB  (1k)           :   1.413 ms (1.41 us/op)
+4. IPC enc+dec 64KiB (1k)           :  95.345 ms (95.35 us/op)
+
+=== Out-of-Process Sandboxed Worker (release) ===
+worker_pid                           : 5080
+worker_sandbox                       : win-job+strict-handles+no-child
+enforcement                          : job=true mem_cap=true no_child=true ui_restrict=true restricted_token_probe=true appcontainer=false(deferred)
+worker_spawn+handshake_ms            : 1568.39
+ipc_ping_pong_avg_us (100x)          : 17.91
+ipc_init_document_ms                 : 4.30
+ipc_eval_js_ms                       : 0.11
+broker_working_set_bytes             : 12263424 (11.70 MiB), private=2359296 (2.25 MiB)
+worker_idle_working_set_bytes        : 14221312 (13.56 MiB), private=2920448 (2.79 MiB)
+worker_after_dom_js_working_set      : 16510976 (15.75 MiB), private=3555328 (3.39 MiB)
+```
+
+Detailed analysis: [docs/phase-11/MEMORY-PERFORMANCE.md](docs/phase-11/MEMORY-PERFORMANCE.md).

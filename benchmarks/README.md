@@ -15,5 +15,6 @@ Pure-`std` release microbenchmarks live inside their owning crates to keep core 
 - **Phase 9 (`helix-js-runtime`)**: `cargo run --release --example js_bench -p helix-js-runtime`
 - **Phase 10 (`helix-js-runtime`)**: `cargo run --release --example dom_js_bench -p helix-js-runtime`
 - **Phase 10 showcase (`helix-browser`)**: `cargo run --example phase10_showcase -p helix-browser` (saves `docs/phase-10/helix_phase10_showcase.png`)
+- **Phase 11 (`helix-sandbox`)**: `cargo build --release -p helix-browser; cargo run --release --example security_perf_bench -p helix-sandbox` (measures Origin/Site, CORS, CSP SHA-256, IPC framing, out-of-process `renderer-worker` startup/roundtrip, and OS `GetProcessMemoryInfo`)
 
 Recorded baseline results are tracked in [../PERFORMANCE.md](../PERFORMANCE.md). Statistical benchmarking via `criterion` remains optional for deeper regression analysis.

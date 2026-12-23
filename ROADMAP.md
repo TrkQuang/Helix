@@ -15,7 +15,7 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | 8 | Interactive Browser Runtime & Navigation | `helix-network`, `helix-runtime`, `helix-window`, `helix-gpu`, `helix-browser` | **Completed (Baseline)** |
 | 9 | JavaScript Engine & Runtime Integration | `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-runtime`, `helix-browser` | **Completed (Baseline)** |
 | 10 | DOM–JavaScript Integration & Web APIs | `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-html`, `helix-dom`, `helix-layout`, `helix-network`, `helix-runtime`, `helix-window`, `helix-browser` | **Completed (Baseline)** |
-| 11 | Security, HTTP/2/3, Storage & Process Architecture | `helix-security`, `helix-fetch`, `helix-storage`, IPC boundary | Planned |
+| 11 | Browser Security, Origin Isolation & Process Architecture | `helix-security`, `helix-ipc`, `helix-sandbox`, `helix-network`, `helix-js-runtime`, `helix-runtime`, `helix-browser` | **Completed (Baseline)** |
 | 12 | Web Compatibility | All subsystems | Planned |
 | 13 | Performance Optimization | All subsystems | Planned |
 
@@ -133,13 +133,13 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
   - Loads live HTTPS pages end-to-end with verified TLS certificates.
   - Passes local loopback integration tests for redirects, status codes, streaming bodies, compression, and caching.
 
-## Phase 11 — Security & Process Architecture (`Planned`)
-- **Target Crate**: `helix-security` + IPC boundary
-- **Scope**: Same-origin policy enforcement, CORS preflight/response checks, CSP directives, multi-process split (Hub, RequestServer, WebContent, ImageDecoder, Compositor), OS sandboxing (Windows Job/AppContainer research, Linux seccomp/Landlock, macOS Seatbelt), IPC validation & fuzzing.
-- **Acceptance Criteria**:
-  - Cross-origin isolation enforced by security tests and WPT CORS/origin fixtures.
-  - Renderer process runs without direct filesystem/network access.
-  - IPC decoders survive fuzzing without crashes or panics.
+## Phase 11 — Browser Security, Origin Isolation & Process Architecture (`Completed — Baseline with Documented Gaps`)
+- **Crates:** Added `helix-security` (`#![forbid(unsafe_code)]`), `helix-ipc` (`#![forbid(unsafe_code)]`), and `helix-sandbox` (`#![deny(unsafe_code)]`, audited Win32 FFI only — ADR-0040); extended `helix-network`, `helix-js-runtime`, `helix-runtime`, and `helix-browser` (`renderer-worker`, 28/28 `self-check`).
+- **Scope:** Origin/Site (schemeful same-site, curated PSL), Secure Contexts, `about:blank` origin inheritance, `file://` opaque isolation, `BlobUrlRegistry`, PNA (incl. IPv4-mapped IPv6 `::ffff:*`), Mixed Content & `upgrade-insecure-requests`, full CORS (`OPTIONS` preflight, `PreflightCache`, `credentials: include`, `Access-Control-Expose-Headers`, `Set-Cookie` stripping, redirect `Origin: null` tainting, userinfo block), CSP Level 3 (`ring::digest` SHA-256/384/512, nonce, `eval`/`Function` gate, `Report-Only`, `<meta http-equiv>`), zero-`serde` `HLXI` v1 framed IPC + `BrokerCapabilityGate`, Windows Job Object (`KILL_ON_JOB_CLOSE`, `ActiveProcessLimit=1`, `ProcessMemoryLimit`, UI restrictions) + `SetProcessMitigationPolicy`, and out-of-process `helix renderer-worker` with real OS crash recovery.
+- **Full report:** [docs/phase-11/PHASE-11-REPORT.md](docs/phase-11/PHASE-11-REPORT.md).
+
+## Phase 11–13 — Follow-up Work (`Planned`)
+- **Deferred from Phase 11:** Windows `AppContainer` profile provisioning, full Mozilla PSL ingestion, tab-per-process compositing in `helix open`, separate Network Service OS process, HTTP/2/3 & `helix-storage`.
 
 ## Phase 12 — Web Compatibility (`Planned`)
 - **Scope**: Systematic WPT + Test262 campaign across top web features, real-world website compatibility debugging (spec-driven fixes only—no site-specific hacks).
