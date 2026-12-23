@@ -3,11 +3,27 @@
 
 use std::rc::Rc;
 
-use helix_dom::{Document, NodeId, NodeKind};
+use helix_dom::{parse_html_fragment_standalone, Document, DomError, NodeId, NodeKind};
+use helix_html::{FragmentContext, Namespace, ParseOptions};
 use helix_js::{JsError, JsHostCallback, JsValue};
 use helix_js_bindings::{
-    arg_at, require_args, to_dom_string, to_nullable_dom_string, DomExceptionName,
+    arg_at, require_args, to_boolean, to_dom_string, to_nullable_dom_string, DomExceptionName,
 };
+
+fn map_dom_error(err: DomError) -> JsError {
+    match err {
+        DomError::HierarchyRequestError(m) => {
+            DomExceptionName::HierarchyRequestError.into_js_error(m)
+        }
+        DomError::NotFoundError(m) => DomExceptionName::NotFoundError.into_js_error(m),
+        DomError::NotSupportedError(m) => DomExceptionName::NotSupportedError.into_js_error(m),
+        DomError::InvalidNode => DomExceptionName::InvalidStateError.into_js_error("invalid node"),
+        DomError::LimitExceeded(h) => {
+            DomExceptionName::InvalidStateError.into_js_error(h.to_string())
+        }
+        DomError::EventError(e) => DomExceptionName::InvalidStateError.into_js_error(e.to_string()),
+    }
+}
 
 use crate::dom_host::{node_type_code, SharedDomHost};
 
@@ -434,9 +450,334 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                 st.doc
                     .borrow_mut()
                     .set_attribute(id, &name, &value)
-                    .map_err(|e| {
-                        DomExceptionName::InvalidCharacterError.into_js_error(e.to_string())
-                    })?;
+                    .map_err(map_dom_error)?;
+                st.invalidation.mark_structural();
+                Ok(JsValue::Undefined)
+            }),
+        ));
+    }
+
+    // Attribute removal / check / list
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("elemRemoveAttr"),
+            Box::new(move |args| {
+                let key = require_node_key(args, 0, "removeAttribute")?;
+                require_args("removeAttribute", args, 2)?;
+                let name = to_dom_string(arg_at(args, 1))?;
+                let mut st = h.borrow_mut();
+                let id = st.resolve_node_key(&key)?;
+                let removed = st.doc.borrow_mut().remove_attribute(id, &name);
+                if removed {
+                    st.invalidation.mark_structural();
+                }
+                Ok(JsValue::Undefined)
+            }),
+        ));
+    }
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("elemHasAttr"),
+            Box::new(move |args| {
+                let key = require_node_key(args, 0, "hasAttribute")?;
+                require_args("hasAttribute", args, 2)?;
+                let name = to_dom_string(arg_at(args, 1))?;
+                let has = read_node_doc(&h, &key, |doc, id| doc.has_attribute(id, &name))?;
+                Ok(JsValue::Bool(has))
+            }),
+        ));
+    }
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("elemAttrs"),
+            Box::new(move |args| {
+                let key = require_node_key(args, 0, "attributes")?;
+                let pairs = read_node_doc(&h, &key, Document::element_attributes)?;
+                let out = pairs
+                    .into_iter()
+                    .map(|(k, v)| {
+                        JsValue::Object(vec![
+                            (String::from("name"), JsValue::String(k)),
+                            (String::from("value"), JsValue::String(v)),
+                        ])
+                    })
+                    .collect();
+                Ok(JsValue::Array(out))
+            }),
+        ));
+    }
+
+    // Tree manipulation: appendChild, insertBefore, removeChild, replaceChild
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("appendChild"),
+            Box::new(move |args| {
+                let parent_key = require_node_key(args, 0, "appendChild")?;
+                let child_key = require_node_key(args, 1, "appendChild")?;
+                let child_id = {
+                    let mut st = h.borrow_mut();
+                    let parent_id = st.resolve_node_key(&parent_key)?;
+                    let child_id = st.resolve_node_key(&child_key)?;
+                    st.doc
+                        .borrow_mut()
+                        .append_child(parent_id, child_id)
+                        .map_err(map_dom_error)?;
+                    st.invalidation.mark_structural();
+                    child_id
+                };
+                node_desc_to_js(&h, Some(child_id))
+            }),
+        ));
+    }
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("insertBefore"),
+            Box::new(move |args| {
+                let parent_key = require_node_key(args, 0, "insertBefore")?;
+                let node_key = require_node_key(args, 1, "insertBefore")?;
+                let ref_opt = match arg_at(args, 2) {
+                    JsValue::Null | JsValue::Undefined => None,
+                    JsValue::String(s) => Some(s.clone()),
+                    _ => {
+                        return Err(DomExceptionName::TypeError
+                            .into_js_error("insertBefore: invalid reference node"))
+                    }
+                };
+                let node_id = {
+                    let mut st = h.borrow_mut();
+                    let parent_id = st.resolve_node_key(&parent_key)?;
+                    let node_id = st.resolve_node_key(&node_key)?;
+                    let ref_id = match ref_opt {
+                        Some(ref rk) => Some(st.resolve_node_key(rk)?),
+                        None => None,
+                    };
+                    st.doc
+                        .borrow_mut()
+                        .insert_before(parent_id, node_id, ref_id)
+                        .map_err(map_dom_error)?;
+                    st.invalidation.mark_structural();
+                    node_id
+                };
+                node_desc_to_js(&h, Some(node_id))
+            }),
+        ));
+    }
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("removeChild"),
+            Box::new(move |args| {
+                let parent_key = require_node_key(args, 0, "removeChild")?;
+                let child_key = require_node_key(args, 1, "removeChild")?;
+                let child_id = {
+                    let mut st = h.borrow_mut();
+                    let parent_id = st.resolve_node_key(&parent_key)?;
+                    let child_id = st.resolve_node_key(&child_key)?;
+                    st.doc
+                        .borrow_mut()
+                        .remove_child(parent_id, child_id)
+                        .map_err(map_dom_error)?;
+                    st.invalidation.mark_structural();
+                    child_id
+                };
+                node_desc_to_js(&h, Some(child_id))
+            }),
+        ));
+    }
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("replaceChild"),
+            Box::new(move |args| {
+                let parent_key = require_node_key(args, 0, "replaceChild")?;
+                let new_key = require_node_key(args, 1, "replaceChild")?;
+                let old_key = require_node_key(args, 2, "replaceChild")?;
+                let old_id = {
+                    let mut st = h.borrow_mut();
+                    let parent_id = st.resolve_node_key(&parent_key)?;
+                    let new_id = st.resolve_node_key(&new_key)?;
+                    let old_id = st.resolve_node_key(&old_key)?;
+                    st.doc
+                        .borrow_mut()
+                        .replace_child(parent_id, new_id, old_id)
+                        .map_err(map_dom_error)?;
+                    st.invalidation.mark_structural();
+                    old_id
+                };
+                node_desc_to_js(&h, Some(old_id))
+            }),
+        ));
+    }
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("cloneNode"),
+            Box::new(move |args| {
+                let key = require_node_key(args, 0, "cloneNode")?;
+                let deep = to_boolean(arg_at(args, 1));
+                let cloned = {
+                    let st = h.borrow();
+                    let id = st.resolve_node_key(&key)?;
+                    let out = st
+                        .doc
+                        .borrow_mut()
+                        .clone_node(id, deep)
+                        .map_err(map_dom_error)?;
+                    out
+                };
+                node_desc_to_js(&h, Some(cloned))
+            }),
+        ));
+    }
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("nodeContains"),
+            Box::new(move |args| {
+                let a_key = require_node_key(args, 0, "contains")?;
+                let Some(JsValue::String(b_key)) = args.get(1) else {
+                    return Ok(JsValue::Bool(false));
+                };
+                let ok = {
+                    let st = h.borrow();
+                    let a_id = st.resolve_node_key(&a_key)?;
+                    let Ok(b_id) = st.resolve_node_key(b_key) else {
+                        return Ok(JsValue::Bool(false));
+                    };
+                    let doc = st.doc.borrow();
+                    doc.contains(a_id, b_id)
+                };
+                Ok(JsValue::Bool(ok))
+            }),
+        ));
+    }
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("nodeNormalize"),
+            Box::new(move |args| {
+                let key = require_node_key(args, 0, "normalize")?;
+                let mut st = h.borrow_mut();
+                let id = st.resolve_node_key(&key)?;
+                st.doc.borrow_mut().normalize(id);
+                st.invalidation.mark_structural();
+                Ok(JsValue::Undefined)
+            }),
+        ));
+    }
+
+    // Element traversal helpers
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("elemChildren"),
+            Box::new(move |args| {
+                let key = require_node_key(args, 0, "children")?;
+                let kids: Vec<NodeId> = read_node_doc(&h, &key, |doc, id| {
+                    doc.children(id)
+                        .filter(|&c| {
+                            matches!(doc.node(c).map(|n| &n.kind), Some(NodeKind::Element(_)))
+                        })
+                        .collect()
+                })?;
+                let mut out = Vec::with_capacity(kids.len());
+                for kid in kids {
+                    out.push(node_desc_to_js(&h, Some(kid))?);
+                }
+                Ok(JsValue::Array(out))
+            }),
+        ));
+    }
+    for (name, op) in [
+        ("firstElementChild", 0_u8),
+        ("lastElementChild", 1_u8),
+        ("nextElementSibling", 2_u8),
+        ("previousElementSibling", 3_u8),
+    ] {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from(name),
+            Box::new(move |args| {
+                let key = require_node_key(args, 0, name)?;
+                let found = read_node_doc(&h, &key, |doc, id| match op {
+                    0 => doc.children(id).find(|&c| doc.element_name(c).is_some()),
+                    1 => doc
+                        .children_rev(id)
+                        .find(|&c| doc.element_name(c).is_some()),
+                    2 => {
+                        let mut cur = doc.next_sibling(id);
+                        while let Some(s) = cur {
+                            if doc.element_name(s).is_some() {
+                                return Some(s);
+                            }
+                            cur = doc.next_sibling(s);
+                        }
+                        None
+                    }
+                    _ => {
+                        let mut cur = doc.previous_sibling(id);
+                        while let Some(s) = cur {
+                            if doc.element_name(s).is_some() {
+                                return Some(s);
+                            }
+                            cur = doc.previous_sibling(s);
+                        }
+                        None
+                    }
+                })?;
+                node_desc_to_js(&h, found)
+            }),
+        ));
+    }
+
+    // innerHTML getter & setter (uses real helix-dom HTML fragment parser!)
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("innerHtmlGet"),
+            Box::new(move |args| {
+                let key = require_node_key(args, 0, "innerHTML")?;
+                let html = read_node_doc(&h, &key, Document::serialize_inner_html)?;
+                Ok(JsValue::String(html))
+            }),
+        ));
+    }
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("innerHtmlSet"),
+            Box::new(move |args| {
+                let key = require_node_key(args, 0, "innerHTML")?;
+                let markup = to_nullable_dom_string(arg_at(args, 1))?.unwrap_or_default();
+                let mut st = h.borrow_mut();
+                let id = st.resolve_node_key(&key)?;
+                let (ns, local) = {
+                    let doc = st.doc.borrow();
+                    match doc.element_name(id) {
+                        Some((ns, n)) => (ns, n.to_owned()),
+                        None => (Namespace::Html, String::from("div")),
+                    }
+                };
+                let ctx = FragmentContext::new(&local, ns);
+                let parsed = parse_html_fragment_standalone(&ctx, &markup, ParseOptions::default());
+                let (frag_doc, frag_root) = parsed.document;
+                let mut doc = st.doc.borrow_mut();
+                while let Some(child) = doc.first_child(id) {
+                    let _ = doc.remove_child(id, child);
+                }
+                let kids: Vec<NodeId> = frag_doc.children(frag_root).collect();
+                for kid in kids {
+                    let imported = doc
+                        .import_node_from(&frag_doc, kid, true)
+                        .map_err(map_dom_error)?;
+                    doc.append_child(id, imported).map_err(map_dom_error)?;
+                }
+                drop(doc);
                 st.invalidation.mark_structural();
                 Ok(JsValue::Undefined)
             }),

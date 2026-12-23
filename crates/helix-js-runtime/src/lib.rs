@@ -9,6 +9,7 @@ pub mod dom_bindings;
 pub mod dom_host;
 pub mod microtask;
 pub mod script_loader;
+pub mod selector_bridge;
 
 pub use diagnostics::{JsDiagnostic, JsDiagnosticKind};
 pub use document_runtime::DocumentJsRuntime;

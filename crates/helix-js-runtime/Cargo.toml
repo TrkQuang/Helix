@@ -9,11 +9,13 @@ repository.workspace = true
 
 [dependencies]
 helix-core = { path = "../helix-core" }
+helix-css = { path = "../helix-css" }
 helix-dom = { path = "../helix-dom" }
 helix-html = { path = "../helix-html" }
 helix-js = { path = "../helix-js" }
 helix-js-bindings = { path = "../helix-js-bindings" }
 helix-network = { path = "../helix-network" }
+helix-style = { path = "../helix-style" }
 
 [lints]
 workspace = true

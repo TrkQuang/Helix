@@ -19,6 +19,7 @@ use crate::dom_bindings::build_dom_bridge_fns;
 use crate::dom_host::{DomHostState, DomInvalidationFlags, SharedDomHost};
 use crate::microtask::MicrotaskScheduler;
 use crate::script_loader::DiscoveredScript;
+use crate::selector_bridge::build_selector_bridge_fns;
 
 const WEB_BOOTSTRAP_JS: &str = include_str!("web_bootstrap.js");
 
@@ -94,7 +95,8 @@ impl DocumentJsRuntime {
             origin.clone(),
             limits,
         )));
-        let bridge_fns = build_dom_bridge_fns(&dom_host);
+        let mut bridge_fns = build_dom_bridge_fns(&dom_host);
+        bridge_fns.extend(build_selector_bridge_fns(&dom_host));
         realm
             .install_host_bootstrap(WEB_BOOTSTRAP_JS, bridge_fns)
             .map_err(|e| JsDiagnostic::from_js_error(&e, "web-bootstrap"))?;
