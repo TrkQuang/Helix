@@ -413,6 +413,69 @@ class DOMTokenList {
 }
 
 const classListCache = new WeakMap();
+const styleDeclCache = new WeakMap();
+
+class CSSStyleDeclaration {
+  constructor(el, computed) {
+    this._el = el;
+    this._computed = computed;
+  }
+  get length() {
+    return this._computed ? 0 : BRIDGE.styleList(requireKey(this._el)).length;
+  }
+  item(i) {
+    if (this._computed) return "";
+    const list = BRIDGE.styleList(requireKey(this._el));
+    return (i >= 0 && i < list.length) ? list[i] : "";
+  }
+  get cssText() {
+    return this._computed ? "" : BRIDGE.styleCssTextGet(requireKey(this._el));
+  }
+  set cssText(v) {
+    if (!this._computed) BRIDGE.styleCssTextSet(requireKey(this._el), String(v));
+  }
+  getPropertyValue(prop) {
+    const k = requireKey(this._el);
+    return this._computed
+      ? BRIDGE.computedGet(k, String(prop))
+      : BRIDGE.styleGet(k, String(prop));
+  }
+  setProperty(prop, value, priority = "") {
+    if (this._computed) throw new TypeError("Cannot modify computed style");
+    BRIDGE.styleSet(requireKey(this._el), String(prop), String(value), String(priority));
+  }
+  removeProperty(prop) {
+    if (this._computed) throw new TypeError("Cannot modify computed style");
+    return BRIDGE.styleRemove(requireKey(this._el), String(prop));
+  }
+}
+
+function makeStyleProxy(el, computed) {
+  const decl = new CSSStyleDeclaration(el, computed);
+  return new Proxy(decl, {
+    get(target, prop, receiver) {
+      if (typeof prop === "symbol" || prop in target) {
+        const val = Reflect.get(target, prop, receiver);
+        return typeof val === "function" ? val.bind(target) : val;
+      }
+      return target.getPropertyValue(prop);
+    },
+    set(target, prop, value) {
+      if (typeof prop === "string" && !(prop in target)) {
+        target.setProperty(prop, value);
+        return true;
+      }
+      return Reflect.set(target, prop, value);
+    },
+  });
+}
+
+function getComputedStyle(el) {
+  if (!el || !el[NODE_KEY]) {
+    throw new TypeError("getComputedStyle: parameter 1 is not of type Element");
+  }
+  return makeStyleProxy(el, true);
+}
 
 class CharacterData extends Node {
   get data() { return this.nodeValue || ""; }
@@ -444,6 +507,11 @@ class Element extends Node {
     let cl = classListCache.get(this);
     if (!cl) { cl = new DOMTokenList(this); classListCache.set(this, cl); }
     return cl;
+  }
+  get style() {
+    let st = styleDeclCache.get(this);
+    if (!st) { st = makeStyleProxy(this, false); styleDeclCache.set(this, st); }
+    return st;
   }
   get attributes() {
     const list = BRIDGE.elemAttrs(requireKey(this));
@@ -591,6 +659,8 @@ Object.defineProperties(globalThis, {
 });
 
 Object.assign(globalThis, {
+  CSSStyleDeclaration,
+  getComputedStyle,
   Window,
   Location,
   Navigator,

@@ -103,6 +103,7 @@ struct ActiveDocumentData {
     doc: Rc<RefCell<Document>>,
     html_url: HelixUrl,
     stylesheet_sources: Vec<String>,
+    parsed_stylesheets: Vec<Stylesheet>,
     styles: Option<ComputedStyleMap>,
     layout: Option<LayoutOutput>,
     content_display_list: Option<DisplayList>,
@@ -953,7 +954,10 @@ impl BrowserRuntime {
         };
 
         if let Some(ref mut data) = self.doc_data {
-            let need_style = update == FrameUpdateKind::FullStyleAndLayout || data.styles.is_none();
+            let need_style = matches!(
+                update,
+                FrameUpdateKind::FullStyleAndLayout | FrameUpdateKind::StyleAndPaint
+            ) || data.styles.is_none();
             if need_style {
                 if let Some(ref mut sess) = self.session {
                     if sess
@@ -966,12 +970,16 @@ impl BrowserRuntime {
                 let mut resolver = StyleResolver::new()
                     .with_viewport(style_vp)
                     .with_limits(self.limits.css);
-                for css_src in &data.stylesheet_sources {
-                    let parsed = Stylesheet::parse_with_limits(css_src, self.limits.css);
-                    resolver = resolver.with_author_stylesheet(parsed);
+                for parsed in &data.parsed_stylesheets {
+                    resolver = resolver.with_author_stylesheet(parsed.clone());
                 }
                 match resolver.compute_document_with_state(&data.doc.borrow(), &self.input) {
                     Ok(map) => {
+                        if update == FrameUpdateKind::StyleAndPaint {
+                            if let Some(ref mut lo) = data.layout {
+                                lo.box_tree.refresh_styles(&data.doc.borrow(), &map);
+                            }
+                        }
                         data.styles = Some(map);
                         self.style_passes += 1;
                     }
@@ -981,8 +989,10 @@ impl BrowserRuntime {
                 }
             }
 
-            let need_layout =
-                need_style || update == FrameUpdateKind::LayoutAndPaint || data.layout.is_none();
+            let need_layout = matches!(
+                update,
+                FrameUpdateKind::FullStyleAndLayout | FrameUpdateKind::LayoutAndPaint
+            ) || data.layout.is_none();
             if need_layout {
                 if let Some(ref styles) = data.styles {
                     if let Some(ref mut sess) = self.session {
@@ -1010,7 +1020,10 @@ impl BrowserRuntime {
             }
 
             let need_paint = need_layout
-                || update == FrameUpdateKind::PaintOnly
+                || matches!(
+                    update,
+                    FrameUpdateKind::PaintOnly | FrameUpdateKind::StyleAndPaint
+                )
                 || data.content_display_list.is_none();
             if need_paint {
                 if let Some(ref lo) = data.layout {
@@ -1497,10 +1510,15 @@ impl BrowserRuntime {
 
         let css_total = pending_css.len();
         let scripts_total = pending_scripts.len();
+        let initial_parsed: Vec<Stylesheet> = initial_sheets
+            .iter()
+            .map(|s| Stylesheet::parse_with_limits(s, self.limits.css))
+            .collect();
         self.doc_data = Some(ActiveDocumentData {
             doc: shared_doc,
             html_url: url,
             stylesheet_sources: initial_sheets,
+            parsed_stylesheets: initial_parsed,
             styles: None,
             layout: None,
             content_display_list: None,
@@ -1645,8 +1663,13 @@ impl BrowserRuntime {
             ordered_css.sort_by_key(|p| p.order);
             for item in ordered_css {
                 if let Some(css_text) = item.css_text {
+                    let parsed = Stylesheet::parse_with_limits(&css_text, self.limits.css);
+                    data.parsed_stylesheets.push(parsed);
                     data.stylesheet_sources.push(css_text);
                 }
+            }
+            if let Some(ref js) = data.js_runtime {
+                js.set_author_stylesheets(data.parsed_stylesheets.clone());
             }
             if !data.scripts_ran {
                 data.scripts_ran = true;
@@ -2001,9 +2024,11 @@ impl BrowserRuntime {
                 self.chrome.set_page_title(&new_title, &url_str);
             }
         }
-        if flags.layout || flags.style {
+        if flags.layout || flags.stylesheets {
             self.scheduler
                 .invalidate(FrameUpdateKind::FullStyleAndLayout);
+        } else if flags.style {
+            self.scheduler.invalidate(FrameUpdateKind::StyleAndPaint);
         } else if flags.paint {
             self.scheduler.invalidate(FrameUpdateKind::PaintOnly);
         }

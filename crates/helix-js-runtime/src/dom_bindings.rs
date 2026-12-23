@@ -341,6 +341,7 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                         DomExceptionName::InvalidStateError.into_js_error(e.to_string())
                     })?;
                 st.invalidation.mark_structural();
+                st.computed_cache_dirty = true;
                 Ok(JsValue::Undefined)
             }),
         ));
@@ -452,6 +453,7 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                     .set_attribute(id, &name, &value)
                     .map_err(map_dom_error)?;
                 st.invalidation.mark_structural();
+                st.computed_cache_dirty = true;
                 Ok(JsValue::Undefined)
             }),
         ));
@@ -666,6 +668,7 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                 let id = st.resolve_node_key(&key)?;
                 st.doc.borrow_mut().normalize(id);
                 st.invalidation.mark_structural();
+                st.computed_cache_dirty = true;
                 Ok(JsValue::Undefined)
             }),
         ));
@@ -779,6 +782,7 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                 }
                 drop(doc);
                 st.invalidation.mark_structural();
+                st.computed_cache_dirty = true;
                 Ok(JsValue::Undefined)
             }),
         ));

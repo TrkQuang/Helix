@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use helix_core::SecurityOrigin;
+use helix_css::Stylesheet;
 use helix_dom::{Document, DocumentId};
 use helix_js::{
     JsCancelHandle, JsExecutionStats, JsMemoryUsage, JsRealm, JsRuntimeLimits, JsValue, ScriptKind,
@@ -14,6 +15,7 @@ use helix_js_bindings::{
 };
 use helix_network::{CancellationToken, HelixUrl};
 
+use crate::cssom_bindings::build_cssom_bridge_fns;
 use crate::diagnostics::{JsDiagnostic, JsDiagnosticKind};
 use crate::dom_bindings::build_dom_bridge_fns;
 use crate::dom_host::{
@@ -103,6 +105,7 @@ impl DocumentJsRuntime {
         bridge_fns.extend(build_selector_bridge_fns(&dom_host));
         bridge_fns.extend(build_event_bridge_fns(&dom_host));
         bridge_fns.extend(build_window_bridge_fns(&dom_host));
+        bridge_fns.extend(build_cssom_bridge_fns(&dom_host));
         realm
             .install_host_bootstrap(WEB_BOOTSTRAP_JS, bridge_fns)
             .map_err(|e| JsDiagnostic::from_js_error(&e, "web-bootstrap"))?;
@@ -298,6 +301,15 @@ impl DocumentJsRuntime {
         self.dom_host
             .as_ref()
             .and_then(|h| h.borrow_mut().pending_navigation.take())
+    }
+
+    /// Updates cached parsed author stylesheets used by `window.getComputedStyle`.
+    pub fn set_author_stylesheets(&self, sheets: Vec<Stylesheet>) {
+        if let Some(ref host) = self.dom_host {
+            let mut st = host.borrow_mut();
+            st.author_stylesheets = sheets;
+            st.computed_cache_dirty = true;
+        }
     }
 
     /// Updates synced viewport metrics `(innerWidth, innerHeight, devicePixelRatio)`.

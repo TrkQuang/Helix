@@ -7,11 +7,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use helix_core::SecurityOrigin;
+use helix_css::Stylesheet;
 use helix_dom::{Document, NodeId, NodeKind};
 use helix_events::EventTargetState;
 use helix_js::{JsError, JsErrorKind, JsRuntimeLimits};
 use helix_js_bindings::{DomExceptionName, HostObjectRegistry, HostObjectTag};
 use helix_network::HelixUrl;
+use helix_style::ComputedStyleMap;
 
 /// Rendering invalidation flags accumulated from JS DOM/CSSOM mutations.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -124,6 +126,12 @@ pub struct DomHostState {
     pub pending_navigation: Option<PendingNavigationCommand>,
     /// Synced viewport metrics `(innerWidth, innerHeight, devicePixelRatio)`.
     pub viewport_metrics: (f32, f32, f32),
+    /// Parsed author stylesheets shared from `BrowserRuntime` for lazy `getComputedStyle`.
+    pub author_stylesheets: Vec<Stylesheet>,
+    /// Lazy cached computed style map for `window.getComputedStyle`.
+    pub computed_cache: Option<ComputedStyleMap>,
+    /// Set whenever DOM/style mutates so `getComputedStyle` recomputes on next query.
+    pub computed_cache_dirty: bool,
     /// `true` once the owning document runtime is disposed.
     pub disposed: bool,
 }
@@ -150,6 +158,9 @@ impl DomHostState {
             dispatch_depth: 0,
             pending_navigation: None,
             viewport_metrics: (1280.0, 720.0, 1.0),
+            author_stylesheets: Vec::new(),
+            computed_cache: None,
+            computed_cache_dirty: true,
             disposed: false,
         }
     }
@@ -244,6 +255,8 @@ impl DomHostState {
         self.key_to_node.clear();
         self.window_listeners = EventTargetState::new();
         self.pending_navigation = None;
+        self.computed_cache = None;
+        self.author_stylesheets.clear();
         self.total_listeners = 0;
         self.handles.dispose_all();
     }

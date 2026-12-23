@@ -10,6 +10,9 @@ pub enum FrameUpdateKind {
     CompositeOnly,
     /// Scroll offsets changed — rebuild `DisplayList` without style/layout recalculation.
     PaintOnly,
+    /// Paint-only CSS properties changed (e.g. `color`, `background-color`, `opacity`) —
+    /// restyle and refresh box styles + `DisplayList` without running layout.
+    StyleAndPaint,
     /// Viewport resized or box dirtied — re-run layout + paint without restyling.
     LayoutAndPaint,
     /// DOM, stylesheet, or interactive `:hover`/`:active`/`:focus` changed — full restyle→layout→paint.
@@ -27,6 +30,8 @@ pub struct FrameDiagnostics {
     pub composite_only_frames: u64,
     /// Frames that rebuilt `DisplayList` without relayout (e.g. scrolling).
     pub paint_only_frames: u64,
+    /// Frames that restyled and repainted without running layout (paint-only inline styles).
+    pub style_and_paint_frames: u64,
     /// Frames that re-ran layout + paint (e.g. viewport resize).
     pub layout_frames: u64,
     /// Frames that re-ran style + layout + paint.
@@ -70,6 +75,7 @@ impl FrameScheduler {
                 frames_rendered: 0,
                 composite_only_frames: 0,
                 paint_only_frames: 0,
+                style_and_paint_frames: 0,
                 layout_frames: 0,
                 full_restyle_frames: 0,
                 last_frame_ns: 0,
@@ -119,6 +125,7 @@ impl FrameScheduler {
             FrameUpdateKind::None => {}
             FrameUpdateKind::CompositeOnly => self.diagnostics.composite_only_frames += 1,
             FrameUpdateKind::PaintOnly => self.diagnostics.paint_only_frames += 1,
+            FrameUpdateKind::StyleAndPaint => self.diagnostics.style_and_paint_frames += 1,
             FrameUpdateKind::LayoutAndPaint => self.diagnostics.layout_frames += 1,
             FrameUpdateKind::FullStyleAndLayout => self.diagnostics.full_restyle_frames += 1,
         }

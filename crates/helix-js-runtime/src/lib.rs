@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cssom_bindings;
 pub mod diagnostics;
 pub mod document_runtime;
 pub mod dom_bindings;
