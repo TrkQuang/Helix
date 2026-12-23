@@ -9,6 +9,7 @@ pub mod document_runtime;
 pub mod dom_bindings;
 pub mod dom_host;
 pub mod event_bindings;
+pub mod fetch_bindings;
 pub mod microtask;
 pub mod mutation_observer;
 pub mod script_loader;

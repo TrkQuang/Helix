@@ -15,6 +15,7 @@ use helix_js_bindings::{DomExceptionName, HostObjectRegistry, HostObjectTag};
 use helix_network::HelixUrl;
 use helix_style::ComputedStyleMap;
 
+use crate::fetch_bindings::FetchRegistry;
 use crate::mutation_observer::MutationObserverRegistry;
 use crate::timers::TimerQueue;
 
@@ -139,6 +140,8 @@ pub struct DomHostState {
     pub timers: TimerQueue,
     /// Per-document `MutationObserver` registry.
     pub mutation_observers: MutationObserverRegistry,
+    /// Per-document JS `fetch()` queue & abort registry.
+    pub fetches: FetchRegistry,
     /// `true` once the owning document runtime is disposed.
     pub disposed: bool,
 }
@@ -170,6 +173,7 @@ impl DomHostState {
             computed_cache_dirty: true,
             timers: TimerQueue::new(),
             mutation_observers: MutationObserverRegistry::new(),
+            fetches: FetchRegistry::new(),
             disposed: false,
         }
     }
@@ -268,6 +272,7 @@ impl DomHostState {
         self.author_stylesheets.clear();
         self.timers.clear_all();
         self.mutation_observers.clear_all();
+        self.fetches.cancel_all();
         self.total_listeners = 0;
         self.handles.dispose_all();
     }

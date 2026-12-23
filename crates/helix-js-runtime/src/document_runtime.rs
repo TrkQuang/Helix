@@ -22,6 +22,7 @@ use crate::dom_host::{
     DomHostState, DomInvalidationFlags, PendingNavigationCommand, SharedDomHost,
 };
 use crate::event_bindings::{build_event_bridge_fns, NativeEventInit};
+use crate::fetch_bindings::{build_fetch_bridge_fns, JsFetchOutcome, PendingJsFetch};
 use crate::microtask::MicrotaskScheduler;
 use crate::mutation_observer::{build_mutation_observer_bridge_fns, records_to_js};
 use crate::script_loader::DiscoveredScript;
@@ -110,6 +111,7 @@ impl DocumentJsRuntime {
         bridge_fns.extend(build_cssom_bridge_fns(&dom_host));
         bridge_fns.extend(build_timer_bridge_fns(&dom_host));
         bridge_fns.extend(build_mutation_observer_bridge_fns(&dom_host));
+        bridge_fns.extend(build_fetch_bridge_fns(&dom_host));
         realm
             .install_host_bootstrap(WEB_BOOTSTRAP_JS, bridge_fns)
             .map_err(|e| JsDiagnostic::from_js_error(&e, "web-bootstrap"))?;
@@ -346,6 +348,57 @@ impl DocumentJsRuntime {
         self.dom_host
             .as_ref()
             .and_then(|h| h.borrow_mut().pending_navigation.take())
+    }
+
+    /// Drains newly queued JS `fetch()` requests for `BrowserRuntime` to dispatch on worker pool.
+    pub fn take_pending_fetches(&mut self) -> Vec<PendingJsFetch> {
+        self.dom_host
+            .as_ref()
+            .map_or_else(Vec::new, |h| h.borrow_mut().fetches.take_pending())
+    }
+
+    /// Resolves or rejects a pending JS `fetch()` Promise on the main thread and drains microtasks.
+    pub fn complete_fetch(&mut self, fetch_id: u64, outcome: Result<JsFetchOutcome, String>) {
+        if self.disposed || self.cancel_token.is_cancelled() {
+            return;
+        }
+        if let Some(ref host) = self.dom_host {
+            host.borrow_mut().fetches.finish(fetch_id);
+        }
+        let res = match outcome {
+            Ok(resp) => {
+                let hdrs: Vec<JsValue> = resp
+                    .headers
+                    .into_iter()
+                    .map(|(k, v)| JsValue::Array(vec![JsValue::String(k), JsValue::String(v)]))
+                    .collect();
+                let payload = JsValue::Object(vec![
+                    (String::from("url"), JsValue::String(resp.url)),
+                    (String::from("status"), JsValue::Int(i32::from(resp.status))),
+                    (
+                        String::from("statusText"),
+                        JsValue::String(resp.status_text),
+                    ),
+                    (String::from("headers"), JsValue::Array(hdrs)),
+                    (String::from("body"), JsValue::Bytes(resp.body)),
+                ]);
+                self.realm.invoke_hook(
+                    "resolveFetch",
+                    &[JsValue::String(fetch_id.to_string()), payload],
+                )
+            }
+            Err(msg) => self.realm.invoke_hook(
+                "rejectFetch",
+                &[JsValue::String(fetch_id.to_string()), JsValue::String(msg)],
+            ),
+        };
+        if let Err(err) = res {
+            self.push_diagnostic(JsDiagnostic::from_js_error(
+                &err,
+                &format!("fetch:{fetch_id}"),
+            ));
+        }
+        self.perform_microtask_checkpoint();
     }
 
     /// Returns the earliest pending timer deadline for `ControlFlow::WaitUntil`.

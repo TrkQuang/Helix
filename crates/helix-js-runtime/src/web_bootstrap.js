@@ -743,7 +743,215 @@ function deliverMutations(idStr, rawRecords) {
   entry.cb.call(entry.instance, convertMutationRecords(rawRecords), entry.instance);
 }
 
+// --- AbortController, AbortSignal, Headers, Request, Response, fetch ---
+class AbortSignal extends EventTarget {
+  constructor() {
+    super();
+    this.aborted = false;
+    this.reason = undefined;
+  }
+  throwIfAborted() {
+    if (this.aborted) throw this.reason;
+  }
+}
+
+class AbortController {
+  constructor() {
+    this.signal = new AbortSignal();
+  }
+  abort(reason) {
+    if (this.signal.aborted) return;
+    this.signal.aborted = true;
+    const err = reason !== undefined ? reason : (() => {
+      const e = new Error("The operation was aborted.");
+      e.name = "AbortError";
+      return e;
+    })();
+    this.signal.reason = err;
+    this.signal.dispatchEvent(new Event("abort"));
+  }
+}
+
+class Headers {
+  constructor(init) {
+    this._map = new Map();
+    if (init instanceof Headers) {
+      for (const [k, v] of init.entries()) this.append(k, v);
+    } else if (Array.isArray(init)) {
+      for (const pair of init) if (pair && pair.length >= 2) this.append(pair[0], pair[1]);
+    } else if (init && typeof init === "object") {
+      for (const k of Object.keys(init)) this.append(k, init[k]);
+    }
+  }
+  append(name, value) {
+    const k = String(name).toLowerCase();
+    const v = String(value);
+    if (this._map.has(k)) this._map.set(k, this._map.get(k) + ", " + v);
+    else this._map.set(k, v);
+  }
+  set(name, value) { this._map.set(String(name).toLowerCase(), String(value)); }
+  get(name) {
+    const k = String(name).toLowerCase();
+    return this._map.has(k) ? this._map.get(k) : null;
+  }
+  has(name) { return this._map.has(String(name).toLowerCase()); }
+  delete(name) { this._map.delete(String(name).toLowerCase()); }
+  entries() { return this._map.entries(); }
+  forEach(cb, thisArg) {
+    for (const [k, v] of this._map) cb.call(thisArg, v, k, this);
+  }
+  [Symbol.iterator]() { return this._map.entries(); }
+}
+
+class Request {
+  constructor(input, init = {}) {
+    if (input instanceof Request) {
+      this.url = input.url;
+      this.method = (init.method || input.method || "GET").toUpperCase();
+      this.headers = new Headers(init.headers || input.headers);
+      this.body = init.body !== undefined ? init.body : input.body;
+      this.signal = init.signal || input.signal || null;
+    } else {
+      this.url = String(input);
+      this.method = (init.method || "GET").toUpperCase();
+      this.headers = new Headers(init.headers);
+      this.body = init.body !== undefined ? init.body : null;
+      this.signal = init.signal || null;
+    }
+  }
+}
+
+class Response {
+  constructor(body, init = {}) {
+    this.url = init.url || "";
+    this.status = init.status !== undefined ? Number(init.status) : 200;
+    this.statusText = init.statusText !== undefined ? String(init.statusText) : "OK";
+    this.ok = this.status >= 200 && this.status < 300;
+    this.headers = new Headers(init.headers);
+    this.bodyUsed = false;
+    if (body instanceof ArrayBuffer) {
+      this._bytes = new Uint8Array(body);
+    } else if (typeof body === "string") {
+      this._bytes = stringToUtf8Bytes(body);
+    } else {
+      this._bytes = new Uint8Array(0);
+    }
+  }
+  _consume() {
+    if (this.bodyUsed) return Promise.reject(new TypeError("Body has already been consumed."));
+    this.bodyUsed = true;
+    return null;
+  }
+  arrayBuffer() {
+    const err = this._consume();
+    if (err) return err;
+    return Promise.resolve(this._bytes.buffer.slice(this._bytes.byteOffset, this._bytes.byteOffset + this._bytes.byteLength));
+  }
+  text() {
+    const err = this._consume();
+    if (err) return err;
+    return Promise.resolve(utf8BytesToString(this._bytes));
+  }
+  json() {
+    return this.text().then((t) => JSON.parse(t));
+  }
+}
+
+function stringToUtf8Bytes(str) {
+  const out = [];
+  for (let i = 0; i < str.length; i++) {
+    let code = str.charCodeAt(i);
+    if (code < 0x80) out.push(code);
+    else if (code < 0x800) out.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      const next = str.charCodeAt(++i);
+      code = 0x10000 + (((code & 0x3ff) << 10) | (next & 0x3ff));
+      out.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    } else out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+  }
+  return new Uint8Array(out);
+}
+
+function utf8BytesToString(bytes) {
+  let out = "";
+  let i = 0;
+  while (i < bytes.length) {
+    const b0 = bytes[i++];
+    if (b0 < 0x80) out += String.fromCharCode(b0);
+    else if ((b0 & 0xe0) === 0xc0) out += String.fromCharCode(((b0 & 0x1f) << 6) | (bytes[i++] & 0x3f));
+    else if ((b0 & 0xf0) === 0xe0) out += String.fromCharCode(((b0 & 0x0f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f));
+    else {
+      const cp = (((b0 & 0x07) << 18) | ((bytes[i++] & 0x3f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f)) - 0x10000;
+      out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    }
+  }
+  return out;
+}
+
+const pendingFetches = new Map(); // fetchIdStr -> { resolve, reject }
+
+function fetch(input, init = {}) {
+  const req = input instanceof Request ? input : new Request(input, init);
+  if (req.signal && req.signal.aborted) {
+    const err = req.signal.reason || (() => {
+      const e = new Error("The operation was aborted.");
+      e.name = "AbortError";
+      return e;
+    })();
+    return Promise.reject(err);
+  }
+  const headerPairs = Array.from(req.headers.entries());
+  let fetchId;
+  try {
+    fetchId = BRIDGE.fetchStart(req.url, req.method, headerPairs, req.body);
+  } catch (err) {
+    return Promise.reject(err);
+  }
+  return new Promise((resolve, reject) => {
+    pendingFetches.set(fetchId, { resolve, reject });
+    if (req.signal && typeof req.signal.addEventListener === "function") {
+      req.signal.addEventListener("abort", () => {
+        if (pendingFetches.has(fetchId)) {
+          pendingFetches.delete(fetchId);
+          BRIDGE.fetchAbort(fetchId);
+          const err = req.signal.reason || (() => {
+            const e = new Error("The operation was aborted.");
+            e.name = "AbortError";
+            return e;
+          })();
+          reject(err);
+        }
+      }, { once: true });
+    }
+  });
+}
+
+function resolveFetch(idStr, payload) {
+  const entry = pendingFetches.get(idStr);
+  if (!entry) return;
+  pendingFetches.delete(idStr);
+  entry.resolve(new Response(payload.body, {
+    url: payload.url,
+    status: payload.status,
+    statusText: payload.statusText,
+    headers: payload.headers,
+  }));
+}
+
+function rejectFetch(idStr, msg) {
+  const entry = pendingFetches.get(idStr);
+  if (!entry) return;
+  pendingFetches.delete(idStr);
+  entry.reject(new TypeError(String(msg)));
+}
+
 Object.assign(globalThis, {
+  AbortSignal,
+  AbortController,
+  Headers,
+  Request,
+  Response,
+  fetch,
   MutationObserver,
   setTimeout,
   clearTimeout,
@@ -780,6 +988,8 @@ return {
   dispatchNativeEvent,
   fireTimer,
   deliverMutations,
+  resolveFetch,
+  rejectFetch,
   clearCache() {
     wrapperCache.clear();
   },

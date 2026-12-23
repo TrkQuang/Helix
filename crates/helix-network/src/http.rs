@@ -15,7 +15,7 @@ use crate::mime::MimeType;
 use crate::security::{validate_redirect, SchemePolicy};
 use crate::url_util::HelixUrl;
 
-/// HTTP request method supported by Helix's Phase 8 client.
+/// HTTP request method supported by Helix's HTTP/1.1 client.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum HttpMethod {
     /// Retrieve representation body.
@@ -23,6 +23,8 @@ pub enum HttpMethod {
     Get,
     /// Retrieve status and headers only.
     Head,
+    /// Submit request payload body (`fetch` POST subset).
+    Post,
 }
 
 impl HttpMethod {
@@ -31,6 +33,7 @@ impl HttpMethod {
         match self {
             Self::Get => "GET",
             Self::Head => "HEAD",
+            Self::Post => "POST",
         }
     }
 }
@@ -221,7 +224,6 @@ pub fn decode_chunked_body(raw: &[u8], max_bytes: usize) -> Result<Vec<u8>, Netw
 /// # Errors
 /// Returns [`NetworkError`] on scheme rejection, DNS/TCP/TLS failure, timeout, cancellation,
 /// malformed response, redirect loop, or resource limit breach.
-#[allow(clippy::too_many_lines)]
 pub fn http_fetch(
     start_url: &HelixUrl,
     method: HttpMethod,
@@ -231,8 +233,64 @@ pub fn http_fetch(
     tls_config: &Arc<ClientConfig>,
     token: &CancellationToken,
 ) -> Result<HttpResponse, NetworkError> {
+    http_fetch_with_options(
+        start_url,
+        method,
+        &[],
+        None,
+        None,
+        max_body_bytes,
+        limits,
+        policy,
+        tls_config,
+        token,
+    )
+}
+
+/// Performs an HTTP/1.1 or HTTPS request (`GET`/`HEAD`/`POST`) with validated custom headers,
+/// optional body, and optional `Origin` header.
+///
+/// # Errors
+/// Returns [`NetworkError`] on forbidden headers, body limit breach, scheme rejection, TLS/IO error,
+/// timeout, cancel, or redirect violations.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub fn http_fetch_with_options(
+    start_url: &HelixUrl,
+    method: HttpMethod,
+    req_headers: &[HttpHeader],
+    req_body: Option<&[u8]>,
+    origin_header: Option<&str>,
+    max_body_bytes: usize,
+    limits: NetworkLimits,
+    policy: &SchemePolicy,
+    tls_config: &Arc<ClientConfig>,
+    token: &CancellationToken,
+) -> Result<HttpResponse, NetworkError> {
+    for h in req_headers {
+        if crate::security::is_forbidden_request_header(&h.name) {
+            return Err(NetworkError::SecurityBlocked(format!(
+                "forbidden request header '{}'",
+                h.name
+            )));
+        }
+        if h.name.contains('\r')
+            || h.name.contains('\n')
+            || h.value.contains('\r')
+            || h.value.contains('\n')
+        {
+            return Err(NetworkError::SecurityBlocked(String::from(
+                "CRLF injection rejected in request header",
+            )));
+        }
+    }
+    if let Some(body) = req_body {
+        limits.check_request_body_bytes(body.len())?;
+    }
+
     let deadline = Instant::now() + limits.total_timeout;
     let mut current_url = start_url.clone();
+    let mut cur_method = method;
+    let mut cur_body = req_body;
     let mut redirects = 0_usize;
 
     loop {
@@ -246,7 +304,10 @@ pub fn http_fetch(
 
         let single = fetch_single_hop(
             &current_url,
-            method,
+            cur_method,
+            req_headers,
+            cur_body,
+            origin_header,
             max_body_bytes,
             limits,
             tls_config,
@@ -260,6 +321,12 @@ pub fn http_fetch(
                 limits.check_redirects(redirects)?;
                 let next_url = current_url.resolve_relative(loc)?;
                 validate_redirect(&current_url, &next_url, policy)?;
+                if single.status == 303
+                    || (matches!(single.status, 301 | 302) && cur_method == HttpMethod::Post)
+                {
+                    cur_method = HttpMethod::Get;
+                    cur_body = None;
+                }
                 current_url = next_url;
                 continue;
             }
@@ -272,9 +339,13 @@ pub fn http_fetch(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fetch_single_hop(
     url: &HelixUrl,
     method: HttpMethod,
+    req_headers: &[HttpHeader],
+    req_body: Option<&[u8]>,
+    origin_header: Option<&str>,
     max_body_bytes: usize,
     limits: NetworkLimits,
     tls_config: &Arc<ClientConfig>,
@@ -293,11 +364,27 @@ fn fetch_single_hop(
     let _ = tcp.set_write_timeout(Some(limits.read_timeout));
 
     let host_header = url.host_header().unwrap_or_else(|| host.to_owned());
-    let req_bytes = format!(
-        "{} {} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: Helix/0.1\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
+    let mut head = format!(
+        "{} {} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: Helix/0.1\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
         method.as_str(),
         url.request_target()
     );
+    if let Some(orig) = origin_header {
+        if !orig.contains('\r') && !orig.contains('\n') {
+            use std::fmt::Write;
+            let _ = write!(head, "Origin: {orig}\r\n");
+        }
+    }
+    for h in req_headers {
+        use std::fmt::Write;
+        let _ = write!(head, "{}: {}\r\n", h.name, h.value);
+    }
+    let body_bytes = req_body.unwrap_or(&[]);
+    if method == HttpMethod::Post {
+        use std::fmt::Write;
+        let _ = write!(head, "Content-Length: {}\r\n", body_bytes.len());
+    }
+    head.push_str("\r\n");
 
     if url.is_https() {
         let server_name = ServerName::try_from(host.to_owned())
@@ -306,8 +393,13 @@ fn fetch_single_hop(
             .map_err(|e| NetworkError::Tls(e.to_string()))?;
         let mut tls_stream = StreamOwned::new(conn, tcp);
         tls_stream
-            .write_all(req_bytes.as_bytes())
+            .write_all(head.as_bytes())
             .map_err(|e| map_tls_io_err(&e))?;
+        if method == HttpMethod::Post && !body_bytes.is_empty() {
+            tls_stream
+                .write_all(body_bytes)
+                .map_err(|e| map_tls_io_err(&e))?;
+        }
         tls_stream.flush().map_err(|e| map_tls_io_err(&e))?;
         read_http_response(
             &mut tls_stream,
@@ -322,8 +414,13 @@ fn fetch_single_hop(
     } else {
         let mut stream = tcp;
         stream
-            .write_all(req_bytes.as_bytes())
+            .write_all(head.as_bytes())
             .map_err(|e| NetworkError::ConnectionFailed(e.to_string()))?;
+        if method == HttpMethod::Post && !body_bytes.is_empty() {
+            stream
+                .write_all(body_bytes)
+                .map_err(|e| NetworkError::ConnectionFailed(e.to_string()))?;
+        }
         stream
             .flush()
             .map_err(|e| NetworkError::ConnectionFailed(e.to_string()))?;

@@ -18,12 +18,18 @@ pub mod url_util;
 
 pub use cancel::{CancellationSource, CancellationToken};
 pub use error::NetworkError;
-pub use http::{decode_chunked_body, HttpHeader, HttpMethod, HttpResponse};
+pub use http::{
+    decode_chunked_body, http_fetch_with_options, HttpHeader, HttpMethod, HttpResponse,
+};
 pub use limits::NetworkLimits;
 pub use loader::{
-    FetchEvent, FetchRequest, FetchResponse, ResourceKind, ResourceLoader, WakeCallback,
+    FetchEvent, FetchOptions, FetchRequest, FetchResponse, ResourceKind, ResourceLoader,
+    WakeCallback,
 };
 pub use mime::MimeType;
-pub use security::{validate_redirect, validate_subresource_url, FileAccessPolicy, SchemePolicy};
+pub use security::{
+    is_forbidden_request_header, validate_js_fetch_cors_response, validate_js_fetch_request,
+    validate_redirect, validate_subresource_url, FileAccessPolicy, SchemePolicy,
+};
 pub use tls::{build_default_tls_config, build_tls_config_with_extra_roots};
 pub use url_util::HelixUrl;

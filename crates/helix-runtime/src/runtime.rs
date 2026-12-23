@@ -18,8 +18,9 @@ use helix_js_runtime::{
 };
 use helix_layout::{LayoutEngine, LayoutOutput};
 use helix_network::{
-    FetchEvent, FetchRequest, HelixUrl, HttpMethod, NetworkError, ResourceKind, ResourceLoader,
-    SchemePolicy, WakeCallback,
+    validate_js_fetch_cors_response, validate_js_fetch_request, FetchEvent, FetchOptions,
+    FetchRequest, HelixUrl, HttpMethod, NetworkError, ResourceKind, ResourceLoader, SchemePolicy,
+    WakeCallback,
 };
 use helix_paint::{
     BorderRadii, ClipRegion, DisplayItem, DisplayList, DisplayListBuilder, PaintCommand,
@@ -115,6 +116,7 @@ struct ActiveDocumentData {
     ordered_scripts: Vec<DiscoveredScript>,
     pending_scripts: HashMap<u64, PendingScript>,
     fetched_scripts: HashMap<usize, Result<String, String>>,
+    active_js_fetches: HashMap<u64, u64>, // request_id -> js fetch_id
     scripts_total: usize,
     scripts_received: usize,
     scripts_executed: usize,
@@ -1272,8 +1274,48 @@ impl BrowserRuntime {
             ResourceKind::Document => self.handle_document_response(ev),
             ResourceKind::Stylesheet => self.handle_stylesheet_response(ev),
             ResourceKind::Script => self.handle_script_response(ev),
+            ResourceKind::Fetch => self.handle_js_fetch_response(ev),
             _ => {}
         }
+    }
+
+    fn handle_js_fetch_response(&mut self, ev: FetchEvent) {
+        let Some(ref mut data) = self.doc_data else {
+            return;
+        };
+        let Some(fetch_id) = data.active_js_fetches.remove(&ev.request_id) else {
+            return;
+        };
+        let Some(ref mut js) = data.js_runtime else {
+            return;
+        };
+        let outcome = match ev.result {
+            Err(NetworkError::Cancelled) => return,
+            Err(err) => Err(err.to_string()),
+            Ok(resp) => {
+                let doc_origin = js.origin.clone();
+                let resp_origin = resp.final_url.origin(&mut self.origin_gen);
+                if let Err(cors_err) =
+                    validate_js_fetch_cors_response(&doc_origin, &resp_origin, &resp.headers)
+                {
+                    Err(cors_err.to_string())
+                } else {
+                    Ok(helix_js_runtime::fetch_bindings::JsFetchOutcome {
+                        url: resp.final_url.as_str().to_owned(),
+                        status: resp.status,
+                        status_text: resp.status_text,
+                        headers: resp
+                            .headers
+                            .into_iter()
+                            .map(|h| (h.name, h.value))
+                            .collect(),
+                        body: resp.body,
+                    })
+                }
+            }
+        };
+        js.complete_fetch(fetch_id, outcome);
+        self.apply_js_invalidation();
     }
 
     fn handle_document_response(&mut self, ev: FetchEvent) {
@@ -1552,6 +1594,7 @@ impl BrowserRuntime {
             ordered_scripts,
             pending_scripts,
             fetched_scripts,
+            active_js_fetches: HashMap::new(),
             scripts_total,
             scripts_received: 0,
             scripts_executed: 0,
@@ -2023,12 +2066,16 @@ impl BrowserRuntime {
     }
 
     fn apply_js_invalidation(&mut self) {
-        let (flags, pending_nav) = self
+        let (flags, pending_nav, pending_fetches) = self
             .doc_data
             .as_mut()
             .and_then(|d| d.js_runtime.as_mut())
             .map_or_else(Default::default, |js| {
-                (js.take_invalidation(), js.take_pending_navigation())
+                (
+                    js.take_invalidation(),
+                    js.take_pending_navigation(),
+                    js.take_pending_fetches(),
+                )
             });
         if flags.title {
             if let Some(ref data) = self.doc_data {
@@ -2053,6 +2100,52 @@ impl BrowserRuntime {
             self.scheduler.invalidate(FrameUpdateKind::StyleAndPaint);
         } else if flags.paint {
             self.scheduler.invalidate(FrameUpdateKind::PaintOnly);
+        }
+        if flags.paint && !flags.style && !flags.layout && !flags.stylesheets {
+            self.scheduler.invalidate(FrameUpdateKind::PaintOnly);
+        }
+        if !pending_fetches.is_empty() {
+            let nav_id = self.session.as_ref().map_or(0, |s| s.nav_id.0);
+            let doc_url = self
+                .doc_data
+                .as_ref()
+                .map_or_else(HelixUrl::about_blank, |d| d.html_url.clone());
+            for pf in pending_fetches {
+                if let Err(err) = validate_js_fetch_request(&doc_url, &pf.url, self.loader.policy())
+                {
+                    if let Some(ref mut js) =
+                        self.doc_data.as_mut().and_then(|d| d.js_runtime.as_mut())
+                    {
+                        js.complete_fetch(pf.fetch_id, Err(err.to_string()));
+                    }
+                    continue;
+                }
+                let req_id = self.alloc_req_id();
+                if let Some(ref mut data) = self.doc_data {
+                    data.active_js_fetches.insert(req_id, pf.fetch_id);
+                }
+                let req = FetchRequest {
+                    nav_id,
+                    request_id: req_id,
+                    url: pf.url,
+                    method: pf.method,
+                    kind: ResourceKind::Fetch,
+                    cancel: pf.cancel.token(),
+                };
+                let opts = FetchOptions {
+                    headers: pf.headers,
+                    body: pf.body,
+                    origin_header: pf.origin_header,
+                };
+                if let Err(err) = self.loader.spawn_fetch_with_options(req, opts) {
+                    if let Some(ref mut data) = self.doc_data {
+                        data.active_js_fetches.remove(&req_id);
+                        if let Some(ref mut js) = data.js_runtime {
+                            js.complete_fetch(pf.fetch_id, Err(err.to_string()));
+                        }
+                    }
+                }
+            }
         }
         if let Some(nav_cmd) = pending_nav {
             match nav_cmd {

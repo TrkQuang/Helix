@@ -15,6 +15,10 @@ pub struct NetworkLimits {
     pub max_css_bytes: usize,
     /// Maximum external JavaScript body size in bytes.
     pub max_script_bytes: usize,
+    /// Maximum HTTP request body size (e.g. `fetch` POST) in bytes.
+    pub max_request_body_bytes: usize,
+    /// Maximum JS `fetch()` requests permitted per document.
+    pub max_fetch_requests_per_document: usize,
     /// Maximum HTTP status line + headers block size in bytes.
     pub max_header_bytes: usize,
     /// Maximum number of HTTP response headers.
@@ -44,6 +48,8 @@ impl Default for NetworkLimits {
             max_document_bytes: 8 * 1024 * 1024,
             max_css_bytes: 4 * 1024 * 1024,
             max_script_bytes: 4 * 1024 * 1024,
+            max_request_body_bytes: 4 * 1024 * 1024,
+            max_fetch_requests_per_document: 128,
             max_header_bytes: 64 * 1024,
             max_headers: 256,
             max_redirects: 10,
@@ -89,6 +95,18 @@ impl NetworkLimits {
     /// Returns [`HelixError::LimitExceeded`] when `actual > max_script_bytes`.
     pub const fn check_script_bytes(self, actual: usize) -> Result<(), HelixError> {
         check(actual, self.max_script_bytes, "network_script_bytes")
+    }
+
+    /// Verifies `actual` HTTP request body bytes against `max_request_body_bytes`.
+    ///
+    /// # Errors
+    /// Returns [`HelixError::LimitExceeded`] when `actual > max_request_body_bytes`.
+    pub const fn check_request_body_bytes(self, actual: usize) -> Result<(), HelixError> {
+        check(
+            actual,
+            self.max_request_body_bytes,
+            "network_request_body_bytes",
+        )
     }
 
     /// Verifies `actual` header bytes against `max_header_bytes`.
