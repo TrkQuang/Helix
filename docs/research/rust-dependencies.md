@@ -33,11 +33,14 @@ Every candidate crate is evaluated on:
 | `ipc-channel` | `0.23.2` | `MIT OR Apache-2.0` | OS-level typed IPC channels (Servo ecosystem) | **Candidate (Phase 11)** | Evaluate Windows backend maturity vs named pipes / custom framed IPC. |
 | `criterion` | `0.8.2` | `MIT OR Apache-2.0` | Statistical benchmarking harness (dev-dep only) | **Candidate (Phase 2)** | Dev-only dependency for parser/layout throughput benchmarks; Phase 1 uses pure `std` timing. |
 | `html5ever` | `0.39.0` | `MIT OR Apache-2.0` | Servo HTML5 parser | **Reference Only** | Per ADR-0004, Helix builds an independent `helix-html` parser directly from WHATWG spec. |
-| `cssparser` | `~0.34.0` | `MPL-2.0` | Servo CSS tokenizer/parser | **Reference Only (Rejected for Core)** | Per ADR-0004 + copyleft-file MPL-2.0 review, Helix builds independent `helix-css`. |
+| `cssparser` | `~0.34.0` | `MPL-2.0` | Servo CSS tokenizer/parser | **Reference Only (Rejected for Core)** | Per ADR-0004/ADR-0010 + MPL-2.0 review, Helix builds independent `helix-css`. |
+| `selectors` | `~0.25.0` | `MPL-2.0` | Servo/Stylo selector matching crate | **Reference Only (Rejected for Core)** | Per ADR-0010, coupled to Stylo trait model + MPL-2.0; Helix builds independent selectors & matcher. |
+| `lightningcss` | `~1.x` | `MPL-2.0` | CSS parser/bundler/minifier | **Reference Only (Rejected for Core)** | Heavy dependency tree + MPL-2.0; built for bundling/minification rather than browser engine runtime. |
+| `phf` | `0.11.x` | `MIT` | Compile-time perfect hash maps | **Not Adopted** | Static sorted slice + `binary_search_by` provides O(log 148) CSS named-color lookup with zero proc-macro cost. |
 | `stylo` | *(workspace)* | `MPL-2.0` | Gecko/Servo CSS style engine | **Reference Only (Rejected)** | Tightly coupled engine subsystem; violates Helix independence goals. |
 | `taffy` | `0.4.x`+ | `MIT` | Standalone Flexbox/Grid layout library | **Reference Only (Rejected for Core)** | Layout engine is a core Helix subsystem (`helix-layout`) implemented independently. |
 
-## Current Active Dependencies (Phase 3)
+## Current Active Dependencies (Phase 4)
 
 | Crate | External Dependencies |
 |-------|-----------------------|
@@ -45,7 +48,9 @@ Every candidate crate is evaluated on:
 | `helix-events` | **None** (pure `std`) |
 | `helix-html` | **None** (pure `std` + local `helix-core`) |
 | `helix-dom` | **None** (pure `std` + local `helix-core`, `helix-events`, `helix-html`) |
-| `helix-browser` | **None** (pure `std` + local `helix-core`, `helix-events`, `helix-html`, `helix-dom`) |
+| `helix-css` | **None** (pure `std` + local `helix-core`) |
+| `helix-style` | **None** (pure `std` + local `helix-core`, `helix-css`, `helix-dom`, `helix-html`) |
+| `helix-browser` | **None** (pure `std` + local `helix-core`, `helix-events`, `helix-html`, `helix-dom`, `helix-css`, `helix-style`) |
 
 ## Vendored Test Fixtures (Non-Runtime)
 

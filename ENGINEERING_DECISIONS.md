@@ -151,3 +151,50 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: Keeps `helix-html` usable standalone without pulling in DOM events or full mutation validation, while letting `helix-dom` implement `TreeSink` directly with zero wrapper boilerplate.
 - **Trade-offs**: `helix-dom` depends on `helix-html` for `Namespace`, `QuirksMode`, `TreeSink`, and fragment parsing.
 - **Testing Requirements**: Verified across `cargo test --workspace` with zero cyclic dependencies.
+
+---
+
+## ADR-0010: Separate `helix-css` and `helix-style` Crates with Zero External Dependencies
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Mixing DOM traversal/style resolution into the CSS parser creates unnecessary coupling, prevents standalone stylesheet inspection/parsing, and risks pulling heavy or copyleft (`MPL-2.0`) crates (`cssparser`, `selectors`, `lightningcss`) into core engine layers.
+- **Relevant Specification**: W3C CSS Syntax Level 3 (`https://www.w3.org/TR/css-syntax-3/`), CSS Cascade Level 5 (`https://www.w3.org/TR/css-cascade-5/`).
+- **Available Approaches**:
+  1. Single monolithic `helix-css` crate depending on `helix-dom`.
+  2. Adopt `cssparser` / `selectors` (`MPL-2.0`).
+  3. Split into DOM-free `helix-css` (syntax, tokenizer, parser, selector AST/specificity, values, property registry) and DOM-coupled `helix-style` (matching, cascade, variables, computed styles, DOM resolver), both pure `std` + local crates under `#![forbid(unsafe_code)]`.
+- **Selected Approach**: Option 3.
+- **Reasons**: Keeps dependency graph strictly acyclic (`helix-core -> helix-css`, `{helix-core, helix-css, helix-dom, helix-html} -> helix-style`), honors ADR-0004 independence goals, compiles quickly on an 8 GB RAM host, and enforces native `CssLimits` and `DiagnosticSink` throughout.
+- **Trade-offs**: Higher implementation effort to match full CSS Syntax/Selectors/Color/Variables edge cases without third-party crates.
+- **Testing Requirements**: Unit/TDD tests per module, WPT CSS conformance runner (`docs/testing/css-conformance.md`), and fuzz/resource-limit suites in both crates.
+
+---
+
+## ADR-0011: Typed `PropertyId` Registry, Split `Rc<InheritedStyle>` Storage, and Token-Level Custom Properties
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Storing CSS values as untyped strings wastes RAM, complicates cascade/shorthand expansion, and causes fragile `var()` string-replacement bugs. Conversely, cloning all inherited properties on every DOM element increases memory usage unnecessarily.
+- **Relevant Specification**: W3C CSS Cascade Level 5, CSS Custom Properties Level 1 (`https://www.w3.org/TR/css-variables-1/`).
+- **Available Approaches**:
+  1. Flat `HashMap<String, String>` per element.
+  2. Typed `PropertyId` longhand enum + `ShorthandId` expansion + token-preserving custom properties (`Vec<ComponentValue>`) + split `ComputedStyle { inherited: Rc<InheritedStyle>, reset: ResetStyle }`.
+- **Selected Approach**: Option 2.
+- **Reasons**: Elements that do not modify any inherited or custom property share `Rc::clone(&parent.inherited)` in O(1) time and zero extra allocation. Token-level `var()` preserves whitespace/escape semantics and handles cycle detection + IACVT (`unset` without rolling back) cleanly.
+- **Trade-offs**: Single-threaded `Rc` will need migration to `Arc` if parallel styling is added in a later optimization phase.
+- **Testing Requirements**: Tests for shorthand expansion, inheritance sharing counter (`StyleStats::inherited_style_shares`), cycle detection, fallback evaluation, IACVT, and billion-laughs token caps.
+
+---
+
+## ADR-0012: Right-to-Left Selector Matching, Rule Hash Index, and Benchmarked Ancestor Bloom Filter
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Testing every stylesheet rule against every DOM element scales as O(elements × rules), which degrades rapidly on large real-world documents.
+- **Relevant Specification**: W3C Selectors Level 4 (`https://www.w3.org/TR/selectors-4/`).
+- **Reference Implementation**: Conceptual patterns from Servo Stylo and modern browser engines (documented in `docs/research/css-engine-analysis.md`).
+- **Selected Approach**: Right-to-left selector matching paired with a rightmost-key `RuleIndex` (ID, class, tag, universal buckets) and a toggleable fixed-size counting `AncestorBloomFilter` (zero heap allocation during traversal).
+- **Reasons**: Avoids unnecessary DOM ancestor walks and skips irrelevant rules immediately. Making the Bloom filter toggleable on `StyleResolver` allows objective before/after benchmarking on identical workloads.
+- **Trade-offs**: Adds modest rule-indexing work during stylesheet preparation and small fixed Bloom filter state per document walk.
+- **Testing Requirements**: Equivalence tests asserting `RuleIndex` + Bloom filter produce identical matches to brute-force matching, zero-false-negative Bloom filter tests, and release benchmarks comparing Bloom OFF vs ON.
