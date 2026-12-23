@@ -577,6 +577,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "helix-runtime"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "helix-css",
+ "helix-dom",
+ "helix-events",
+ "helix-html",
+ "helix-layout",
+ "helix-network",
+ "helix-paint",
+ "helix-style",
+]
+
+[[package]]
 name = "helix-style"
 version = "0.1.0"
 dependencies = [
