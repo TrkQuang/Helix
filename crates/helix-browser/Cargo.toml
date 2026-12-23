@@ -13,9 +13,11 @@ path = "src/main.rs"
 
 [dependencies]
 helix-core = { path = "../helix-core" }
+helix-css = { path = "../helix-css" }
 helix-dom = { path = "../helix-dom" }
 helix-events = { path = "../helix-events" }
 helix-html = { path = "../helix-html" }
+helix-style = { path = "../helix-style" }
 
 [lints]
 workspace = true

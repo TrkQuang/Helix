@@ -1,4 +1,4 @@
-//! CLI dispatch and Phase 1 self-check routines for Helix Engine.
+//! CLI dispatch and Phase 1–4 self-check routines for Helix Engine.
 
 #![forbid(unsafe_code)]
 
@@ -8,11 +8,13 @@ use helix_core::{
     Arena, Color, Diagnostic, DiagnosticSink, EdgeSizes, OriginGenerator, Rect, ResourceLimits,
     SecurityOrigin, Severity, Span, StringInterner, Subsystem,
 };
+use helix_css::{serialize_component_values, Rule, Stylesheet};
 use helix_dom::parse_html_fragment_standalone;
 use helix_events::{AddEventListenerOptions, Event, EventInit, ListenerId};
 use helix_html::{parse_document, FragmentContext, Namespace, ParseOptions, TreeSink};
+use helix_style::StyleResolver;
 
-const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 3: DOM & Events)";
+const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 4: CSS Engine & Style Computation)";
 
 /// Result of running a `helix` CLI command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +26,7 @@ pub struct CommandOutput {
 }
 
 /// Executes a CLI invocation given arguments after the executable name.
+#[allow(clippy::too_many_lines)]
 pub fn run_cli<I, S>(args: I) -> CommandOutput
 where
     I: IntoIterator<Item = S>,
@@ -60,75 +63,255 @@ where
                 exit_code: 1,
             },
         },
-        "parse-html" => {
-            if collected.len() < 2 {
-                return CommandOutput {
-                    text: String::from("Usage: helix parse-html <html>\n"),
-                    exit_code: 2,
-                };
-            }
-            let input = collected[1..].join(" ");
-            let res = parse_document(&input);
-            let mut out = String::new();
-            let _ = writeln!(out, "{}", res.document.to_html5lib_tree_string());
-            let _ = writeln!(
-                out,
-                "nodes={} interned_tags={} quirks={:?} diagnostics={} dropped={}",
-                res.document.node_count(),
-                res.document.interned_name_count(),
-                res.document.quirks_mode(),
-                res.diagnostics.entries().len(),
-                res.diagnostics.dropped_count()
-            );
-            if let Some(err) = res.aborted {
-                let _ = writeln!(out, "ABORTED: {err}");
-                return CommandOutput {
-                    text: out,
-                    exit_code: 1,
-                };
-            }
-            CommandOutput {
-                text: out,
-                exit_code: 0,
-            }
-        }
-        "parse-fragment" => {
-            if collected.len() < 3 {
-                return CommandOutput {
-                    text: String::from("Usage: helix parse-fragment <context-tag> <html>\n"),
-                    exit_code: 2,
-                };
-            }
-            let raw_ctx = &collected[1];
-            let ctx = if let Some(name) = raw_ctx.strip_prefix("svg:") {
-                FragmentContext::new(name, Namespace::Svg)
-            } else if let Some(name) = raw_ctx.strip_prefix("math:") {
-                FragmentContext::new(name, Namespace::MathMl)
-            } else {
-                FragmentContext::html(raw_ctx)
-            };
-            let input = collected[2..].join(" ");
-            let res = parse_html_fragment_standalone(&ctx, &input, ParseOptions::default());
-            let (doc, frag) = res.document;
-            let mut out = String::new();
-            let _ = writeln!(out, "{}", doc.fragment_to_html5lib_tree_string(frag));
-            let _ = writeln!(
-                out,
-                "context={} nodes={} diagnostics={} dropped={}",
-                ctx.tag_name,
-                doc.node_count(),
-                res.diagnostics.entries().len(),
-                res.diagnostics.dropped_count()
-            );
-            CommandOutput {
-                text: out,
-                exit_code: i32::from(res.aborted.is_some()),
-            }
-        }
+        "parse-html" => cmd_parse_html(&collected[1..]),
+        "parse-fragment" => cmd_parse_fragment(&collected[1..]),
+        "parse-css" => cmd_parse_css(&collected[1..]),
+        "inspect-dom" => cmd_inspect_dom(&collected[1..]),
+        "compute-style" => cmd_compute_style(&collected[1..]),
         other => CommandOutput {
             text: format!("Unknown command: {other}\n\n{}", format_help()),
             exit_code: 2,
         },
+    }
+}
+
+fn cmd_parse_html(args: &[String]) -> CommandOutput {
+    if args.is_empty() {
+        return CommandOutput {
+            text: String::from("Usage: helix parse-html <html>\n"),
+            exit_code: 2,
+        };
+    }
+    let input = args.join(" ");
+    let res = parse_document(&input);
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", res.document.to_html5lib_tree_string());
+    let _ = writeln!(
+        out,
+        "nodes={} interned_tags={} quirks={:?} diagnostics={} dropped={}",
+        res.document.node_count(),
+        res.document.interned_name_count(),
+        res.document.quirks_mode(),
+        res.diagnostics.entries().len(),
+        res.diagnostics.dropped_count()
+    );
+    if let Some(err) = res.aborted {
+        let _ = writeln!(out, "ABORTED: {err}");
+        return CommandOutput {
+            text: out,
+            exit_code: 1,
+        };
+    }
+    CommandOutput {
+        text: out,
+        exit_code: 0,
+    }
+}
+
+fn cmd_parse_fragment(args: &[String]) -> CommandOutput {
+    if args.len() < 2 {
+        return CommandOutput {
+            text: String::from("Usage: helix parse-fragment <context-tag> <html>\n"),
+            exit_code: 2,
+        };
+    }
+    let raw_ctx = &args[0];
+    let ctx = if let Some(name) = raw_ctx.strip_prefix("svg:") {
+        FragmentContext::new(name, Namespace::Svg)
+    } else if let Some(name) = raw_ctx.strip_prefix("math:") {
+        FragmentContext::new(name, Namespace::MathMl)
+    } else {
+        FragmentContext::html(raw_ctx)
+    };
+    let input = args[1..].join(" ");
+    let res = parse_html_fragment_standalone(&ctx, &input, ParseOptions::default());
+    let (doc, frag) = res.document;
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", doc.fragment_to_html5lib_tree_string(frag));
+    let _ = writeln!(
+        out,
+        "context={} nodes={} diagnostics={} dropped={}",
+        ctx.tag_name,
+        doc.node_count(),
+        res.diagnostics.entries().len(),
+        res.diagnostics.dropped_count()
+    );
+    CommandOutput {
+        text: out,
+        exit_code: i32::from(res.aborted.is_some()),
+    }
+}
+
+fn cmd_parse_css(args: &[String]) -> CommandOutput {
+    if args.is_empty() {
+        return CommandOutput {
+            text: String::from("Usage: helix parse-css <css>\n"),
+            exit_code: 2,
+        };
+    }
+    let input = args.join(" ");
+    let sheet = Stylesheet::parse(&input);
+    let mut out = String::new();
+    for rule in &sheet.rules {
+        match rule {
+            Rule::Qualified(q) => {
+                let prelude = serialize_component_values(&q.prelude);
+                let spec = q.selector_list.as_ref().map_or_else(
+                    || String::from("invalid"),
+                    |l| {
+                        let s = l.max_specificity();
+                        format!("({},{},{})", s.id, s.class, s.type_count)
+                    },
+                );
+                let _ = writeln!(out, "RULE {prelude} [specificity={spec}]");
+                for d in &q.declarations {
+                    let imp = if d.important { " !important" } else { "" };
+                    let _ = writeln!(
+                        out,
+                        "  {}: {}{imp}",
+                        d.name,
+                        serialize_component_values(&d.value)
+                    );
+                }
+            }
+            Rule::At(at) => {
+                let _ = writeln!(
+                    out,
+                    "AT @{:?} ({}) {}",
+                    at.kind,
+                    at.name,
+                    serialize_component_values(&at.prelude)
+                );
+            }
+        }
+    }
+    let _ = writeln!(
+        out,
+        "rules={} diagnostics={} dropped={}",
+        sheet.rules.len(),
+        sheet.diagnostics.entries().len(),
+        sheet.diagnostics.dropped_count()
+    );
+    if let Some(err) = sheet.aborted {
+        let _ = writeln!(out, "ABORTED: {err}");
+        return CommandOutput {
+            text: out,
+            exit_code: 1,
+        };
+    }
+    CommandOutput {
+        text: out,
+        exit_code: 0,
+    }
+}
+
+fn cmd_inspect_dom(args: &[String]) -> CommandOutput {
+    if args.is_empty() {
+        return CommandOutput {
+            text: String::from("Usage: helix inspect-dom <html>\n"),
+            exit_code: 2,
+        };
+    }
+    let input = args.join(" ");
+    let doc = helix_dom::Document::parse_html(&input).document;
+    let mut elements = 0_usize;
+    let mut style_tags = 0_usize;
+    let mut inline_styles = 0_usize;
+    for node in doc.descendants_preorder(doc.root()) {
+        if let Some((ns, name)) = doc.element_name(node) {
+            elements += 1;
+            if ns == Namespace::Html && name == "style" {
+                style_tags += 1;
+            }
+            if doc.has_attribute(node, "style") {
+                inline_styles += 1;
+            }
+        }
+    }
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", doc.to_html5lib_tree_string());
+    let _ = writeln!(
+        out,
+        "nodes={} elements={} style_elements={} inline_style_attrs={} quirks={:?}",
+        doc.node_count(),
+        elements,
+        style_tags,
+        inline_styles,
+        doc.quirks_mode()
+    );
+    CommandOutput {
+        text: out,
+        exit_code: 0,
+    }
+}
+
+fn cmd_compute_style(args: &[String]) -> CommandOutput {
+    if args.len() < 2 {
+        return CommandOutput {
+            text: String::from("Usage: helix compute-style <html> <css>\n"),
+            exit_code: 2,
+        };
+    }
+    let html = &args[0];
+    let css = args[1..].join(" ");
+    let doc = helix_dom::Document::parse_html(html).document;
+    let sheet = Stylesheet::parse(&css);
+    let computed = match StyleResolver::new()
+        .with_author_stylesheet(sheet)
+        .compute_document(&doc)
+    {
+        Ok(map) => map,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("STYLE ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let mut out = String::new();
+    for node in doc.descendants_preorder(doc.root()) {
+        let Some((_, tag)) = doc.element_name(node) else {
+            continue;
+        };
+        let Some(style) = computed.get(&doc, node) else {
+            continue;
+        };
+        let id = doc
+            .element_id(node)
+            .map_or_else(String::new, |v| format!("#{v}"));
+        let c = style.color();
+        let bg = style.background_color();
+        let _ = writeln!(
+            out,
+            "<{tag}{id}> display={:?} color=rgba({},{},{},{}) bg=rgba({},{},{},{}) font-size={}px font-weight={} opacity={}",
+            style.display(),
+            c.r,
+            c.g,
+            c.b,
+            c.a,
+            bg.r,
+            bg.g,
+            bg.b,
+            bg.a,
+            style.font_size(),
+            style.font_weight(),
+            style.opacity()
+        );
+    }
+    let s = computed.stats;
+    let _ = writeln!(
+        out,
+        "elements={} candidates={} bloom_rejections={} matched={} inherited_shares={} inline_styles={}",
+        s.elements_styled,
+        s.candidate_rules_examined,
+        s.bloom_rejections,
+        s.rules_matched,
+        s.inherited_style_shares,
+        s.inline_styles_parsed
+    );
+    CommandOutput {
+        text: out,
+        exit_code: 0,
     }
 }
 
@@ -137,12 +320,15 @@ fn format_help() -> String {
         "Usage: helix <command>\n\
          \n\
          Commands:\n\
-         \x20 --version, version   Print engine version and active phase\n\
-         \x20 info                 Print subsystem status and default resource limits\n\
-         \x20 self-check           Verify Phase 1 helix-core invariants end-to-end\n\
-         \x20 parse-html <html>    Parse an HTML snippet and print its tree\n\
+         \x20 --version, version           Print engine version and active phase\n\
+         \x20 info                         Print subsystem status and default resource limits\n\
+         \x20 self-check                   Verify Phase 1-4 invariants end-to-end\n\
+         \x20 parse-html <html>            Parse an HTML snippet and print its tree\n\
          \x20 parse-fragment <ctx> <html>  Parse an HTML fragment into a DocumentFragment\n\
-         \x20 --help, help         Show this help message\n",
+         \x20 parse-css <css>              Parse a CSS stylesheet and print rules & specificity\n\
+         \x20 inspect-dom <html>           Inspect DOM tree, style elements, and inline styles\n\
+         \x20 compute-style <html> <css>   Resolve computed styles across an HTML document\n\
+         \x20 --help, help                 Show this help message\n",
     )
 }
 
@@ -155,12 +341,12 @@ fn format_info() -> String {
     let _ = writeln!(out);
     let _ = writeln!(out, "Subsystems:");
     let _ = writeln!(out, "  helix-core     : Active (Phase 1)");
-    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-3 CLI)");
+    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-4 CLI)");
     let _ = writeln!(out, "  helix-html     : Active (Phase 2)");
     let _ = writeln!(out, "  helix-dom      : Active (Phase 3)");
     let _ = writeln!(out, "  helix-events   : Active (Phase 3)");
-    let _ = writeln!(out, "  helix-css      : Planned (Phase 4)");
-    let _ = writeln!(out, "  helix-style    : Planned (Phase 4)");
+    let _ = writeln!(out, "  helix-css      : Active (Phase 4)");
+    let _ = writeln!(out, "  helix-style    : Active (Phase 4)");
     let _ = writeln!(out, "  helix-layout   : Planned (Phase 5)");
     let _ = writeln!(out, "  helix-paint    : Planned (Phase 6)");
     let _ = writeln!(out, "  helix-gpu      : Planned (Phase 7)");
@@ -183,11 +369,12 @@ fn format_info() -> String {
     out
 }
 
-/// Runs an end-to-end Phase 1 verification exercising every `helix-core` primitive.
+/// Runs an end-to-end Phase 1–4 verification across core, DOM, events, CSS, and style.
 ///
 /// # Errors
 ///
 /// Returns a descriptive failure string if any invariant check fails.
+#[allow(clippy::too_many_lines)]
 pub fn run_self_check() -> Result<String, String> {
     // 1. Arena lifecycle & stale-handle rejection
     let mut arena = Arena::new();
@@ -297,8 +484,56 @@ pub fn run_self_check() -> Result<String, String> {
         return Err(String::from("DOM event bubbling check failed"));
     }
 
+    // 8. CSS parsing + selector specificity
+    let css = Stylesheet::parse("div#app:where(.ignored) > p.hi { color: #38bdf8; }");
+    let Some(Rule::Qualified(q)) = css.rules.first() else {
+        return Err(String::from("CSS rule parse check failed"));
+    };
+    let Some(ref sel_list) = q.selector_list else {
+        return Err(String::from("CSS selector parse check failed"));
+    };
+    if sel_list.max_specificity() != helix_css::Specificity::new(1, 1, 2) {
+        return Err(String::from("CSS Selectors 4 specificity check failed"));
+    }
+
+    // 9. Cascade @layer + !important inversion + custom properties + DOM style resolution
+    let styled_doc =
+        helix_dom::Document::parse_html(r#"<div id="a" class="c"><p class="hi">Hello</p></div>"#)
+            .document;
+    let style_sheet = Stylesheet::parse(
+        "@layer base, theme; @layer base { .c { color: red; background-color: black !important; } } \
+         @layer theme { .c { color: blue; background-color: white !important; } } \
+         :root { --fg: #38bdf8; } .hi { color: var(--fg); }",
+    );
+    let style_map = StyleResolver::new()
+        .with_author_stylesheet(style_sheet)
+        .compute_document(&styled_doc)
+        .map_err(|e| e.to_string())?;
+    let div_a = styled_doc
+        .get_element_by_id(styled_doc.root(), "a")
+        .ok_or_else(|| String::from("self-check #a missing"))?;
+    let p_hi = styled_doc.get_elements_by_class_name(styled_doc.root(), "hi")[0];
+    if style_map
+        .get(&styled_doc, div_a)
+        .map(helix_style::ComputedStyle::color)
+        != Some(Color::rgb(0, 0, 255))
+        || style_map
+            .get(&styled_doc, div_a)
+            .map(helix_style::ComputedStyle::background_color)
+            != Some(Color::BLACK)
+    {
+        return Err(String::from("CSS @layer / !important cascade check failed"));
+    }
+    if style_map
+        .get(&styled_doc, p_hi)
+        .map(helix_style::ComputedStyle::color)
+        != Some(Color::rgb(0x38, 0xbd, 0xf8))
+    {
+        return Err(String::from("CSS custom property var() check failed"));
+    }
+
     Ok(String::from(
-        "Helix Engine Phase 1-3 self-check: PASS (7/7 core+DOM+events checks verified)\n",
+        "Helix Engine Phase 1-4 self-check: PASS (9/9 core+DOM+events+CSS+style checks verified)\n",
     ))
 }
 
@@ -307,11 +542,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_flag_and_subcommand_report_phase_one() {
+    fn version_flag_and_subcommand_report_phase_four() {
         let out_flag = run_cli(["--version"]);
         assert_eq!(out_flag.exit_code, 0);
         assert!(out_flag.text.contains("helix-engine 0.1.0"));
-        assert!(out_flag.text.contains("Phase 3"));
+        assert!(out_flag.text.contains("Phase 4"));
 
         let out_cmd = run_cli(["version"]);
         assert_eq!(out_cmd, out_flag);
@@ -341,10 +576,38 @@ mod tests {
     }
 
     #[test]
+    fn parse_css_inspect_dom_and_compute_style_commands_work() {
+        let css_out = run_cli(["parse-css", "div.card > p { color: #ff0088 !important; }"]);
+        assert_eq!(css_out.exit_code, 0);
+        assert!(css_out.text.contains("specificity=(0,1,2)"));
+        assert!(css_out.text.contains("!important"));
+        assert_eq!(run_cli(["parse-css"]).exit_code, 2);
+
+        let dom_out = run_cli([
+            "inspect-dom",
+            "<style>p{color:red}</style><p style=\"margin:4px\">Hi</p>",
+        ]);
+        assert_eq!(dom_out.exit_code, 0);
+        assert!(dom_out.text.contains("style_elements=1"));
+        assert!(dom_out.text.contains("inline_style_attrs=1"));
+        assert_eq!(run_cli(["inspect-dom"]).exit_code, 2);
+
+        let style_out = run_cli([
+            "compute-style",
+            "<div id=\"a\"><p class=\"hi\">Hi</p></div>",
+            ":root { --c: #38bdf8; } .hi { color: var(--c); }",
+        ]);
+        assert_eq!(style_out.exit_code, 0);
+        assert!(style_out.text.contains("rgba(56,189,248,255)"));
+        assert_eq!(run_cli(["compute-style", "<div></div>"]).exit_code, 2);
+    }
+
+    #[test]
     fn info_lists_active_and_planned_subsystems() {
         let out = run_cli(["info"]);
         assert_eq!(out.exit_code, 0);
-        assert!(out.text.contains("helix-core"));
+        assert!(out.text.contains("helix-css      : Active (Phase 4)"));
+        assert!(out.text.contains("helix-style    : Active (Phase 4)"));
         assert!(out.text.contains("Planned"));
         assert!(out.text.contains("max_dom_depth"));
     }
@@ -371,6 +634,6 @@ mod tests {
 
         let help = run_cli(["--help"]);
         assert_eq!(help.exit_code, 0);
-        assert!(help.text.contains("self-check"));
+        assert!(help.text.contains("compute-style"));
     }
 }
