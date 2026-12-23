@@ -849,8 +849,8 @@ fn parse_window_or_nav_flags(
     is_open: bool,
 ) -> Result<BrowserWindowConfig, String> {
     let mut url: Option<String> = None;
-    let mut width = if is_open { 1024_u32 } else { 800_u32 };
-    let mut height = if is_open { 700_u32 } else { 600_u32 };
+    let mut width = if is_open { 1280_u32 } else { 800_u32 };
+    let mut height = if is_open { 760_u32 } else { 600_u32 };
     let mut backend = RenderBackendChoice::Auto;
     let mut adapter = AdapterPreference::Auto;
     let mut policy = SchemePolicy::browser_default();
@@ -919,7 +919,7 @@ fn parse_window_or_nav_flags(
 
     let initial_url = match (url, is_open) {
         (Some(u), _) => u,
-        (None, true) => String::from("about:blank"),
+        (None, true) => String::from("helix://newtab"),
         (None, false) => {
             return Err(String::from(
                 "Usage: helix navigate <url> [--output <file.png>] [--backend cpu|gpu|auto] [--width W] [--height H] [--allow-file-root <dir>]",

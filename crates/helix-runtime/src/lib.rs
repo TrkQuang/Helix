@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod chrome_render;
 pub mod chrome_ui;
 pub mod css_links;
 pub mod error;
@@ -17,9 +18,14 @@ pub mod runtime;
 pub mod scheduler;
 pub mod viewport;
 
+pub use chrome_render::{build_chrome_display_list, build_new_tab_display_list};
 pub use chrome_ui::{
-    build_chrome_display_list, build_error_page_html, escape_html, BrowserChromeState,
-    ChromeAction, ChromeHitTarget, DEFAULT_CHROME_HEIGHT,
+    build_error_page_html, default_bookmarks, default_shortcuts, escape_html,
+    resolve_omnibox_or_search, ActiveOverlay, BookmarkItem, BrowserChromeState, ChromeAction,
+    ChromeHitTarget, CursorHint, NtpTheme, OverlayItemId, ResizeEdge, SearchEngine, ShortcutItem,
+    SidebarTab, TabUiInfo, WindowCommand, BOOKMARKS_BAR_HEIGHT, DEFAULT_CHROME_HEIGHT,
+    NAV_BAR_HEIGHT, NEW_TAB_TITLE, NEW_TAB_URL, NTP_SEARCH_PLACEHOLDER, OMNIBOX_PLACEHOLDER,
+    SHORTCUTS_PER_PAGE, SIDEBAR_WIDTH, TAB_BAR_HEIGHT,
 };
 pub use css_links::{discover_stylesheet_links, extract_document_title};
 pub use error::RuntimeError;

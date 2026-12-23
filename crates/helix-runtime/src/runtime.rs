@@ -19,9 +19,11 @@ use helix_paint::{
 };
 use helix_style::{ComputedStyleMap, StyleResolver, Viewport};
 
+use crate::chrome_render::{build_chrome_display_list, build_new_tab_display_list};
 use crate::chrome_ui::{
-    build_chrome_display_list, build_error_page_html, BrowserChromeState, ChromeAction,
-    DEFAULT_CHROME_HEIGHT,
+    build_error_page_html, resolve_omnibox_or_search, ActiveOverlay, BookmarkItem,
+    BrowserChromeState, ChromeAction, ChromeHitTarget, CursorHint, SidebarTab, TabUiInfo,
+    WindowCommand, DEFAULT_CHROME_HEIGHT, NEW_TAB_TITLE, NEW_TAB_URL,
 };
 use crate::css_links::{discover_stylesheet_links, extract_document_title};
 use crate::error::RuntimeError;
@@ -91,6 +93,38 @@ struct ActiveDocumentData {
     warnings: Vec<String>,
 }
 
+struct TabState {
+    id: u64,
+    session: Option<DocumentSession>,
+    doc_data: Option<ActiveDocumentData>,
+    history: SessionHistory,
+    document_scroll: Point,
+    container_scrolls: HashMap<NodeId, Point>,
+    is_new_tab: bool,
+    title: String,
+    url: String,
+    accent: Color,
+    badge: String,
+}
+
+impl TabState {
+    fn new_tab(id: u64, max_history: usize) -> Self {
+        Self {
+            id,
+            session: None,
+            doc_data: None,
+            history: SessionHistory::new(max_history),
+            document_scroll: Point::ZERO,
+            container_scrolls: HashMap::new(),
+            is_new_tab: true,
+            title: String::from(NEW_TAB_TITLE),
+            url: String::from(NEW_TAB_URL),
+            accent: Color::rgb(0xe8, 0x5d, 0x3f),
+            badge: String::from("H"),
+        }
+    }
+}
+
 /// Complete headless-testable browser runtime (zero `wgpu`, zero `winit`).
 pub struct BrowserRuntime {
     limits: RuntimeLimits,
@@ -99,9 +133,12 @@ pub struct BrowserRuntime {
     shaper: ParleyTextShaper,
     next_nav_id: u64,
     next_req_id: u64,
+    next_tab_id: u64,
+    tabs: Vec<TabState>,
+    active_tab: usize,
     session: Option<DocumentSession>,
     doc_data: Option<ActiveDocumentData>,
-    /// Session history stack (`Back` / `Forward` / `Reload`).
+    /// Session history stack (`Back` / `Forward` / `Reload`) for the active tab.
     pub history: SessionHistory,
     /// Physical/logical viewport and scroll offsets.
     pub viewport: BrowserViewport,
@@ -113,6 +150,8 @@ pub struct BrowserRuntime {
     pub scheduler: FrameScheduler,
     /// Last composite display list cached for `CompositeOnly` updates.
     last_warnings: Vec<String>,
+    pending_window_cmd: Option<WindowCommand>,
+    last_tabstrip_click: Option<Instant>,
     /// Stale background events discarded (telemetry).
     pub stale_events_dropped: u64,
     /// Total DOM events dispatched through `helix-events`.
@@ -161,6 +200,9 @@ impl BrowserRuntime {
             shaper: ParleyTextShaper::new(),
             next_nav_id: 1,
             next_req_id: 1,
+            next_tab_id: 2,
+            tabs: vec![TabState::new_tab(1, limits.max_navigation_history)],
+            active_tab: 0,
             session: None,
             doc_data: None,
             history: SessionHistory::new(limits.max_navigation_history),
@@ -169,20 +211,15 @@ impl BrowserRuntime {
             chrome: BrowserChromeState::new(DEFAULT_CHROME_HEIGHT),
             scheduler: FrameScheduler::new(),
             last_warnings: Vec::new(),
+            pending_window_cmd: None,
+            last_tabstrip_click: None,
             stale_events_dropped: 0,
             dom_events_dispatched: 0,
             layout_passes: 0,
             style_passes: 0,
         };
-        rt.install_html_document(
-            NavigationId(0),
-            HelixUrl::about_blank(),
-            None,
-            "<!doctype html><html><head><title>New Tab</title></head><body style=\"background:#0f172a;color:#e2e8f0;font-family:sans-serif;padding:32px\"></body></html>",
-            Vec::new(),
-            false,
-            false,
-        );
+        rt.sync_chrome_state();
+        rt.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
         rt
     }
 
@@ -221,6 +258,97 @@ impl BrowserRuntime {
         self.limits
     }
 
+    /// Takes a pending OS window command emitted by frameless Browser Chrome controls.
+    pub fn take_window_command(&mut self) -> Option<WindowCommand> {
+        self.pending_window_cmd.take()
+    }
+
+    /// Returns the suggested OS cursor icon for the current hover region.
+    pub fn cursor_hint(&self) -> CursorHint {
+        self.chrome.cursor_hint()
+    }
+
+    /// Number of currently open tabs.
+    pub fn tab_count(&self) -> usize {
+        self.tabs.len()
+    }
+
+    /// Index of the active tab.
+    pub const fn active_tab_index(&self) -> usize {
+        self.active_tab
+    }
+
+    /// Opens a new tab displaying the New Tab Page (`helix://newtab`) and activates it.
+    pub fn open_new_tab(&mut self) {
+        self.save_active_tab();
+        let id = self.next_tab_id;
+        self.next_tab_id += 1;
+        let new_tab = TabState::new_tab(id, self.limits.max_navigation_history);
+        self.tabs.push(new_tab);
+        self.active_tab = self.tabs.len() - 1;
+        self.load_active_tab();
+        self.sync_chrome_state();
+        self.chrome.address_focused = false;
+        self.chrome.ntp_search_focused = false;
+        self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+    }
+
+    /// Switches to the tab at `index`, preserving scroll, history, and document state.
+    pub fn select_tab(&mut self, index: usize) {
+        if index >= self.tabs.len() || index == self.active_tab {
+            return;
+        }
+        self.save_active_tab();
+        self.active_tab = index;
+        self.load_active_tab();
+        self.sync_chrome_state();
+        self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+    }
+
+    /// Closes the tab at `index`. If it is the last tab, resets it to a fresh New Tab Page.
+    pub fn close_tab(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        if self.tabs.len() == 1 {
+            if let Some(ref mut sess) = self.session {
+                sess.cancel();
+            }
+            self.session = None;
+            self.doc_data = None;
+            self.history = SessionHistory::new(self.limits.max_navigation_history);
+            self.viewport.reset_scrolls();
+            self.input.clear_document_nodes();
+            self.tabs[0] = TabState::new_tab(self.tabs[0].id, self.limits.max_navigation_history);
+            self.chrome.is_new_tab = true;
+            self.chrome.is_loading = false;
+            self.chrome.set_url(NEW_TAB_URL, true);
+            self.chrome.set_page_title(NEW_TAB_TITLE, NEW_TAB_URL);
+            self.sync_chrome_state();
+            self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            return;
+        }
+
+        if index == self.active_tab {
+            if let Some(ref mut sess) = self.session {
+                sess.cancel();
+            }
+            self.tabs.remove(index);
+            self.active_tab = index.min(self.tabs.len() - 1);
+            self.load_active_tab();
+        } else {
+            if let Some(ref mut sess) = self.tabs[index].session {
+                sess.cancel();
+            }
+            self.tabs.remove(index);
+            if index < self.active_tab {
+                self.active_tab -= 1;
+            }
+        }
+        self.sync_chrome_state();
+        self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+    }
+
     /// Updates physical surface size (e.g. window resize). Zero dimensions skip relayout.
     pub fn resize(&mut self, physical_width: u32, physical_height: u32) {
         if physical_width == 0 || physical_height == 0 {
@@ -252,6 +380,34 @@ impl BrowserRuntime {
     /// # Errors
     /// Returns [`RuntimeError`] if scheduling fails fatally (invalid/blocked URLs render error pages).
     pub fn navigate(&mut self, raw_url: &str) -> Result<NavigationId, RuntimeError> {
+        if raw_url.trim().eq_ignore_ascii_case(NEW_TAB_URL) {
+            if let Some(ref mut prev) = self.session {
+                prev.cancel();
+            }
+            let id = self.alloc_nav_id();
+            self.session = None;
+            self.doc_data = None;
+            self.input.clear_document_nodes();
+            self.viewport.reset_scrolls();
+            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                tab.is_new_tab = true;
+                tab.title = String::from(NEW_TAB_TITLE);
+                tab.url = String::from(NEW_TAB_URL);
+                tab.accent = Color::rgb(0xe8, 0x5d, 0x3f);
+                tab.badge = String::from("H");
+            }
+            self.chrome.is_new_tab = true;
+            self.chrome.is_loading = false;
+            self.chrome.set_url(NEW_TAB_URL, true);
+            self.chrome.set_page_title(NEW_TAB_TITLE, NEW_TAB_URL);
+            self.sync_chrome_state();
+            self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            return Ok(id);
+        }
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            tab.is_new_tab = false;
+        }
+        self.chrome.is_new_tab = false;
         let url = match HelixUrl::parse_address_bar_input(raw_url) {
             Ok(u) => u,
             Err(err) => {
@@ -372,8 +528,15 @@ impl BrowserRuntime {
                 self.input.modifiers = *m;
             }
             InputEvent::FocusChanged(false) => {
-                if self.chrome.address_focused {
+                let mut redraw = false;
+                if self.chrome.address_focused || self.chrome.ntp_search_focused {
                     self.chrome.address_focused = false;
+                    self.chrome.address_selected_all = false;
+                    self.chrome.ntp_search_focused = false;
+                    self.chrome.ntp_search_selected_all = false;
+                    redraw = true;
+                }
+                if redraw {
                     self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
                 }
                 if self.input.set_focused(None) || self.input.set_active(None) {
@@ -393,20 +556,31 @@ impl BrowserRuntime {
             InputEvent::PointerMove { x, y } => {
                 self.input.pointer_phys = (*x, *y);
                 let logical = self.viewport.physical_to_logical(*x, *y);
-                let win_w = self.viewport.logical_window_size().width;
-                let next_chrome = self.chrome.hit_test(win_w, logical);
+                let win = self.viewport.logical_window_size();
+                let sb_count = self.sidebar_entry_count();
+                let next_chrome = self
+                    .chrome
+                    .hit_test_full(win.width, win.height, sb_count, logical)
+                    .or_else(|| {
+                        if self.chrome.is_new_tab {
+                            self.chrome
+                                .hit_test_ntp(self.viewport.content_viewport_rect(), logical)
+                        } else {
+                            None
+                        }
+                    });
                 if next_chrome != self.chrome.hovered {
                     self.chrome.hovered = next_chrome;
                     self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
                 }
-                if next_chrome.is_some() {
+                if next_chrome.is_some() || self.chrome.is_new_tab {
                     if self.input.set_hovered(None) {
                         self.scheduler
                             .invalidate(FrameUpdateKind::FullStyleAndLayout);
                     }
                     return;
                 }
-                if let Some(doc_pt) = self.viewport.logical_to_document(logical) {
+                if let Some(doc_pt) = self.logical_to_zoomed_document(logical) {
                     let hit = self.hit_test_doc_point(doc_pt);
                     let target_node = hit.as_ref().and_then(|h| h.node_id);
                     if self.input.set_hovered(target_node) {
@@ -422,16 +596,73 @@ impl BrowserRuntime {
                     self.input.left_down = true;
                 }
                 let logical = self.viewport.physical_to_logical(*x, *y);
-                let win_w = self.viewport.logical_window_size().width;
-                if let Some(action) = self.chrome.handle_click(win_w, logical) {
-                    self.execute_chrome_action(action);
-                    return;
+                let win = self.viewport.logical_window_size();
+                let sb_count = self.sidebar_entry_count();
+                if let Some(hit) = self
+                    .chrome
+                    .hit_test_full(win.width, win.height, sb_count, logical)
+                {
+                    if let ChromeHitTarget::SidebarEntry(idx) = hit {
+                        self.activate_sidebar_entry(idx);
+                        return;
+                    }
+                    if hit == ChromeHitTarget::TabStripEmpty && *button == MouseButton::Left {
+                        let now = Instant::now();
+                        let is_double = self.last_tabstrip_click.is_some_and(|prev| {
+                            now.duration_since(prev) <= Duration::from_millis(350)
+                        });
+                        self.last_tabstrip_click = if is_double { None } else { Some(now) };
+                        self.chrome.address_focused = false;
+                        self.chrome.ntp_search_focused = false;
+                        self.chrome.overlay = ActiveOverlay::None;
+                        self.pending_window_cmd = Some(if is_double {
+                            WindowCommand::ToggleMaximize
+                        } else {
+                            WindowCommand::StartDrag
+                        });
+                        self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+                        return;
+                    }
+                    self.last_tabstrip_click = None;
+                    if let Some(action) = self
+                        .chrome
+                        .handle_click_full(win.width, win.height, sb_count, logical)
+                    {
+                        self.execute_chrome_action(action);
+                        return;
+                    }
+                }
+                self.last_tabstrip_click = None;
+                let mut chrome_changed = false;
+                if self.chrome.overlay != ActiveOverlay::None {
+                    self.chrome.overlay = ActiveOverlay::None;
+                    chrome_changed = true;
                 }
                 if self.chrome.address_focused {
                     self.chrome.address_focused = false;
+                    self.chrome.address_selected_all = false;
+                    chrome_changed = true;
+                }
+                if self.chrome.is_new_tab {
+                    let vp_rect = self.viewport.content_viewport_rect();
+                    if let Some(action) = self.chrome.handle_ntp_click(vp_rect, logical) {
+                        self.execute_chrome_action(action);
+                        return;
+                    }
+                    if self.chrome.ntp_search_focused {
+                        self.chrome.ntp_search_focused = false;
+                        self.chrome.ntp_search_selected_all = false;
+                        chrome_changed = true;
+                    }
+                    if chrome_changed {
+                        self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+                    }
+                    return;
+                }
+                if chrome_changed {
                     self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
                 }
-                if let Some(doc_pt) = self.viewport.logical_to_document(logical) {
+                if let Some(doc_pt) = self.logical_to_zoomed_document(logical) {
                     let hit = self.hit_test_doc_point(doc_pt);
                     let target_node = hit.as_ref().and_then(|h| h.node_id);
                     let mut restyle = false;
@@ -456,14 +687,16 @@ impl BrowserRuntime {
                     self.scheduler
                         .invalidate(FrameUpdateKind::FullStyleAndLayout);
                 }
+                let win = self.viewport.logical_window_size();
                 if self
                     .chrome
-                    .hit_test(self.viewport.logical_window_size().width, logical)
+                    .hit_test_full(win.width, win.height, self.sidebar_entry_count(), logical)
                     .is_some()
+                    || self.chrome.is_new_tab
                 {
                     return;
                 }
-                if let Some(doc_pt) = self.viewport.logical_to_document(logical) {
+                if let Some(doc_pt) = self.logical_to_zoomed_document(logical) {
                     let hit = self.hit_test_doc_point(doc_pt);
                     let target_node = hit.as_ref().and_then(|h| h.node_id);
                     self.dispatch_dom_event(target_node, "mouseup", true, true);
@@ -479,11 +712,14 @@ impl BrowserRuntime {
                 }
             }
             InputEvent::Wheel(delta) => {
+                if self.chrome.is_new_tab {
+                    return;
+                }
                 let logical = self
                     .viewport
                     .physical_to_logical(self.input.pointer_phys.0, self.input.pointer_phys.1);
                 let mut scrolled = false;
-                if let Some(doc_pt) = self.viewport.logical_to_document(logical) {
+                if let Some(doc_pt) = self.logical_to_zoomed_document(logical) {
                     if let Some((scroll_node, scroll_frag)) = self
                         .hit_test_doc_point(doc_pt)
                         .and_then(|h| h.scrollable_ancestor)
@@ -530,7 +766,16 @@ impl BrowserRuntime {
                     }
                     return;
                 }
-                if self.handle_scroll_key(key) {
+                if self.chrome.ntp_search_focused {
+                    if let Some(action) =
+                        self.chrome
+                            .handle_ntp_search_key(key, text.as_deref(), *modifiers)
+                    {
+                        self.execute_chrome_action(action);
+                    }
+                    return;
+                }
+                if !self.chrome.is_new_tab && self.handle_scroll_key(key) {
                     return;
                 }
                 self.dispatch_dom_event(self.input.focused(), "keydown", true, true);
@@ -692,40 +937,62 @@ impl BrowserRuntime {
             bounds: Rect::ZERO,
         });
 
-        // 1. Web Content strictly fenced beneath Browser Chrome toolbar.
+        // 1. Web Content or New Tab Page strictly fenced beneath Browser Chrome toolbar.
         let vp_rect = self.viewport.content_viewport_rect();
-        items.push(DisplayItem {
-            command: PaintCommand::PushClip(ClipRegion {
-                rect: vp_rect,
-                radii: BorderRadii::ZERO,
-            }),
-            bounds: vp_rect,
-        });
-        items.push(DisplayItem {
-            command: PaintCommand::PushTransform(Transform2D::translate(
-                -self.viewport.document_scroll.x,
-                vp_rect.origin.y - self.viewport.document_scroll.y,
-            )),
-            bounds: Rect::ZERO,
-        });
-        if let Some(dl) = self
-            .doc_data
-            .as_ref()
-            .and_then(|d| d.content_display_list.as_ref())
-        {
-            items.extend(dl.items().iter().cloned());
+        if self.chrome.is_new_tab {
+            items.extend(build_new_tab_display_list(&self.chrome, vp_rect));
+        } else {
+            let z = self.chrome.zoom_factor.clamp(0.5, 2.0);
+            items.push(DisplayItem {
+                command: PaintCommand::PushClip(ClipRegion {
+                    rect: vp_rect,
+                    radii: BorderRadii::ZERO,
+                }),
+                bounds: vp_rect,
+            });
+            items.push(DisplayItem {
+                command: PaintCommand::PushTransform(Transform2D::translate(
+                    -self.viewport.document_scroll.x,
+                    vp_rect.origin.y - self.viewport.document_scroll.y,
+                )),
+                bounds: Rect::ZERO,
+            });
+            if (z - 1.0).abs() > 0.001 {
+                items.push(DisplayItem {
+                    command: PaintCommand::PushTransform(Transform2D::scale(z, z)),
+                    bounds: Rect::ZERO,
+                });
+            }
+            if let Some(dl) = self
+                .doc_data
+                .as_ref()
+                .and_then(|d| d.content_display_list.as_ref())
+            {
+                items.extend(dl.items().iter().cloned());
+            }
+            if (z - 1.0).abs() > 0.001 {
+                items.push(DisplayItem {
+                    command: PaintCommand::PopTransform,
+                    bounds: Rect::ZERO,
+                });
+            }
+            items.push(DisplayItem {
+                command: PaintCommand::PopTransform,
+                bounds: Rect::ZERO,
+            });
+            items.push(DisplayItem {
+                command: PaintCommand::PopClip,
+                bounds: Rect::ZERO,
+            });
         }
-        items.push(DisplayItem {
-            command: PaintCommand::PopTransform,
-            bounds: Rect::ZERO,
-        });
-        items.push(DisplayItem {
-            command: PaintCommand::PopClip,
-            bounds: Rect::ZERO,
-        });
 
-        // 2. Isolated Browser Chrome rendered on top.
-        items.extend(build_chrome_display_list(&self.chrome, win_logical.width));
+        // 2. Isolated Browser Chrome (tab strip, toolbar, bookmarks bar, sidebar, overlays) on top.
+        items.extend(build_chrome_display_list(
+            &self.chrome,
+            win_logical.width,
+            win_logical.height,
+            self.history.entries(),
+        ));
 
         items.push(DisplayItem {
             command: PaintCommand::PopTransform,
@@ -756,6 +1023,20 @@ impl BrowserRuntime {
         if let Some(ref mut prev) = self.session {
             prev.cancel();
         }
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            tab.is_new_tab = false;
+            url.as_str().clone_into(&mut tab.url);
+            if let Some(host) = url.host_str() {
+                let first = host
+                    .trim_start_matches("www.")
+                    .chars()
+                    .next()
+                    .map_or('W', |c| c.to_ascii_uppercase());
+                tab.badge = first.to_string();
+                tab.accent = Color::rgb(0x42, 0x85, 0xf4);
+            }
+        }
+        self.chrome.is_new_tab = false;
         self.input.clear_document_nodes();
         self.viewport.reset_scrolls();
         let nav_id = self.alloc_nav_id();
@@ -925,6 +1206,19 @@ impl BrowserRuntime {
             self.session = Some(s);
         }
         self.history.update_current_title(title.clone());
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            if !is_error_page {
+                tab.is_new_tab = false;
+            }
+            url.as_str().clone_into(&mut tab.url);
+            tab.title = if title.trim().is_empty() {
+                url.host_str()
+                    .map_or_else(|| url.as_str().to_owned(), ToOwned::to_owned)
+            } else {
+                title.trim().to_owned()
+            };
+        }
+        self.chrome.is_new_tab = false;
         self.chrome.set_url(url.as_str(), false);
         self.chrome.set_page_title(&title, url.as_str());
 
@@ -1083,14 +1377,21 @@ impl BrowserRuntime {
         self.install_html_document(nav_id, safe_url, None, &html, Vec::new(), true, false);
         self.chrome.set_url(raw_url, true);
         self.chrome.is_loading = false;
+        self.chrome.is_new_tab = false;
+        self.sync_chrome_state();
         self.scheduler
             .invalidate(FrameUpdateKind::FullStyleAndLayout);
     }
 
+    #[allow(clippy::too_many_lines)]
     fn execute_chrome_action(&mut self, action: ChromeAction) {
         match action {
-            ChromeAction::Navigate(text) => {
-                let _ = self.navigate(&text);
+            ChromeAction::NavigateInput(text) => {
+                let target = resolve_omnibox_or_search(&text, self.chrome.search_engine);
+                let _ = self.navigate(&target);
+            }
+            ChromeAction::NavigateUrl(url) => {
+                let _ = self.navigate(&url);
             }
             ChromeAction::Back => {
                 let _ = self.go_back();
@@ -1099,9 +1400,97 @@ impl BrowserRuntime {
                 let _ = self.go_forward();
             }
             ChromeAction::Reload => {
-                let _ = self.reload();
+                if !self.chrome.is_new_tab {
+                    let _ = self.reload();
+                }
             }
             ChromeAction::Stop => self.stop(),
+            ChromeAction::NewTab => self.open_new_tab(),
+            ChromeAction::SelectTab(idx) => {
+                self.chrome.overlay = ActiveOverlay::None;
+                self.select_tab(idx);
+            }
+            ChromeAction::CloseTab(idx) => self.close_tab(idx),
+            ChromeAction::ToggleBookmark => {
+                let url = self.chrome.active_url.clone();
+                if url == NEW_TAB_URL || url.is_empty() {
+                    return;
+                }
+                if let Some(pos) = self.chrome.bookmarks.iter().position(|b| b.url == url) {
+                    self.chrome.bookmarks.remove(pos);
+                    self.chrome.is_bookmarked = false;
+                } else {
+                    let title = if self.chrome.active_title.is_empty() {
+                        url.clone()
+                    } else {
+                        self.chrome.active_title.clone()
+                    };
+                    self.chrome.bookmarks.push(BookmarkItem {
+                        title,
+                        url,
+                        accent: Color::rgb(0x7b, 0x7c, 0xf7),
+                    });
+                    self.chrome.is_bookmarked = true;
+                }
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            }
+            ChromeAction::ToggleBookmarksBar => {
+                self.chrome.show_bookmarks_bar = !self.chrome.show_bookmarks_bar;
+                self.update_chrome_dimensions();
+            }
+            ChromeAction::ToggleSidebar => {
+                self.chrome.sidebar_open = !self.chrome.sidebar_open;
+                self.update_chrome_dimensions();
+            }
+            ChromeAction::SetSidebarTab(tab) => {
+                self.chrome.sidebar_tab = tab;
+                self.chrome.sidebar_open = true;
+                self.chrome.overlay = ActiveOverlay::None;
+                self.update_chrome_dimensions();
+            }
+            ChromeAction::ToggleOverlay(ov) => {
+                self.chrome.overlay = if self.chrome.overlay == ov {
+                    ActiveOverlay::None
+                } else {
+                    ov
+                };
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            }
+            ChromeAction::CloseOverlay => {
+                self.chrome.overlay = ActiveOverlay::None;
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            }
+            ChromeAction::ZoomIn => {
+                self.chrome.zoom_factor = (self.chrome.zoom_factor + 0.1).min(2.0);
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            }
+            ChromeAction::ZoomOut => {
+                self.chrome.zoom_factor = (self.chrome.zoom_factor - 0.1).max(0.5);
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            }
+            ChromeAction::ZoomReset => {
+                self.chrome.zoom_factor = 1.0;
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            }
+            ChromeAction::SetSearchEngine(engine) => {
+                self.chrome.search_engine = engine;
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            }
+            ChromeAction::SetNtpTheme(theme) => {
+                self.chrome.ntp_theme = theme;
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            }
+            ChromeAction::ToggleNtpShortcuts => {
+                self.chrome.show_ntp_shortcuts = !self.chrome.show_ntp_shortcuts;
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            }
+            ChromeAction::SetNtpPage(page) => {
+                self.chrome.ntp_page = page.min(self.chrome.ntp_page_count().saturating_sub(1));
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+            }
+            ChromeAction::WindowCmd(cmd) => {
+                self.pending_window_cmd = Some(cmd);
+            }
             ChromeAction::RedrawOnly => {
                 self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
             }
@@ -1111,17 +1500,65 @@ impl BrowserRuntime {
     fn handle_global_shortcut(&mut self, key: &KeyCode, m: crate::input::Modifiers) -> bool {
         match key {
             KeyCode::Character(c) if m.ctrl && c.eq_ignore_ascii_case("l") => {
-                self.chrome.address_focused = true;
-                self.chrome.caret_chars = self.chrome.address_text.chars().count();
+                self.chrome.focus_address_bar();
                 self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
                 true
             }
+            KeyCode::Character(c) if m.ctrl && c.eq_ignore_ascii_case("t") => {
+                self.open_new_tab();
+                true
+            }
+            KeyCode::Character(c) if m.ctrl && c.eq_ignore_ascii_case("w") => {
+                let idx = self.active_tab;
+                self.close_tab(idx);
+                true
+            }
             KeyCode::Character(c) if m.ctrl && c.eq_ignore_ascii_case("r") => {
-                let _ = self.reload();
+                if !self.chrome.is_new_tab {
+                    let _ = self.reload();
+                }
+                true
+            }
+            KeyCode::Character(c) if m.ctrl && c.eq_ignore_ascii_case("d") => {
+                self.execute_chrome_action(ChromeAction::ToggleBookmark);
+                true
+            }
+            KeyCode::Character(c) if m.ctrl && m.shift && c.eq_ignore_ascii_case("b") => {
+                self.execute_chrome_action(ChromeAction::ToggleBookmarksBar);
+                true
+            }
+            KeyCode::Character(c) if m.ctrl && c.eq_ignore_ascii_case("h") => {
+                self.execute_chrome_action(ChromeAction::SetSidebarTab(SidebarTab::History));
+                true
+            }
+            KeyCode::Character(c) if m.ctrl && (c == "=" || c == "+") => {
+                self.execute_chrome_action(ChromeAction::ZoomIn);
+                true
+            }
+            KeyCode::Character(c) if m.ctrl && c == "-" => {
+                self.execute_chrome_action(ChromeAction::ZoomOut);
+                true
+            }
+            KeyCode::Character(c) if m.ctrl && c == "0" => {
+                self.execute_chrome_action(ChromeAction::ZoomReset);
+                true
+            }
+            KeyCode::Tab if m.ctrl => {
+                let n = self.tabs.len();
+                if n > 1 {
+                    let next = if m.shift {
+                        (self.active_tab + n - 1) % n
+                    } else {
+                        (self.active_tab + 1) % n
+                    };
+                    self.select_tab(next);
+                }
                 true
             }
             KeyCode::F5 => {
-                let _ = self.reload();
+                if !self.chrome.is_new_tab {
+                    let _ = self.reload();
+                }
                 true
             }
             KeyCode::ArrowLeft if m.alt => {
@@ -1130,6 +1567,11 @@ impl BrowserRuntime {
             }
             KeyCode::ArrowRight if m.alt => {
                 let _ = self.go_forward();
+                true
+            }
+            KeyCode::Escape if self.chrome.overlay != ActiveOverlay::None => {
+                self.chrome.overlay = ActiveOverlay::None;
+                self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
                 true
             }
             KeyCode::Escape if self.chrome.is_loading => {
@@ -1233,8 +1675,114 @@ impl BrowserRuntime {
         );
     }
 
+    fn save_active_tab(&mut self) {
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            tab.session = self.session.take();
+            tab.doc_data = self.doc_data.take();
+            tab.history = std::mem::replace(
+                &mut self.history,
+                SessionHistory::new(self.limits.max_navigation_history),
+            );
+            tab.document_scroll = self.viewport.document_scroll;
+            tab.container_scrolls = std::mem::take(&mut self.viewport.container_scrolls);
+        }
+    }
+
+    fn load_active_tab(&mut self) {
+        self.input.clear_document_nodes();
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            self.session = tab.session.take();
+            self.doc_data = tab.doc_data.take();
+            self.history = std::mem::replace(
+                &mut tab.history,
+                SessionHistory::new(self.limits.max_navigation_history),
+            );
+            self.viewport.document_scroll = tab.document_scroll;
+            self.viewport.container_scrolls = std::mem::take(&mut tab.container_scrolls);
+            let url = tab.url.clone();
+            let title = tab.title.clone();
+            self.chrome.is_new_tab = tab.is_new_tab;
+            self.chrome.is_loading = self.session.as_ref().is_some_and(|s| s.state.is_loading());
+            self.chrome.set_url(&url, true);
+            self.chrome.set_page_title(&title, &url);
+            if let Some(ref data) = self.doc_data {
+                if let Some(ref lo) = data.layout {
+                    self.viewport.update_content_bounds(&lo.fragment_tree);
+                }
+            }
+        }
+    }
+
+    fn update_chrome_dimensions(&mut self) {
+        let next_h = self.chrome.expected_height();
+        let next_r = self.chrome.right_inset();
+        let changed = (self.chrome.height - next_h).abs() > 0.01
+            || (self.viewport.content_right_inset - next_r).abs() > 0.01;
+        self.chrome.height = next_h;
+        self.viewport.chrome_height = next_h;
+        self.viewport.content_right_inset = next_r;
+        if changed && !self.chrome.is_new_tab {
+            self.scheduler.invalidate(FrameUpdateKind::LayoutAndPaint);
+        } else {
+            self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+        }
+    }
+
+    fn logical_to_zoomed_document(&self, logical: Point) -> Option<Point> {
+        let doc = self.viewport.logical_to_document(logical)?;
+        let z = self.chrome.zoom_factor.clamp(0.5, 2.0);
+        Some(Point::new(doc.x / z, doc.y / z))
+    }
+
+    fn sidebar_entry_count(&self) -> usize {
+        if !self.chrome.sidebar_open {
+            return 0;
+        }
+        match self.chrome.sidebar_tab {
+            SidebarTab::Bookmarks => self.chrome.bookmarks.len(),
+            SidebarTab::History => self.history.len(),
+            SidebarTab::Info => 4,
+        }
+    }
+
+    fn activate_sidebar_entry(&mut self, idx: usize) {
+        let target = match self.chrome.sidebar_tab {
+            SidebarTab::Bookmarks => self.chrome.bookmarks.get(idx).map(|b| b.url.clone()),
+            SidebarTab::History => {
+                let entries = self.history.entries();
+                entries
+                    .get(entries.len().saturating_sub(1 + idx))
+                    .map(|e| e.url.as_str().to_owned())
+            }
+            SidebarTab::Info => None,
+        };
+        if let Some(url) = target {
+            let _ = self.navigate(&url);
+        }
+    }
+
     fn sync_chrome_state(&mut self) {
         self.chrome.can_go_back = self.history.can_go_back();
         self.chrome.can_go_forward = self.history.can_go_forward();
+        self.chrome.active_tab = self.active_tab.min(self.tabs.len().saturating_sub(1));
+        self.chrome.tabs.clear();
+        for (idx, tab) in self.tabs.iter().enumerate() {
+            let loading = if idx == self.active_tab {
+                self.session.as_ref().is_some_and(|s| s.state.is_loading())
+            } else {
+                tab.session.as_ref().is_some_and(|s| s.state.is_loading())
+            };
+            self.chrome.tabs.push(TabUiInfo {
+                id: tab.id,
+                title: tab.title.clone(),
+                url: tab.url.clone(),
+                is_loading: loading,
+                is_new_tab: tab.is_new_tab,
+                accent: tab.accent,
+                badge: tab.badge.clone(),
+            });
+        }
+        let cur_url = self.chrome.active_url.clone();
+        self.chrome.is_bookmarked = self.chrome.bookmarks.iter().any(|b| b.url == cur_url);
     }
 }
