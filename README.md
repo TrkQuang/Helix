@@ -26,7 +26,8 @@ Helix Engine is an independent, standards-oriented, modular browser engine writt
 | **Phase 3** | `helix-dom` intrusive arena DOM + `TreeSink` + fragments, `helix-events` dispatch, WPT fragments, fuzzing | Complete (Baseline) |
 | **Phase 4** | `helix-css` (Syntax 3, Selectors 4, Color 4, Registry), `helix-style` (Matching, Bloom, Cascade 5, Variables 1, DOM resolver) | Complete (Baseline) |
 | **Phase 5** | `helix-layout` (BoxTree, FragmentTree, BFC, IFC, Intrinsic Sizing, Flexbox Level 1, Positioning, Overflow, Incremental Layout) | Complete (Baseline) |
-| **Phase 6–13** | Paint, GPU, JS VM, Fetch, Security, WPT, Perf | Planned |
+| **Phase 6** | `helix-paint` (DisplayList, CSS 2.2 Stacking Contexts, CPU Software Rasterizer, Borders/`border-radius`, Parley/Swash Text Shaping, Headless PNG) | Complete (Baseline) |
+| **Phase 7–13** | GPU, JS VM, Fetch, Security, WPT, Perf | Planned |
 
 See [ROADMAP.md](ROADMAP.md) for measurable acceptance criteria across all 14 phases.
 
@@ -50,7 +51,8 @@ HelixEngine/
 │   ├── helix-css/                # DOM-free CSS Syntax 3, Selectors 4, Color 4 & Property Registry
 │   ├── helix-style/              # Matching, Bloom filter, Cascade 5, Variables 1 & StyleResolver
 │   ├── helix-layout/             # Independent BoxTree, FragmentTree, BFC, IFC, Flexbox 1 & Positioning
-│   └── helix-browser/            # CLI shell (`self-check`, `parse-html`, `parse-fragment`, `parse-css`, `inspect-dom`, `compute-style`, `layout`, `inspect-layout`)
+│   ├── helix-paint/              # DisplayList, stacking contexts, CPU rasterizer, Parley/Swash & PNG export
+│   └── helix-browser/            # CLI shell (`self-check`, `parse-*`, `inspect-*`, `compute-style`, `layout`, `render`)
 ├── benchmarks/                   # Benchmark documentation & harness notes
 ├── examples/                     # Future runnable examples
 ├── tests/                        # Workspace & future conformance suite notes
@@ -88,6 +90,8 @@ cargo run --bin helix -- inspect-dom "<style>p{color:red}</style><p>Hi</p>"
 cargo run --bin helix -- compute-style "<div id='a'><p class='hi'>Hi</p></div>" ":root { --c: #38bdf8; } .hi { color: var(--c); }"
 cargo run --bin helix -- layout "<div id='f'><div id='a'>Hi</div><div id='b'>There</div></div>" "body{margin:0}#f{display:flex;width:200px}#a{flex:1}#b{flex:1}"
 cargo run --bin helix -- inspect-layout "<div id='a'>Hello</div>" "body{margin:0}#a{width:120px;height:40px}"
+cargo run --bin helix -- inspect-paint "<div id='a'>Hello</div>" "body{margin:0;background:#fff}#a{width:120px;height:40px;background:#38bdf8;border-radius:8px}" --width 200 --height 80
+cargo run --bin helix -- render "<div id='a'>Helix</div>" "body{margin:0;background:#0f172a}#a{width:120px;height:48px;background:#38bdf8;border-radius:8px;padding:8px}" --output out.png --width 200 --height 100
 
 # Run release microbenchmarks
 cargo run --release --example core_bench -p helix-core
@@ -96,6 +100,7 @@ cargo run --release --example dom_bench -p helix-dom
 cargo run --release --example css_bench -p helix-css
 cargo run --release --example style_bench -p helix-style
 cargo run --release --example layout_bench -p helix-layout
+cargo run --release --example paint_bench -p helix-paint
 ```
 
 ## Documentation Index
@@ -113,6 +118,10 @@ cargo run --release --example layout_bench -p helix-layout
 - [docs/implementation/layout-engine.md](docs/implementation/layout-engine.md) — Phase 5 `helix-layout` design, Paint contract, limits & deferred features
 - [docs/research/layout-engine-analysis.md](docs/research/layout-engine-analysis.md) — Phase 5 specification audit & `parley` vs `cosmic-text` evaluation
 - [docs/testing/layout-conformance.md](docs/testing/layout-conformance.md) — WPT Layout conformance report (24 vendored files)
+- [docs/phase-6/PHASE-6-REPORT.md](docs/phase-6/PHASE-6-REPORT.md) — Phase 6 final report (18 sections)
+- [docs/research/paint-engine-analysis.md](docs/research/paint-engine-analysis.md) — Phase 6 spec audit & dependency review
+- [docs/architecture/paint-architecture.md](docs/architecture/paint-architecture.md) — Backend-agnostic DisplayList & rasterizer design
+- [docs/testing/paint-conformance.md](docs/testing/paint-conformance.md) — Independent pixel-diff & WPT Paint conformance (16 vendored files)
 - [docs/research/dom-standard.md](docs/research/dom-standard.md) — WHATWG DOM §4 & §2 Events notes
 - [docs/architecture/risk-register.md](docs/architecture/risk-register.md) — Critical technical risks & mitigations
 - [docs/testing/strategy.md](docs/testing/strategy.md) — Testing, conformance (WPT/Test262), and fuzzing strategy

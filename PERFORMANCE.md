@@ -153,3 +153,33 @@ Note: GlobalAlloc heap hook omitted (#![forbid(unsafe_code)]).
 - **Clean incremental reuse**: `relayout_incremental` on an unchanged viewport reused all 2,043 fragments with `recalc=0` in **528.4 us** (**4.41× faster** than full `layout_document`).
 - **Intrinsic cache effectiveness**: On the wrapping nested `flex_dashboard`, `IntrinsicCache` achieved **216 hits / 372 misses** within `11,904 B` tracked peak temporary memory.
 - **Memory footprint**: Arena-backed `BoxTree` + `FragmentTree` for 1,243 boxes / 2,043 fragments occupy **~842 KiB** combined (`387,816 B + 473,976 B`, contiguous arrays without per-node child `Vec` or `Rc<RefCell>` scatter). Exact heap allocation counts are omitted under `#![forbid(unsafe_code)]`.
+
+## Measured Phase 6 Baseline (`helix-paint`)
+
+Executed on `2026-12-23` via `cargo run --release --example paint_bench -p helix-paint` (same host: 12th Gen Intel Core i5-12500H, 7.63 GB RAM, Windows PowerShell 5.1, `rustc 1.100.1` `stable-x86_64-pc-windows-gnu`, compile time `17.53s`):
+
+```text
+=== Helix Engine Phase 6 Paint & Rasterization Benchmark (release) ===
+size_of: DisplayItem=128 B, PixelBuffer=32 B, TextPaintRun=88 B
+Note: GlobalAlloc heap hook omitted (#![forbid(unsafe_code)]).
+
+stage_stacking_tree        :     1.15 us/op
+stage_display_list_build   :     2.86 us/op
+stage_clip_processing_8x   :     0.34 us/op
+stage_alpha_blend_1m       :    40.82 ms
+stage_raster_rect_round    :  1888.77 us/op (400x300 fixed)
+stage_text_parley_swash    :    99.84 us/op (warm glyph cache)
+stage_png_encode_400x300   :  1376.61 us/op (2020 B)
+
+--- Full HTML -> DOM -> Style -> Layout -> Paint -> Raster -> PNG ---
+1_small_page                6.52 ms |   18.4 Mpx/s | items=  7 | dl=  1053 B fb= 480000 B tmp=     0 B png=  5218 B
+2_nested_blocks            29.71 ms |   10.3 Mpx/s | items=401 | dl= 60038 B fb=1228800 B tmp=     0 B png= 14952 B
+3_text_heavy               70.00 ms |    4.4 Mpx/s | items=721 | dl=119658 B fb=1228800 B tmp=     0 B png= 65073 B
+4_flex_dashboard           37.58 ms |   10.2 Mpx/s | items=193 | dl= 29957 B fb=1536000 B tmp=     0 B png= 29772 B
+5_positioning_heavy         5.85 ms |   26.3 Mpx/s | items= 61 | dl=  7808 B fb= 614400 B tmp=     0 B png=  3418 B
+6_large_surface_720p       57.50 ms |   16.0 Mpx/s | items=  3 | dl=   384 B fb=3686400 B tmp=     0 B png=  6492 B
+7_nested_clipping          32.13 ms |    3.7 Mpx/s | items=626 | dl= 80128 B fb= 480000 B tmp=     0 B png=  1745 B
+8_mixed_bg_and_borders     36.12 ms |    6.4 Mpx/s | items= 61 | dl=  7808 B fb= 921600 B tmp=     0 B png=  8332 B
+```
+
+*Notes:* First-pass correctness-focused CPU software baseline (zero SIMD, single-threaded). `tmp` reflects peak per-frame offscreen opacity layer scratch bytes; persistent glyph-cache memory is tracked on `ParleyTextShaper::cached_glyph_bytes()`. Heap allocation counts are omitted under `#![forbid(unsafe_code)]`.

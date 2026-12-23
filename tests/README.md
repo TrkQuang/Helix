@@ -22,6 +22,12 @@
   - Core layout integration suites: `box_tree_and_model.rs`, `bfc_and_ifc.rs`, `flexbox.rs`, `positioning_and_incremental.rs`.
   - WPT Layout conformance harness (24 unmodified vendored files in `tests/fixtures/wpt-layout/`): `cargo test -p helix-layout --test wpt_layout_conformance`.
   - Security limits (all 8 `LayoutLimits`) & deterministic fuzzing (240 cases + 400-deep nesting): `crates/helix-layout/tests/fuzz_and_limits.rs`.
+- **Phase 6 (`helix-paint`)**:
+  - DisplayList & stacking contexts: `crates/helix-paint/tests/display_list_and_stacking.rs`.
+  - Rasterizer, clipping, transforms, borders & PNG codec: `crates/helix-paint/tests/raster_and_borders.rs`.
+  - Parley 0.14 + Swash 0.2 text shaping & fallback: `crates/helix-paint/tests/text_shaping.rs`.
+  - Independent analytical pixel-diff & 16 vendored WPT paint fixtures (`tests/fixtures/wpt-paint/`): `crates/helix-paint/tests/pixel_diff_conformance.rs`.
+  - Security limits (all 10 `PaintLimits`), NaN/Inf/overflow & 200-case HTML+CSS→PNG fuzz: `crates/helix-paint/tests/fuzz_and_limits.rs`.
 
 Run all workspace tests with:
 

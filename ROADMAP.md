@@ -10,7 +10,7 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | 3 | DOM Implementation & Events | `helix-dom`, `helix-events` | **Completed (Baseline)** |
 | 4 | CSS Parser & Styling | `helix-css`, `helix-style` | **Completed (Baseline)** |
 | 5 | Layout Engine | `helix-layout` | **Completed (Baseline)** |
-| 6 | Software Rendering Pipeline | `helix-paint` | Planned |
+| 6 | Software Rendering Pipeline | `helix-paint` | **Completed (Baseline)** |
 | 7 | GPU Acceleration | `helix-gpu` | Planned |
 | 8 | JavaScript VM | `helix-js` | Planned |
 | 9 | DOM–JavaScript Integration | `helix-js`, `helix-dom`, `helix-events` | Planned |
@@ -79,12 +79,15 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
   - Release benchmarks in `PERFORMANCE.md`: `nested_1000_box_doc` (1,243 boxes / 2,043 fragments) completes in **2.33 ms** (beating the `< 4 ms` Phase 5 target!); clean `relayout_incremental` runs in **0.53 ms (4.4× faster)** with `nodes_recalculated = 0`.
   - Known gaps (CSS Grid, Table, floats, real OpenType/BiDi shaping, `{ib}` splitting, `position: sticky`, sub-root partial splicing, XHTML CDATA) explicitly documented in [docs/implementation/layout-engine.md](docs/implementation/layout-engine.md).
 
-## Phase 6 — Software Rendering Pipeline (`Planned`)
-- **Target Crate**: `helix-paint`
-- **Scope**: Immutable display list format, stacking contexts (`z-index`), clipping, backgrounds/borders/rounded corners, text glyph rasterization integration (`cosmic-text` or `parley` candidate), PNG output for headless reftests, optional window display (`winit` + `softbuffer`).
-- **Acceptance Criteria**:
-  - Headless CLI renders HTML+CSS test pages to real PNG pixels via custom display list & rasterizer.
-  - Pixel-diff regression suite passes against reference images for layout/paint fixtures.
+## Phase 6 — Software Rendering Pipeline (`Completed — Baseline with Documented Gaps`)
+- **Target Crate**: `helix-paint` (zero DOM dependency; `#![forbid(unsafe_code)]`)
+- **Scope**: Backend-agnostic immutable `DisplayList`, 7-phase CSS 2.2 Appendix E `StackingContextTree`, `ClipStack` (rectangular + rounded) & `Transform2D` stack, Porter-Duff `source-over` blending, offscreen `opacity` layers, 4-side mitered borders + `border-radius` (rare-data in `helix-css`/`helix-style`), CPU `SoftwareRasterizer`, `parley 0.14` + `swash 0.2` unified text shaping/rasterization (`FixedMetricsBitmapShaper` fallback), `png 0.18` codec, independent analytical pixel-diff suite, CLI (`render`, `inspect-paint`, 13/13 `self-check`).
+- **Measured Acceptance Evidence (`2026-12-23`)**:
+  - Independent analytical pixel-diff oracle: **5/5 exact matches** (caught & fixed nested out-of-flow layout bug in `helix-layout/src/layout/positioned.rs`).
+  - WPT paint fixtures (`tests/fixtures/wpt-paint/`, 16 unmodified files at `4d11e98842aed5ad29f5a248b56a1d8bdf3e0561`): **4 pass / 0 fail / 7 skip (unsupported) / 5 skip (browser integration)**; **16/16** render valid decodable PNGs. Details in [docs/testing/paint-conformance.md](docs/testing/paint-conformance.md).
+  - Fuzzing & limits: all 10 `PaintLimits` verified; 200 randomized HTML+CSS→PNG fuzz cases + NaN/Inf/u32::MAX overflow pass with zero panics.
+  - Release benchmarks in `PERFORMANCE.md`: `stage_stacking_tree` **1.15 µs**, `stage_display_list_build` **2.86 µs**, `1_small_page` **6.52 ms (18.4 Mpx/s)**, `6_large_surface_720p` **57.50 ms (16.0 Mpx/s)**.
+  - Full report: [docs/phase-6/PHASE-6-REPORT.md](docs/phase-6/PHASE-6-REPORT.md).
 
 ## Phase 7 — GPU Acceleration (`Planned`)
 - **Target Crate**: `helix-gpu`
