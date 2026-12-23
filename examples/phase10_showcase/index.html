@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Helix Engine — Phase 10 Interactive Showcase</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">H</div>
+      <div class="brand-text">
+        <div class="title">Helix Engine</div>
+        <div class="subtitle">Phase 10 &middot; DOM&ndash;JavaScript &amp; Web APIs</div>
+      </div>
+    </div>
+    <div id="mutation-badge" class="badge">Mutations: 0</div>
+  </header>
+
+  <main id="workspace" class="grid">
+    <section class="panel" id="panel-counter">
+      <h2 class="panel-title">1. Counter &amp; DOM Events</h2>
+      <div class="counter-row">
+        <div id="counter-value" class="counter-value">0</div>
+        <div class="btn-row">
+          <button id="btn-dec" class="btn">-1</button>
+          <button id="btn-inc" class="btn btn-accent">+1</button>
+          <button id="btn-reset" class="btn">Reset</button>
+        </div>
+      </div>
+      <p id="counter-status" class="meta">Waiting for user input.</p>
+    </section>
+
+    <section class="panel" id="panel-theme">
+      <h2 class="panel-title">2. CSSOM &amp; getComputedStyle</h2>
+      <div id="swatch" class="swatch">Active Surface</div>
+      <div class="btn-row">
+        <button id="btn-theme" class="btn btn-accent">Toggle Highlight</button>
+      </div>
+      <p id="computed-readout" class="mono">bg: pending</p>
+    </section>
+
+    <section class="panel" id="panel-cards">
+      <h2 class="panel-title">3. Dynamic Cards &amp; Delegation</h2>
+      <div class="btn-row">
+        <button id="btn-add-card" class="btn btn-accent">Add Card</button>
+      </div>
+      <div id="card-list" class="card-list">
+        <div class="card-item" data-id="1">
+          <span class="card-label">Node #1 (initial)</span>
+          <button class="btn-remove" type="button">Remove</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-async">
+      <h2 class="panel-title">4. Async, Fetch &amp; Abort</h2>
+      <p id="fetch-get-out" class="mono">GET: pending</p>
+      <p id="fetch-post-out" class="mono">POST: pending</p>
+      <p id="fetch-abort-out" class="mono">ABORT: pending</p>
+      <p id="async-order" class="mono">ORDER: pending</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span id="parser-write-slot"></span>
+    <span class="footer-note">Independent Rust Browser Engine &middot; QuickJS-NG + helix-dom + helix-style + helix-layout + helix-paint</span>
+  </footer>
+
+  <script>
+    document.write("<span class='mono'>parser-write: active</span>");
+  </script>
+  <script src="/app.js"></script>
+</body>
+</html>

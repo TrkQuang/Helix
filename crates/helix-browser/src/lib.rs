@@ -37,7 +37,7 @@ use helix_runtime::{
 use helix_style::{StyleResolver, Viewport};
 use helix_window::{run_browser_window, BrowserWindowConfig};
 
-const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 9: JavaScript Engine & Runtime Integration)";
+const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 10: DOM-JavaScript Integration & Web APIs)";
 
 /// Result of running a `helix` CLI command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1242,9 +1242,9 @@ fn format_info() -> String {
     let _ = writeln!(out, "  helix-network  : Active (Phase 8)");
     let _ = writeln!(out, "  helix-runtime  : Active (Phase 8)");
     let _ = writeln!(out, "  helix-window   : Active (Phase 8)");
-    let _ = writeln!(out, "  helix-js       : Active (Phase 9)");
-    let _ = writeln!(out, "  helix-js-bind  : Active (Phase 9)");
-    let _ = writeln!(out, "  helix-js-rt    : Active (Phase 9)");
+    let _ = writeln!(out, "  helix-js       : Active (Phase 9-10)");
+    let _ = writeln!(out, "  helix-js-bind  : Active (Phase 9-10)");
+    let _ = writeln!(out, "  helix-js-rt    : Active (Phase 9-10)");
     let _ = writeln!(out, "  helix-storage  : Planned (Phase 10+)");
     let _ = writeln!(out, "  helix-security : Planned (Phase 11+)");
     let _ = writeln!(out);
@@ -1880,8 +1880,123 @@ pub fn run_self_check() -> Result<String, String> {
         return Err(format!("JS loop interrupt unexpected kind: {loop_err}"));
     }
 
+    // 21. Phase 10 DOM wrapper identity, selector queries, classList & EventTarget dispatch
+    let p10_doc = helix_dom::Document::parse_html(
+        "<!doctype html><html><body><div id='a' class='x'><span>hi</span></div></body></html>",
+    )
+    .document;
+    let p10_url = HelixUrl::parse("http://self-check.test/").map_err(|e| e.to_string())?;
+    let p10_origin = p10_url.origin(&mut gen);
+    let p10_cancel = helix_network::CancellationSource::new();
+    let mut p10_rt = helix_js_runtime::DocumentJsRuntime::with_document(
+        99,
+        std::rc::Rc::new(std::cell::RefCell::new(p10_doc)),
+        p10_url,
+        p10_origin,
+        p10_cancel.token(),
+        JsRuntimeLimits::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    p10_rt.set_author_stylesheets(vec![Stylesheet::parse(".active{color:#c84b31}")]);
+    let dom_ok = p10_rt
+        .eval_script(
+            "(() => { \
+                const a = document.getElementById('a'); \
+                if (a !== document.querySelector('#a')) return false; \
+                a.classList.add('active'); \
+                let fired = false; \
+                a.addEventListener('ping', e => { fired = true; e.preventDefault(); }); \
+                const allow = a.dispatchEvent(new Event('ping', { cancelable: true })); \
+                return fired && !allow && window.getComputedStyle(a).getPropertyValue('color') === 'rgb(200, 75, 49)'; \
+             })()",
+            "sc-p10-dom.js",
+        )
+        .map_err(|e| e.to_string())?;
+    if dom_ok != JsValue::Bool(true) {
+        return Err(String::from("Phase 10 DOM/Events/CSSOM self-check failed"));
+    }
+
+    // 22. Phase 10 timers, microtask ordering & MutationObserver
+    p10_rt
+        .eval_script(
+            "globalThis.__scOrd = []; globalThis.__scMut = 0; \
+             new MutationObserver(r => { globalThis.__scMut += r.length; }).observe(document.getElementById('a'), { attributes: true }); \
+             document.getElementById('a').setAttribute('data-k', '1'); \
+             queueMicrotask(() => globalThis.__scOrd.push('m')); \
+             setTimeout(() => globalThis.__scOrd.push('t'), 0);",
+            "sc-p10-async.js",
+        )
+        .map_err(|e| e.to_string())?;
+    let _ = p10_rt.perform_microtask_checkpoint();
+    let _ = p10_rt.poll_due_timers(std::time::Instant::now() + std::time::Duration::from_millis(5));
+    let async_ok = p10_rt
+        .eval_script(
+            "globalThis.__scOrd.join(',') === 'm,t' && globalThis.__scMut === 1",
+            "sc-p10-async-check.js",
+        )
+        .map_err(|e| e.to_string())?;
+    if async_ok != JsValue::Bool(true) {
+        return Err(String::from(
+            "Phase 10 timers/MutationObserver self-check failed",
+        ));
+    }
+
+    // 23. Phase 10 Fetch Headers & AbortController primitives
+    let fetch_ok = p10_rt
+        .eval_script(
+            "(() => { \
+                const h = new Headers({ 'Content-Type': 'text/plain' }); \
+                const ac = new AbortController(); ac.abort(); \
+                return h.get('content-type') === 'text/plain' && ac.signal.aborted === true; \
+             })()",
+            "sc-p10-fetch.js",
+        )
+        .map_err(|e| e.to_string())?;
+    if fetch_ok != JsValue::Bool(true) {
+        return Err(String::from(
+            "Phase 10 Headers/AbortController self-check failed",
+        ));
+    }
+
+    // 24. Phase 10 IncrementalHtmlParser pause-at-script & cursor splice
+    let mut inc = helix_html::IncrementalHtmlParser::new(
+        String::from(
+            "<html><body><div id='b'></div><script>1</script><div id='e'></div></body></html>",
+        ),
+        helix_html::HtmlDocument::new(),
+        ParseOptions::default(),
+    );
+    if !matches!(
+        inc.step_until_script(),
+        helix_html::ParseStep::ScriptReady(_)
+    ) {
+        return Err(String::from(
+            "Phase 10 incremental parser did not pause at script",
+        ));
+    }
+    inc.insert_at_insertion_point("<span id='w'></span>")
+        .map_err(|e| e.to_string())?;
+    if !matches!(inc.step_until_script(), helix_html::ParseStep::Finished) {
+        return Err(String::from("Phase 10 incremental parser did not finish"));
+    }
+    let inc_tree = inc.finish().document.to_html5lib_tree_string();
+    let (Some(ib), Some(iw), Some(ie)) = (
+        inc_tree.find("id=\"b\""),
+        inc_tree.find("id=\"w\""),
+        inc_tree.find("id=\"e\""),
+    ) else {
+        return Err(String::from(
+            "Phase 10 incremental parser splice missing nodes",
+        ));
+    };
+    if !(ib < iw && iw < ie) {
+        return Err(String::from(
+            "Phase 10 incremental parser splice order invalid",
+        ));
+    }
+
     Ok(String::from(
-        "Helix Engine Phase 1-9 self-check: PASS (20/20 core+DOM+events+CSS+style+layout+paint+gpu+net+runtime+js checks verified)\n",
+        "Helix Engine Phase 1-10 self-check: PASS (24/24 core+DOM+events+CSS+style+layout+paint+gpu+net+runtime+js+webapi checks verified)\n",
     ))
 }
 
@@ -1894,7 +2009,7 @@ mod tests {
         let out_flag = run_cli(["--version"]);
         assert_eq!(out_flag.exit_code, 0);
         assert!(out_flag.text.contains("helix-engine 0.1.0"));
-        assert!(out_flag.text.contains("Phase 9"));
+        assert!(out_flag.text.contains("Phase 10"));
 
         let out_cmd = run_cli(["version"]);
         assert_eq!(out_cmd, out_flag);
@@ -2046,7 +2161,7 @@ mod tests {
         assert!(out.text.contains("helix-network  : Active (Phase 8)"));
         assert!(out.text.contains("helix-runtime  : Active (Phase 8)"));
         assert!(out.text.contains("helix-window   : Active (Phase 8)"));
-        assert!(out.text.contains("helix-js       : Active (Phase 9)"));
+        assert!(out.text.contains("helix-js       : Active (Phase 9-10)"));
         assert!(out.text.contains("max_layout_nodes"));
         assert!(out.text.contains("max_display_items"));
         assert!(out.text.contains("max_gpu_memory_bytes"));
