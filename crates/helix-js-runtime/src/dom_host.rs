@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use helix_core::SecurityOrigin;
 use helix_dom::{Document, NodeId, NodeKind};
+use helix_events::EventTargetState;
 use helix_js::{JsError, JsErrorKind, JsRuntimeLimits};
 use helix_js_bindings::{DomExceptionName, HostObjectRegistry, HostObjectTag};
 use helix_network::HelixUrl;
@@ -99,6 +100,14 @@ pub struct DomHostState {
     pub limits: JsRuntimeLimits,
     /// Dirty flags drained by `BrowserRuntime` after JS execution.
     pub invalidation: DomInvalidationFlags,
+    /// Authoritative `helix-events` listener store for the `window` target.
+    pub window_listeners: EventTargetState,
+    /// Monotonic identifier assigned to JS listener registrations.
+    pub next_listener_id: u64,
+    /// Total active listener count across `Document` and `Window`.
+    pub total_listeners: usize,
+    /// Current nested `dispatchEvent` depth.
+    pub dispatch_depth: usize,
     /// `true` once the owning document runtime is disposed.
     pub disposed: bool,
 }
@@ -119,6 +128,10 @@ impl DomHostState {
             origin,
             limits,
             invalidation: DomInvalidationFlags::default(),
+            window_listeners: EventTargetState::new(),
+            next_listener_id: 1,
+            total_listeners: 0,
+            dispatch_depth: 0,
             disposed: false,
         }
     }
@@ -211,6 +224,8 @@ impl DomHostState {
         }
         self.disposed = true;
         self.key_to_node.clear();
+        self.window_listeners = EventTargetState::new();
+        self.total_listeners = 0;
         self.handles.dispose_all();
     }
 }

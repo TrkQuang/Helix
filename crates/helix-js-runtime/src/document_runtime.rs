@@ -17,6 +17,7 @@ use helix_network::{CancellationToken, HelixUrl};
 use crate::diagnostics::{JsDiagnostic, JsDiagnosticKind};
 use crate::dom_bindings::build_dom_bridge_fns;
 use crate::dom_host::{DomHostState, DomInvalidationFlags, SharedDomHost};
+use crate::event_bindings::{build_event_bridge_fns, NativeEventInit};
 use crate::microtask::MicrotaskScheduler;
 use crate::script_loader::DiscoveredScript;
 use crate::selector_bridge::build_selector_bridge_fns;
@@ -97,6 +98,7 @@ impl DocumentJsRuntime {
         )));
         let mut bridge_fns = build_dom_bridge_fns(&dom_host);
         bridge_fns.extend(build_selector_bridge_fns(&dom_host));
+        bridge_fns.extend(build_event_bridge_fns(&dom_host));
         realm
             .install_host_bootstrap(WEB_BOOTSTRAP_JS, bridge_fns)
             .map_err(|e| JsDiagnostic::from_js_error(&e, "web-bootstrap"))?;
@@ -299,6 +301,64 @@ impl DocumentJsRuntime {
     /// Returns the shared [`SharedDomHost`] if created with [`Self::with_document`].
     pub const fn dom_host(&self) -> Option<&SharedDomHost> {
         self.dom_host.as_ref()
+    }
+
+    /// Dispatches a trusted native browser event (`click`, `keydown`, `input`, `load`, etc.)
+    /// into JS listeners on `target` (or `window` when `target` is `None`).
+    ///
+    /// Returns `true` if default action is permitted (`!event.defaultPrevented`).
+    /// Listener exceptions are recorded as [`JsDiagnostic`]s and never crash the runtime.
+    pub fn dispatch_native_event(
+        &mut self,
+        target: Option<helix_dom::NodeId>,
+        init: &NativeEventInit,
+    ) -> bool {
+        if self.disposed || self.cancel_token.is_cancelled() {
+            return true;
+        }
+        let Some(ref host) = self.dom_host else {
+            return true;
+        };
+        let target_arg = match target {
+            Some(node_id) => match crate::dom_bindings::node_desc_to_js(host, Some(node_id)) {
+                Ok(v) => v,
+                Err(_) => return true,
+            },
+            None => JsValue::Object(vec![(String::from("window"), JsValue::Bool(true))]),
+        };
+        let res = self
+            .realm
+            .invoke_hook("dispatchNativeEvent", &[target_arg, init.to_js_value()]);
+        let allow_default = match res {
+            Ok(JsValue::Object(entries)) => {
+                if let Some((_, JsValue::Array(errs))) = entries.iter().find(|(k, _)| k == "errors")
+                {
+                    for e in errs {
+                        self.push_diagnostic(
+                            JsDiagnostic::new(
+                                JsDiagnosticKind::RuntimeException,
+                                e.to_diagnostic_string(),
+                            )
+                            .with_source(format!("event:{}", init.event_type)),
+                        );
+                    }
+                }
+                entries
+                    .iter()
+                    .find(|(k, _)| k == "allowDefault")
+                    .is_none_or(|(_, v)| !matches!(v, JsValue::Bool(false)))
+            }
+            Ok(_) => true,
+            Err(err) => {
+                self.push_diagnostic(JsDiagnostic::from_js_error(
+                    &err,
+                    &format!("event:{}", init.event_type),
+                ));
+                true
+            }
+        };
+        self.perform_microtask_checkpoint();
+        allow_default
     }
 
     /// Invokes a private bootstrap hook (used internally for tests and native events/timers).

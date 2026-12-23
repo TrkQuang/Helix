@@ -1,7 +1,9 @@
 //! Top-level [`BrowserRuntime`] orchestrating navigation, document lifecycle,
 //! CSS loading, input dispatch, hit testing, scrolling, frame scheduling, and Chrome UI.
 
+use std::cell::{Ref, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use helix_core::{Color, OriginGenerator, Point, Rect, Size};
@@ -12,7 +14,7 @@ use helix_js::JsValue;
 use helix_js_bindings::ConsoleEntry;
 use helix_js_runtime::{
     discover_scripts, DiscoveredScript, DocumentJsRuntime, JsDiagnostic, JsDiagnosticKind,
-    ScriptExecutionMode,
+    NativeEventInit, ScriptExecutionMode,
 };
 use helix_layout::{LayoutEngine, LayoutOutput};
 use helix_network::{
@@ -98,7 +100,7 @@ struct PendingScript {
 }
 
 struct ActiveDocumentData {
-    doc: Document,
+    doc: Rc<RefCell<Document>>,
     html_url: HelixUrl,
     stylesheet_sources: Vec<String>,
     styles: Option<ComputedStyleMap>,
@@ -186,6 +188,7 @@ pub struct BrowserRuntime {
     last_warnings: Vec<String>,
     pending_window_cmd: Option<WindowCommand>,
     last_tabstrip_click: Option<Instant>,
+    last_content_click: Option<(Instant, Option<NodeId>)>,
     /// Stale background events discarded (telemetry).
     pub stale_events_dropped: u64,
     /// Total DOM events dispatched through `helix-events`.
@@ -247,6 +250,7 @@ impl BrowserRuntime {
             last_warnings: Vec::new(),
             pending_window_cmd: None,
             last_tabstrip_click: None,
+            last_content_click: None,
             stale_events_dropped: 0,
             dom_events_dispatched: 0,
             layout_passes: 0,
@@ -263,8 +267,8 @@ impl BrowserRuntime {
     }
 
     /// Borrows the active [`Document`], if parsed.
-    pub fn document(&self) -> Option<&Document> {
-        self.doc_data.as_ref().map(|d| &d.doc)
+    pub fn document(&self) -> Option<Ref<'_, Document>> {
+        self.doc_data.as_ref().map(|d| d.doc.borrow())
     }
 
     /// Borrows the active [`LayoutOutput`], if laid out.
@@ -309,7 +313,9 @@ impl BrowserRuntime {
                 "no active document JavaScript runtime",
             ));
         };
-        js.eval_script(source, "eval")
+        let res = js.eval_script(source, "eval");
+        self.apply_js_invalidation();
+        res
     }
 
     /// Returns frame scheduling and timing diagnostics.
@@ -668,7 +674,11 @@ impl BrowserRuntime {
                         self.scheduler
                             .invalidate(FrameUpdateKind::FullStyleAndLayout);
                     }
-                    self.dispatch_dom_event(target_node, "mousemove", true, true);
+                    let mut ev = NativeEventInit::simple("mousemove", true, true);
+                    ev.kind = "mouse";
+                    ev.client_x = f64::from(logical.x);
+                    ev.client_y = f64::from(logical.y);
+                    self.dispatch_native_dom_event(target_node, &ev);
                 }
             }
             InputEvent::PointerDown { button, x, y } => {
@@ -746,6 +756,7 @@ impl BrowserRuntime {
                 if let Some(doc_pt) = self.logical_to_zoomed_document(logical) {
                     let hit = self.hit_test_doc_point(doc_pt);
                     let target_node = hit.as_ref().and_then(|h| h.node_id);
+                    let prev_focused = self.input.focused();
                     let mut restyle = false;
                     restyle |= self.input.set_active(target_node);
                     restyle |= self.input.set_focused(target_node);
@@ -753,7 +764,19 @@ impl BrowserRuntime {
                         self.scheduler
                             .invalidate(FrameUpdateKind::FullStyleAndLayout);
                     }
-                    self.dispatch_dom_event(target_node, "mousedown", true, true);
+                    if prev_focused != target_node {
+                        if let Some(old_f) = prev_focused {
+                            self.dispatch_dom_event(Some(old_f), "blur", false, false);
+                        }
+                        if let Some(new_f) = target_node {
+                            self.dispatch_dom_event(Some(new_f), "focus", false, false);
+                        }
+                    }
+                    let mut ev = NativeEventInit::simple("mousedown", true, true);
+                    ev.kind = "mouse";
+                    ev.client_x = f64::from(logical.x);
+                    ev.client_y = f64::from(logical.y);
+                    self.dispatch_native_dom_event(target_node, &ev);
                 }
             }
             InputEvent::PointerUp { button, x, y } => {
@@ -780,10 +803,31 @@ impl BrowserRuntime {
                 if let Some(doc_pt) = self.logical_to_zoomed_document(logical) {
                     let hit = self.hit_test_doc_point(doc_pt);
                     let target_node = hit.as_ref().and_then(|h| h.node_id);
-                    self.dispatch_dom_event(target_node, "mouseup", true, true);
+                    let mut up_ev = NativeEventInit::simple("mouseup", true, true);
+                    up_ev.kind = "mouse";
+                    up_ev.client_x = f64::from(logical.x);
+                    up_ev.client_y = f64::from(logical.y);
+                    self.dispatch_native_dom_event(target_node, &up_ev);
                     if prev_active.is_some() && prev_active == target_node {
-                        let allow_default =
-                            self.dispatch_dom_event(target_node, "click", true, true);
+                        let mut click_ev = NativeEventInit::simple("click", true, true);
+                        click_ev.kind = "mouse";
+                        click_ev.client_x = f64::from(logical.x);
+                        click_ev.client_y = f64::from(logical.y);
+                        let allow_default = self.dispatch_native_dom_event(target_node, &click_ev);
+                        let now = Instant::now();
+                        let is_dbl = self.last_content_click.is_some_and(|(t, n)| {
+                            n == target_node && now.duration_since(t) <= Duration::from_millis(400)
+                        });
+                        if is_dbl {
+                            self.last_content_click = None;
+                            let mut dbl_ev = NativeEventInit::simple("dblclick", true, true);
+                            dbl_ev.kind = "mouse";
+                            dbl_ev.client_x = f64::from(logical.x);
+                            dbl_ev.client_y = f64::from(logical.y);
+                            self.dispatch_native_dom_event(target_node, &dbl_ev);
+                        } else {
+                            self.last_content_click = Some((now, target_node));
+                        }
                         if allow_default {
                             if let Some((_, raw_href)) = hit.and_then(|h| h.link_href) {
                                 self.navigate_relative_href(&raw_href);
@@ -859,12 +903,32 @@ impl BrowserRuntime {
                 if !self.chrome.is_new_tab && self.handle_scroll_key(key) {
                     return;
                 }
-                self.dispatch_dom_event(self.input.focused(), "keydown", true, true);
+                let mut kev = NativeEventInit::simple("keydown", true, true);
+                kev.kind = "keyboard";
+                kev.key = format!("{key:?}");
+                kev.ctrl_key = modifiers.ctrl;
+                kev.shift_key = modifiers.shift;
+                kev.alt_key = modifiers.alt;
+                kev.meta_key = modifiers.logo;
+                self.dispatch_native_dom_event(self.input.focused(), &kev);
+                if let Some(txt) = text.as_deref().filter(|s| !s.is_empty()) {
+                    let mut iev = NativeEventInit::simple("input", true, false);
+                    iev.kind = "input";
+                    txt.clone_into(&mut iev.data);
+                    self.dispatch_native_dom_event(self.input.focused(), &iev);
+                }
             }
-            InputEvent::KeyUp { key: _, modifiers } => {
+            InputEvent::KeyUp { key, modifiers } => {
                 self.input.modifiers = *modifiers;
                 if !self.chrome.address_focused {
-                    self.dispatch_dom_event(self.input.focused(), "keyup", true, true);
+                    let mut kev = NativeEventInit::simple("keyup", true, true);
+                    kev.kind = "keyboard";
+                    kev.key = format!("{key:?}");
+                    kev.ctrl_key = modifiers.ctrl;
+                    kev.shift_key = modifiers.shift;
+                    kev.alt_key = modifiers.alt;
+                    kev.meta_key = modifiers.logo;
+                    self.dispatch_native_dom_event(self.input.focused(), &kev);
                 }
             }
             InputEvent::FocusChanged(true) => {}
@@ -904,7 +968,7 @@ impl BrowserRuntime {
                     let parsed = Stylesheet::parse_with_limits(css_src, self.limits.css);
                     resolver = resolver.with_author_stylesheet(parsed);
                 }
-                match resolver.compute_document_with_state(&data.doc, &self.input) {
+                match resolver.compute_document_with_state(&data.doc.borrow(), &self.input) {
                     Ok(map) => {
                         data.styles = Some(map);
                         self.style_passes += 1;
@@ -929,7 +993,7 @@ impl BrowserRuntime {
                     }
                     match LayoutEngine::new(style_vp)
                         .with_limits(self.limits.layout)
-                        .layout_document_with_measurer(&data.doc, styles, &self.shaper)
+                        .layout_document_with_measurer(&data.doc.borrow(), styles, &self.shaper)
                     {
                         Ok(lo) => {
                             self.viewport.update_content_bounds(&lo.fragment_tree);
@@ -1274,6 +1338,7 @@ impl BrowserRuntime {
 
         let origin = url.origin(&mut self.origin_gen);
         let doc_id = doc.id();
+        let shared_doc = Rc::new(RefCell::new(doc));
         if let Some(ref mut sess) = self.session {
             if sess.nav_id == nav_id {
                 sess.document_id = Some(doc_id);
@@ -1352,12 +1417,16 @@ impl BrowserRuntime {
         let mut ordered_scripts = Vec::new();
         let mut fetched_scripts: HashMap<usize, Result<String, String>> = HashMap::new();
         if !is_error_page {
-            let (discovered, js_disc_diags) =
-                discover_scripts(&doc, &url, self.limits.js.max_scripts_per_document);
+            let (discovered, js_disc_diags) = discover_scripts(
+                &shared_doc.borrow(),
+                &url,
+                self.limits.js.max_scripts_per_document,
+            );
             if let Some(tok) = self.session.as_ref().map(DocumentSession::cancel_token) {
-                match DocumentJsRuntime::new(
+                match DocumentJsRuntime::with_document(
                     nav_id.0,
-                    Some(doc_id),
+                    Rc::clone(&shared_doc),
+                    url.clone(),
                     origin.clone(),
                     tok.clone(),
                     self.limits.js,
@@ -1425,7 +1494,7 @@ impl BrowserRuntime {
         let css_total = pending_css.len();
         let scripts_total = pending_scripts.len();
         self.doc_data = Some(ActiveDocumentData {
-            doc,
+            doc: shared_doc,
             html_url: url,
             stylesheet_sources: initial_sheets,
             styles: None,
@@ -1611,9 +1680,12 @@ impl BrowserRuntime {
                         }
                     }
                     let _ = js.perform_microtask_checkpoint();
+                    let load_ev = NativeEventInit::simple("load", false, false);
+                    let _ = js.dispatch_native_event(None, &load_ev);
                 }
             }
         }
+        self.apply_js_invalidation();
         self.chrome.is_loading = false;
         if let Some(ref mut sess) = self.session {
             if sess
@@ -1885,13 +1957,74 @@ impl BrowserRuntime {
         let lo = data.layout.as_ref()?;
         let scrolls = self.viewport.build_fragment_scroll_map(&lo.fragment_tree);
         hit_test_document(
-            &data.doc,
+            &data.doc.borrow(),
             &lo.box_tree,
             &lo.fragment_tree,
             &scrolls,
             doc_pt,
             self.limits.paint,
         )
+    }
+
+    fn apply_js_invalidation(&mut self) {
+        let flags = self
+            .doc_data
+            .as_mut()
+            .and_then(|d| d.js_runtime.as_mut())
+            .map_or_default(DocumentJsRuntime::take_invalidation);
+        if flags.title {
+            if let Some(ref data) = self.doc_data {
+                let new_title = data.doc.borrow().title();
+                let url_str = data.html_url.as_str().to_owned();
+                if let Some(ref mut sess) = self.session {
+                    sess.title.clone_from(&new_title);
+                }
+                self.history.update_current_title(new_title.clone());
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    if !new_title.trim().is_empty() {
+                        new_title.trim().clone_into(&mut tab.title);
+                    }
+                }
+                self.chrome.set_page_title(&new_title, &url_str);
+            }
+        }
+        if flags.layout || flags.style {
+            self.scheduler
+                .invalidate(FrameUpdateKind::FullStyleAndLayout);
+        } else if flags.paint {
+            self.scheduler.invalidate(FrameUpdateKind::PaintOnly);
+        }
+    }
+
+    fn dispatch_native_dom_event(
+        &mut self,
+        target: Option<NodeId>,
+        init: &NativeEventInit,
+    ) -> bool {
+        let Some(ref mut data) = self.doc_data else {
+            return true;
+        };
+        self.dom_events_dispatched += 1;
+        let allow_default = if let Some(ref mut js) = data.js_runtime {
+            js.dispatch_native_event(target, init)
+        } else if let Some(node) = target {
+            let mut ev = Event::new(
+                &init.event_type,
+                EventInit {
+                    bubbles: init.bubbles,
+                    cancelable: init.cancelable,
+                    composed: false,
+                },
+            );
+            data.doc
+                .borrow_mut()
+                .dispatch_event(node, &mut ev, |_d, _e, _id| {})
+                .unwrap_or(true)
+        } else {
+            true
+        };
+        self.apply_js_invalidation();
+        allow_default
     }
 
     fn dispatch_dom_event(
@@ -1901,24 +2034,8 @@ impl BrowserRuntime {
         bubbles: bool,
         cancelable: bool,
     ) -> bool {
-        let Some(node) = target else {
-            return true;
-        };
-        let Some(ref mut data) = self.doc_data else {
-            return true;
-        };
-        let mut ev = Event::new(
-            event_type,
-            EventInit {
-                bubbles,
-                cancelable,
-                composed: false,
-            },
-        );
-        self.dom_events_dispatched += 1;
-        data.doc
-            .dispatch_event(node, &mut ev, |_d, _e, _id| {})
-            .unwrap_or(true)
+        let init = NativeEventInit::simple(event_type, bubbles, cancelable);
+        self.dispatch_native_dom_event(target, &init)
     }
 
     fn navigate_relative_href(&mut self, raw_href: &str) {

@@ -23,8 +23,267 @@ function requireKey(obj) {
   return obj[NODE_KEY];
 }
 
-// --- Web IDL prototype hierarchy ---
-class EventTarget {}
+// --- Event classes & EventTarget backed by helix-events ---
+const WINDOW_KEY = "__window__";
+const listenerCallbacks = new Map(); // idStr -> Function
+const fnToListenerId = new WeakMap(); // Function -> idStr
+const jsOnlyListeners = new WeakMap(); // non-DOM EventTarget -> Map<type, entry[]>
+
+function getTargetKey(target) {
+  if (target === globalThis) return WINDOW_KEY;
+  if (target && target[NODE_KEY]) return target[NODE_KEY];
+  return null;
+}
+
+class Event {
+  constructor(type, init = {}) {
+    if (type === undefined) throw new TypeError("Event constructor requires at least 1 argument");
+    this.type = String(type);
+    this.bubbles = Boolean(init && init.bubbles);
+    this.cancelable = Boolean(init && init.cancelable);
+    this.composed = Boolean(init && init.composed);
+    this.target = null;
+    this.currentTarget = null;
+    this.eventPhase = 0;
+    this.defaultPrevented = false;
+    this.isTrusted = false;
+    this.timeStamp = Date.now();
+    this._stop = false;
+    this._stopImm = false;
+    this._inPassive = false;
+    this._dispatching = false;
+  }
+  preventDefault() {
+    if (this.cancelable && !this._inPassive) {
+      this.defaultPrevented = true;
+    }
+  }
+  stopPropagation() { this._stop = true; }
+  stopImmediatePropagation() { this._stop = true; this._stopImm = true; }
+}
+Event.NONE = 0;
+Event.CAPTURING_PHASE = 1;
+Event.AT_TARGET = 2;
+Event.BUBBLING_PHASE = 3;
+
+class CustomEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.detail = (init && "detail" in init) ? init.detail : null;
+  }
+}
+
+class UIEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.detail = (init && typeof init.detail === "number") ? init.detail : 0;
+  }
+}
+
+class MouseEvent extends UIEvent {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.clientX = (init && Number(init.clientX)) || 0;
+    this.clientY = (init && Number(init.clientY)) || 0;
+    this.button = (init && Number(init.button)) || 0;
+    this.ctrlKey = Boolean(init && init.ctrlKey);
+    this.shiftKey = Boolean(init && init.shiftKey);
+    this.altKey = Boolean(init && init.altKey);
+    this.metaKey = Boolean(init && init.metaKey);
+  }
+}
+
+class KeyboardEvent extends UIEvent {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.key = (init && init.key !== undefined) ? String(init.key) : "";
+    this.code = (init && init.code !== undefined) ? String(init.code) : "";
+    this.ctrlKey = Boolean(init && init.ctrlKey);
+    this.shiftKey = Boolean(init && init.shiftKey);
+    this.altKey = Boolean(init && init.altKey);
+    this.metaKey = Boolean(init && init.metaKey);
+  }
+}
+
+class InputEvent extends UIEvent {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.data = (init && init.data !== undefined && init.data !== null) ? String(init.data) : null;
+  }
+}
+
+function normalizeListenerOptions(opt) {
+  if (typeof opt === "boolean") {
+    return { capture: opt, once: false, passive: false, signal: null };
+  }
+  if (!opt || typeof opt !== "object") {
+    return { capture: false, once: false, passive: false, signal: null };
+  }
+  return {
+    capture: Boolean(opt.capture),
+    once: Boolean(opt.once),
+    passive: Boolean(opt.passive),
+    signal: opt.signal || null,
+  };
+}
+
+function runListenersOnTarget(targetObj, tKey, ev, captureOnly, atTarget, errors) {
+  const entries = tKey
+    ? BRIDGE.evSnapshot(tKey, ev.type)
+    : (() => {
+        const m = jsOnlyListeners.get(targetObj);
+        return m ? (m.get(ev.type) || []).slice() : [];
+      })();
+  ev.currentTarget = targetObj;
+  for (const entry of entries) {
+    if (!atTarget && entry.capture !== captureOnly) continue;
+    const isActive = tKey
+      ? BRIDGE.evIsActive(tKey, ev.type, entry.id, entry.capture)
+      : (() => {
+          const m = jsOnlyListeners.get(targetObj);
+          const list = m ? m.get(ev.type) : null;
+          return Boolean(list && list.some((e) => e.cb === entry.cb && e.capture === entry.capture));
+        })();
+    if (!isActive) continue;
+    const cb = tKey ? listenerCallbacks.get(entry.id) : entry.cb;
+    if (entry.once) {
+      if (tKey) {
+        BRIDGE.evRemove(tKey, ev.type, entry.id, entry.capture);
+      } else {
+        targetObj.removeEventListener(ev.type, entry.cb, entry.capture);
+      }
+    }
+    if (typeof cb !== "function") continue;
+    ev._inPassive = Boolean(entry.passive);
+    try {
+      cb.call(targetObj, ev);
+    } catch (err) {
+      errors.push(err && err.stack ? String(err.stack) : String(err));
+    } finally {
+      ev._inPassive = false;
+    }
+    if (ev._stopImm) break;
+  }
+}
+
+class EventTarget {
+  addEventListener(type, callback, options) {
+    if (typeof callback !== "function") return;
+    const evType = String(type);
+    const opts = normalizeListenerOptions(options);
+    if (opts.signal && opts.signal.aborted) return;
+    const tKey = getTargetKey(this);
+    if (tKey) {
+      let id = fnToListenerId.get(callback);
+      if (!id) {
+        id = BRIDGE.evAllocId();
+        fnToListenerId.set(callback, id);
+        listenerCallbacks.set(id, callback);
+      }
+      BRIDGE.evAdd(tKey, evType, id, opts.capture, opts.once, opts.passive);
+    } else {
+      let m = jsOnlyListeners.get(this);
+      if (!m) { m = new Map(); jsOnlyListeners.set(this, m); }
+      let list = m.get(evType);
+      if (!list) { list = []; m.set(evType, list); }
+      if (!list.some((e) => e.cb === callback && e.capture === opts.capture)) {
+        list.push({ cb: callback, capture: opts.capture, once: opts.once, passive: opts.passive });
+      }
+    }
+    if (opts.signal && typeof opts.signal.addEventListener === "function") {
+      opts.signal.addEventListener("abort", () => {
+        this.removeEventListener(evType, callback, opts.capture);
+      }, { once: true });
+    }
+  }
+  removeEventListener(type, callback, options) {
+    if (typeof callback !== "function") return;
+    const evType = String(type);
+    const capture = typeof options === "boolean" ? options : Boolean(options && options.capture);
+    const tKey = getTargetKey(this);
+    if (tKey) {
+      const id = fnToListenerId.get(callback);
+      if (!id) return;
+      BRIDGE.evRemove(tKey, evType, id, capture);
+    } else {
+      const m = jsOnlyListeners.get(this);
+      if (!m) return;
+      const list = m.get(evType);
+      if (!list) return;
+      const idx = list.findIndex((e) => e.cb === callback && e.capture === capture);
+      if (idx !== -1) list.splice(idx, 1);
+    }
+  }
+  dispatchEvent(ev) {
+    if (!(ev instanceof Event)) throw new TypeError("Parameter 1 is not of type Event");
+    if (ev._dispatching) {
+      const e = new Error("The event is already being dispatched.");
+      e.name = "InvalidStateError";
+      throw e;
+    }
+    return dispatchInternal(this, ev, []);
+  }
+}
+
+function dispatchInternal(targetObj, ev, errors) {
+  BRIDGE.evEnterDispatch();
+  try {
+    ev._dispatching = true;
+    ev._stop = false;
+    ev._stopImm = false;
+    ev.target = targetObj;
+    const tKey = getTargetKey(targetObj);
+    const pathObjs = tKey
+      ? BRIDGE.evPath(tKey).map((item) => item.window ? globalThis : wrapDesc(item))
+      : [targetObj];
+    const pathKeys = pathObjs.map((o) => getTargetKey(o));
+
+    // 1. Capture phase (root down to parent)
+    ev.eventPhase = Event.CAPTURING_PHASE;
+    for (let i = pathObjs.length - 1; i >= 1; i--) {
+      if (ev._stop) break;
+      runListenersOnTarget(pathObjs[i], pathKeys[i], ev, true, false, errors);
+    }
+    // 2. Target phase
+    if (!ev._stop) {
+      ev.eventPhase = Event.AT_TARGET;
+      runListenersOnTarget(pathObjs[0], pathKeys[0], ev, false, true, errors);
+    }
+    // 3. Bubble phase
+    if (ev.bubbles && !ev._stop) {
+      ev.eventPhase = Event.BUBBLING_PHASE;
+      for (let i = 1; i < pathObjs.length; i++) {
+        if (ev._stop) break;
+        runListenersOnTarget(pathObjs[i], pathKeys[i], ev, false, false, errors);
+      }
+    }
+    ev.eventPhase = Event.NONE;
+    ev.currentTarget = null;
+    ev._stop = false;
+    ev._stopImm = false;
+    ev._dispatching = false;
+    return !ev.defaultPrevented;
+  } finally {
+    BRIDGE.evLeaveDispatch();
+  }
+}
+
+function dispatchNativeEvent(targetDesc, init) {
+  const targetObj = targetDesc && targetDesc.window
+    ? globalThis
+    : (targetDesc && targetDesc.key ? wrapDesc(targetDesc) : globalThis);
+  let ev;
+  switch (init.kind) {
+    case "mouse": ev = new MouseEvent(init.type, init); break;
+    case "keyboard": ev = new KeyboardEvent(init.type, init); break;
+    case "input": ev = new InputEvent(init.type, init); break;
+    default: ev = new Event(init.type, init); break;
+  }
+  ev.isTrusted = true;
+  const errors = [];
+  const allowDefault = dispatchInternal(targetObj, ev, errors);
+  return { allowDefault, errors };
+}
 
 class Node extends EventTarget {
   get nodeType() { return BRIDGE.nodeInfo(requireKey(this)).nodeType; }
@@ -287,6 +546,12 @@ function wrapDesc(desc) {
 const docObj = wrapDesc(BRIDGE.docRoot());
 
 Object.assign(globalThis, {
+  Event,
+  CustomEvent,
+  UIEvent,
+  MouseEvent,
+  KeyboardEvent,
+  InputEvent,
   EventTarget,
   Node,
   CharacterData,
@@ -303,6 +568,7 @@ Object.assign(globalThis, {
 
 return {
   wrapDesc,
+  dispatchNativeEvent,
   clearCache() {
     wrapperCache.clear();
   },
