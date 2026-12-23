@@ -4,6 +4,7 @@ members = [
     "crates/helix-core",
     "crates/helix-html",
     "crates/helix-events",
+    "crates/helix-dom",
     "crates/helix-browser",
 ]
 

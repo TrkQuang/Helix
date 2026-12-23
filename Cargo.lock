@@ -15,6 +15,15 @@ name = "helix-core"
 version = "0.1.0"
 
 [[package]]
+name = "helix-dom"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "helix-events",
+ "helix-html",
+]
+
+[[package]]
 name = "helix-events"
 version = "0.1.0"
 
