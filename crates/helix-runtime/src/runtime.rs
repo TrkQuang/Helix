@@ -603,11 +603,33 @@ impl BrowserRuntime {
         }
     }
 
+    /// Returns the earliest pending JS timer deadline so `helix-window` can use `ControlFlow::WaitUntil`.
+    pub fn next_timer_deadline(&self) -> Option<Instant> {
+        self.doc_data
+            .as_ref()
+            .and_then(|d| d.js_runtime.as_ref())
+            .and_then(DocumentJsRuntime::next_timer_deadline)
+    }
+
+    /// Fires due JS timers (`setTimeout`/`setInterval`) on the main thread and applies invalidation.
+    pub fn poll_timers(&mut self) -> usize {
+        let ran = self
+            .doc_data
+            .as_mut()
+            .and_then(|d| d.js_runtime.as_mut())
+            .map_or(0, |js| js.poll_due_timers(Instant::now()));
+        if ran > 0 {
+            self.apply_js_invalidation();
+        }
+        ran
+    }
+
     /// Drains completed background network events, strictly discarding stale `NavigationId`s.
     pub fn poll_events(&mut self) {
         for ev in self.loader.drain_events() {
             self.process_fetch_event(ev);
         }
+        let _ = self.poll_timers();
     }
 
     /// Handles a platform-agnostic window input event, routing Chrome controls before Web Content.

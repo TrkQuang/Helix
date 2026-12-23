@@ -658,7 +658,58 @@ Object.defineProperties(globalThis, {
   devicePixelRatio: { get() { return BRIDGE.winMetrics().devicePixelRatio; }, enumerable: true, configurable: true },
 });
 
+// --- Timers & queueMicrotask ---
+const timerCallbacks = new Map(); // idStr -> { fn, args, repeat }
+
+function setTimeout(cb, delay = 0, ...args) {
+  if (typeof cb !== "function") {
+    throw new TypeError("setTimeout requires a callback function (string eval is blocked)");
+  }
+  const idStr = BRIDGE.timerSchedule(Number(delay) || 0, false);
+  timerCallbacks.set(idStr, { fn: cb, args, repeat: false });
+  return Number(idStr);
+}
+
+function setInterval(cb, delay = 0, ...args) {
+  if (typeof cb !== "function") {
+    throw new TypeError("setInterval requires a callback function (string eval is blocked)");
+  }
+  const idStr = BRIDGE.timerSchedule(Number(delay) || 0, true);
+  timerCallbacks.set(idStr, { fn: cb, args, repeat: true });
+  return Number(idStr);
+}
+
+function clearTimeout(id) {
+  const n = Number(id) || 0;
+  if (n <= 0) return;
+  timerCallbacks.delete(String(n));
+  BRIDGE.timerClear(String(n));
+}
+
+function clearInterval(id) {
+  clearTimeout(id);
+}
+
+function queueMicrotask(cb) {
+  if (typeof cb !== "function") {
+    throw new TypeError("queueMicrotask requires a callback function");
+  }
+  Promise.resolve().then(() => cb());
+}
+
+function fireTimer(idStr, repeat) {
+  const entry = timerCallbacks.get(idStr);
+  if (!entry) return;
+  if (!repeat) timerCallbacks.delete(idStr);
+  entry.fn(...entry.args);
+}
+
 Object.assign(globalThis, {
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+  queueMicrotask,
   CSSStyleDeclaration,
   getComputedStyle,
   Window,
@@ -687,6 +738,7 @@ Object.assign(globalThis, {
 return {
   wrapDesc,
   dispatchNativeEvent,
+  fireTimer,
   clearCache() {
     wrapperCache.clear();
   },

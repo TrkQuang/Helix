@@ -15,6 +15,8 @@ use helix_js_bindings::{DomExceptionName, HostObjectRegistry, HostObjectTag};
 use helix_network::HelixUrl;
 use helix_style::ComputedStyleMap;
 
+use crate::timers::TimerQueue;
+
 /// Rendering invalidation flags accumulated from JS DOM/CSSOM mutations.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -132,6 +134,8 @@ pub struct DomHostState {
     pub computed_cache: Option<ComputedStyleMap>,
     /// Set whenever DOM/style mutates so `getComputedStyle` recomputes on next query.
     pub computed_cache_dirty: bool,
+    /// Per-document timer queue (`setTimeout` / `setInterval`).
+    pub timers: TimerQueue,
     /// `true` once the owning document runtime is disposed.
     pub disposed: bool,
 }
@@ -161,6 +165,7 @@ impl DomHostState {
             author_stylesheets: Vec::new(),
             computed_cache: None,
             computed_cache_dirty: true,
+            timers: TimerQueue::new(),
             disposed: false,
         }
     }
@@ -257,6 +262,7 @@ impl DomHostState {
         self.pending_navigation = None;
         self.computed_cache = None;
         self.author_stylesheets.clear();
+        self.timers.clear_all();
         self.total_listeners = 0;
         self.handles.dispose_all();
     }

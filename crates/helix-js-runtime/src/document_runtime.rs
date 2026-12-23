@@ -25,6 +25,7 @@ use crate::event_bindings::{build_event_bridge_fns, NativeEventInit};
 use crate::microtask::MicrotaskScheduler;
 use crate::script_loader::DiscoveredScript;
 use crate::selector_bridge::build_selector_bridge_fns;
+use crate::timers::build_timer_bridge_fns;
 use crate::window_bindings::build_window_bridge_fns;
 
 const WEB_BOOTSTRAP_JS: &str = include_str!("web_bootstrap.js");
@@ -106,6 +107,7 @@ impl DocumentJsRuntime {
         bridge_fns.extend(build_event_bridge_fns(&dom_host));
         bridge_fns.extend(build_window_bridge_fns(&dom_host));
         bridge_fns.extend(build_cssom_bridge_fns(&dom_host));
+        bridge_fns.extend(build_timer_bridge_fns(&dom_host));
         realm
             .install_host_bootstrap(WEB_BOOTSTRAP_JS, bridge_fns)
             .map_err(|e| JsDiagnostic::from_js_error(&e, "web-bootstrap"))?;
@@ -301,6 +303,60 @@ impl DocumentJsRuntime {
         self.dom_host
             .as_ref()
             .and_then(|h| h.borrow_mut().pending_navigation.take())
+    }
+
+    /// Returns the earliest pending timer deadline for `ControlFlow::WaitUntil`.
+    pub fn next_timer_deadline(&self) -> Option<std::time::Instant> {
+        if self.disposed || self.cancel_token.is_cancelled() {
+            return None;
+        }
+        self.dom_host
+            .as_ref()
+            .and_then(|h| h.borrow().timers.next_deadline())
+    }
+
+    /// Executes all timers whose deadline `<= now`, running a microtask checkpoint after each task.
+    pub fn poll_due_timers(&mut self, now: std::time::Instant) -> usize {
+        if self.disposed || self.cancel_token.is_cancelled() {
+            return 0;
+        }
+        let due = {
+            let Some(ref host) = self.dom_host else {
+                return 0;
+            };
+            host.borrow_mut().timers.pop_due(now)
+        };
+        if due.is_empty() {
+            return 0;
+        }
+        let mut ran = 0_usize;
+        for timer in due {
+            if self.disposed || self.cancel_token.is_cancelled() {
+                break;
+            }
+            if let Some(ref host) = self.dom_host {
+                host.borrow_mut().timers.current_nesting = timer.nesting;
+            }
+            let res = self.realm.invoke_hook(
+                "fireTimer",
+                &[
+                    JsValue::String(timer.id.to_string()),
+                    JsValue::Bool(timer.repeat),
+                ],
+            );
+            if let Some(ref host) = self.dom_host {
+                host.borrow_mut().timers.current_nesting = 0;
+            }
+            if let Err(err) = res {
+                self.push_diagnostic(JsDiagnostic::from_js_error(
+                    &err,
+                    &format!("timer:{}", timer.id),
+                ));
+            }
+            self.perform_microtask_checkpoint();
+            ran += 1;
+        }
+        ran
     }
 
     /// Updates cached parsed author stylesheets used by `window.getComputedStyle`.
