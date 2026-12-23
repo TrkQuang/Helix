@@ -1,4 +1,4 @@
-//! CLI dispatch and Phase 1–4 self-check routines for Helix Engine.
+//! CLI dispatch and Phase 1–5 self-check routines for Helix Engine.
 
 #![forbid(unsafe_code)]
 
@@ -12,9 +12,13 @@ use helix_css::{serialize_component_values, Rule, Stylesheet};
 use helix_dom::parse_html_fragment_standalone;
 use helix_events::{AddEventListenerOptions, Event, EventInit, ListenerId};
 use helix_html::{parse_document, FragmentContext, Namespace, ParseOptions, TreeSink};
-use helix_style::StyleResolver;
+use helix_layout::{
+    format_box_tree, format_fragment_tree, BoxGeometry, FixedMetricsTextMeasurer, Fragment,
+    IntrinsicSizes, LayoutBox, LayoutEngine, LayoutInvalidator, LayoutLimits,
+};
+use helix_style::{StyleResolver, Viewport};
 
-const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 4: CSS Engine & Style Computation)";
+const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 5: Independent Layout Engine)";
 
 /// Result of running a `helix` CLI command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +72,8 @@ where
         "parse-css" => cmd_parse_css(&collected[1..]),
         "inspect-dom" => cmd_inspect_dom(&collected[1..]),
         "compute-style" => cmd_compute_style(&collected[1..]),
+        "layout" => cmd_layout(&collected[1..]),
+        "inspect-layout" => cmd_inspect_layout(&collected[1..]),
         other => CommandOutput {
             text: format!("Unknown command: {other}\n\n{}", format_help()),
             exit_code: 2,
@@ -315,6 +321,121 @@ fn cmd_compute_style(args: &[String]) -> CommandOutput {
     }
 }
 
+fn run_layout_pipeline(
+    html: &str,
+    css: &str,
+) -> Result<(helix_dom::Document, helix_layout::LayoutOutput), String> {
+    let doc = helix_dom::Document::parse_html(html).document;
+    let sheet = Stylesheet::parse(css);
+    let styles = StyleResolver::new()
+        .with_author_stylesheet(sheet)
+        .compute_document(&doc)
+        .map_err(|e| format!("STYLE ERROR: {e}"))?;
+    let out = LayoutEngine::new(Viewport::default())
+        .layout_document(&doc, &styles)
+        .map_err(|e| format!("LAYOUT ERROR: {e}"))?;
+    Ok((doc, out))
+}
+
+fn cmd_layout(args: &[String]) -> CommandOutput {
+    if args.len() < 2 {
+        return CommandOutput {
+            text: String::from("Usage: helix layout <html> <css>\n"),
+            exit_code: 2,
+        };
+    }
+    let html = &args[0];
+    let css = args[1..].join(" ");
+    let (_doc, layout_out) = match run_layout_pipeline(html, &css) {
+        Ok(res) => res,
+        Err(msg) => {
+            return CommandOutput {
+                text: format!("{msg}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let s = layout_out.stats;
+    let mut out = String::new();
+    let _ = write!(out, "{}", format_fragment_tree(&layout_out.fragment_tree));
+    let _ = writeln!(
+        out,
+        "boxes={} fragments={} lines={} text_runs={} passes={} visited={} recalculated={} reused={}",
+        s.layout_boxes,
+        s.fragments,
+        s.line_boxes,
+        s.text_runs,
+        s.layout_passes,
+        s.nodes_visited,
+        s.nodes_recalculated,
+        s.nodes_reused
+    );
+    CommandOutput {
+        text: out,
+        exit_code: 0,
+    }
+}
+
+fn cmd_inspect_layout(args: &[String]) -> CommandOutput {
+    if args.len() < 2 {
+        return CommandOutput {
+            text: String::from("Usage: helix inspect-layout <html> <css>\n"),
+            exit_code: 2,
+        };
+    }
+    let html = &args[0];
+    let css = args[1..].join(" ");
+    let (_doc, layout_out) = match run_layout_pipeline(html, &css) {
+        Ok(res) => res,
+        Err(msg) => {
+            return CommandOutput {
+                text: format!("{msg}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let s = layout_out.stats;
+    let mut out = String::new();
+    let _ = writeln!(out, "=== Box Tree ===");
+    let _ = write!(out, "{}", format_box_tree(&layout_out.box_tree));
+    let _ = writeln!(out, "=== Fragment Tree ===");
+    let _ = write!(out, "{}", format_fragment_tree(&layout_out.fragment_tree));
+    let _ = writeln!(out, "=== Memory & Stats ===");
+    let _ = writeln!(
+        out,
+        "size_of: LayoutBox={}B Fragment={}B BoxGeometry={}B IntrinsicSizes={}B",
+        std::mem::size_of::<LayoutBox>(),
+        std::mem::size_of::<Fragment>(),
+        std::mem::size_of::<BoxGeometry>(),
+        std::mem::size_of::<IntrinsicSizes>()
+    );
+    let _ = writeln!(
+        out,
+        "arena_bytes: box_tree={}B fragment_tree={}B peak_temp={}B",
+        layout_out.box_tree.memory_bytes(),
+        layout_out.fragment_tree.memory_bytes(),
+        s.peak_temporary_bytes
+    );
+    let _ = writeln!(
+        out,
+        "boxes={} fragments={} lines={} text_runs={} passes={} visited={} recalculated={} reused={} intrinsic_hits={} intrinsic_misses={}",
+        s.layout_boxes,
+        s.fragments,
+        s.line_boxes,
+        s.text_runs,
+        s.layout_passes,
+        s.nodes_visited,
+        s.nodes_recalculated,
+        s.nodes_reused,
+        s.intrinsic_cache_hits,
+        s.intrinsic_cache_misses
+    );
+    CommandOutput {
+        text: out,
+        exit_code: 0,
+    }
+}
+
 fn format_help() -> String {
     String::from(
         "Usage: helix <command>\n\
@@ -322,18 +443,21 @@ fn format_help() -> String {
          Commands:\n\
          \x20 --version, version           Print engine version and active phase\n\
          \x20 info                         Print subsystem status and default resource limits\n\
-         \x20 self-check                   Verify Phase 1-4 invariants end-to-end\n\
+         \x20 self-check                   Verify Phase 1-5 invariants end-to-end\n\
          \x20 parse-html <html>            Parse an HTML snippet and print its tree\n\
          \x20 parse-fragment <ctx> <html>  Parse an HTML fragment into a DocumentFragment\n\
          \x20 parse-css <css>              Parse a CSS stylesheet and print rules & specificity\n\
          \x20 inspect-dom <html>           Inspect DOM tree, style elements, and inline styles\n\
          \x20 compute-style <html> <css>   Resolve computed styles across an HTML document\n\
+         \x20 layout <html> <css>          Run layout and print the Fragment Tree & stats\n\
+         \x20 inspect-layout <html> <css>  Inspect Box Tree, Fragment Tree, and memory metrics\n\
          \x20 --help, help                 Show this help message\n",
     )
 }
 
 fn format_info() -> String {
     let limits = ResourceLimits::default();
+    let layout_limits = LayoutLimits::default();
     let mut out = String::new();
     let _ = writeln!(out, "{VERSION_LINE}");
     let _ = writeln!(out, "Independence: Zero embedded browser engines");
@@ -341,13 +465,13 @@ fn format_info() -> String {
     let _ = writeln!(out);
     let _ = writeln!(out, "Subsystems:");
     let _ = writeln!(out, "  helix-core     : Active (Phase 1)");
-    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-4 CLI)");
+    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-5 CLI)");
     let _ = writeln!(out, "  helix-html     : Active (Phase 2)");
     let _ = writeln!(out, "  helix-dom      : Active (Phase 3)");
     let _ = writeln!(out, "  helix-events   : Active (Phase 3)");
     let _ = writeln!(out, "  helix-css      : Active (Phase 4)");
     let _ = writeln!(out, "  helix-style    : Active (Phase 4)");
-    let _ = writeln!(out, "  helix-layout   : Planned (Phase 5)");
+    let _ = writeln!(out, "  helix-layout   : Active (Phase 5)");
     let _ = writeln!(out, "  helix-paint    : Planned (Phase 6)");
     let _ = writeln!(out, "  helix-gpu      : Planned (Phase 7)");
     let _ = writeln!(out, "  helix-js       : Planned (Phase 8-9)");
@@ -366,10 +490,47 @@ fn format_info() -> String {
     );
     let _ = writeln!(out, "  max_diagnostics      : {}", limits.max_diagnostics);
     let _ = writeln!(out, "  max_layout_passes    : {}", limits.max_layout_passes);
+    let _ = writeln!(out);
+    let _ = writeln!(out, "Default LayoutLimits:");
+    let _ = writeln!(
+        out,
+        "  max_layout_nodes         : {}",
+        layout_limits.max_layout_nodes
+    );
+    let _ = writeln!(
+        out,
+        "  max_fragments            : {}",
+        layout_limits.max_fragments
+    );
+    let _ = writeln!(
+        out,
+        "  max_layout_depth         : {}",
+        layout_limits.max_layout_depth
+    );
+    let _ = writeln!(
+        out,
+        "  max_line_boxes           : {}",
+        layout_limits.max_line_boxes
+    );
+    let _ = writeln!(
+        out,
+        "  max_text_runs            : {}",
+        layout_limits.max_text_runs
+    );
+    let _ = writeln!(
+        out,
+        "  max_intrinsic_iterations : {}",
+        layout_limits.max_intrinsic_iterations
+    );
+    let _ = writeln!(
+        out,
+        "  max_temporary_bytes      : {}",
+        layout_limits.max_temporary_bytes
+    );
     out
 }
 
-/// Runs an end-to-end Phase 1–4 verification across core, DOM, events, CSS, and style.
+/// Runs an end-to-end Phase 1–5 verification across core, DOM, events, CSS, style, and layout.
 ///
 /// # Errors
 ///
@@ -532,8 +693,69 @@ pub fn run_self_check() -> Result<String, String> {
         return Err(String::from("CSS custom property var() check failed"));
     }
 
+    // 10. BFC margin collapsing + IFC line wrapping
+    let (bfc_doc, bfc_out) = run_layout_pipeline(
+        r#"<div id="a" style="margin-bottom:20px;height:10px"></div><div id="b" style="margin-top:30px;height:10px"></div><p id="p" style="width:60px;font-size:10px">alpha beta gamma</p>"#,
+        "body { margin: 0; }",
+    )?;
+    let find_frag_rect = |doc: &helix_dom::Document,
+                          out: &helix_layout::LayoutOutput,
+                          id: &str|
+     -> Result<helix_layout::Fragment, String> {
+        let target = doc
+            .get_element_by_id(doc.root(), id)
+            .ok_or_else(|| format!("self-check #{id} missing"))?;
+        let root = out
+            .fragment_tree
+            .root()
+            .ok_or_else(|| String::from("self-check empty fragment tree"))?;
+        let mut stack = vec![root];
+        while let Some(fid) = stack.pop() {
+            let f = out
+                .fragment_tree
+                .get(fid)
+                .ok_or_else(|| String::from("self-check missing fragment"))?;
+            if f.dom_node == Some(target) {
+                return Ok(f.clone());
+            }
+            for c in out.fragment_tree.children(fid) {
+                stack.push(c);
+            }
+        }
+        Err(format!("self-check fragment #{id} missing"))
+    };
+    let fb = find_frag_rect(&bfc_doc, &bfc_out, "b")?;
+    if (fb.geometry.content_rect.origin.y - 40.0).abs() > 0.1 || bfc_out.stats.line_boxes < 2 {
+        return Err(String::from("BFC margin collapse / IFC wrap check failed"));
+    }
+
+    // 11. Flexbox Level 1 + position: absolute + overflow: hidden + incremental reuse
+    let (flex_doc, mut flex_out) = run_layout_pipeline(
+        r#"<div id="f"><div id="x"></div><div id="y"></div><div id="abs"></div></div>"#,
+        "body{margin:0} #f{display:flex;position:relative;width:220px;height:60px;gap:20px;overflow:hidden} #x{flex:1;height:20px} #y{flex:1;height:20px} #abs{position:absolute;right:5px;bottom:5px;width:30px;height:10px}",
+    )?;
+    let fx = find_frag_rect(&flex_doc, &flex_out, "x")?;
+    let ff = find_frag_rect(&flex_doc, &flex_out, "f")?;
+    let fabs = find_frag_rect(&flex_doc, &flex_out, "abs")?;
+    if (fx.geometry.content_rect.size.width - 100.0).abs() > 0.1
+        || ff.clip_rect.is_none()
+        || (fabs.geometry.content_rect.origin.x - 185.0).abs() > 0.1
+    {
+        return Err(String::from(
+            "Flexbox / absolute positioning / overflow clip check failed",
+        ));
+    }
+    let mut invalidator = LayoutInvalidator::new();
+    let measurer = FixedMetricsTextMeasurer::default();
+    LayoutEngine::new(Viewport::default())
+        .relayout_incremental(&mut flex_out, &mut invalidator, &measurer)
+        .map_err(|e| e.to_string())?;
+    if flex_out.stats.nodes_recalculated != 0 || flex_out.stats.nodes_reused == 0 {
+        return Err(String::from("incremental relayout reuse check failed"));
+    }
+
     Ok(String::from(
-        "Helix Engine Phase 1-4 self-check: PASS (9/9 core+DOM+events+CSS+style checks verified)\n",
+        "Helix Engine Phase 1-5 self-check: PASS (11/11 core+DOM+events+CSS+style+layout checks verified)\n",
     ))
 }
 
@@ -542,11 +764,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_flag_and_subcommand_report_phase_four() {
+    fn version_flag_and_subcommand_report_phase_five() {
         let out_flag = run_cli(["--version"]);
         assert_eq!(out_flag.exit_code, 0);
         assert!(out_flag.text.contains("helix-engine 0.1.0"));
-        assert!(out_flag.text.contains("Phase 4"));
+        assert!(out_flag.text.contains("Phase 5"));
 
         let out_cmd = run_cli(["version"]);
         assert_eq!(out_cmd, out_flag);
@@ -603,11 +825,38 @@ mod tests {
     }
 
     #[test]
+    fn layout_and_inspect_layout_commands_work() {
+        let layout_out = run_cli([
+            "layout",
+            "<div id=\"f\"><div id=\"a\">Hi</div><div id=\"b\">There</div></div>",
+            "body{margin:0}#f{display:flex;width:200px}#a{flex:1}#b{flex:1}",
+        ]);
+        assert_eq!(layout_out.exit_code, 0);
+        assert!(layout_out.text.contains("Box content="));
+        assert!(layout_out.text.contains("boxes="));
+        assert_eq!(run_cli(["layout", "<div></div>"]).exit_code, 2);
+
+        let inspect_out = run_cli([
+            "inspect-layout",
+            "<div id=\"a\">Hello</div>",
+            "body{margin:0}#a{width:120px;height:40px}",
+        ]);
+        assert_eq!(inspect_out.exit_code, 0);
+        assert!(inspect_out.text.contains("=== Box Tree ==="));
+        assert!(inspect_out.text.contains("=== Fragment Tree ==="));
+        assert!(inspect_out.text.contains("=== Memory & Stats ==="));
+        assert!(inspect_out.text.contains("size_of: LayoutBox="));
+        assert_eq!(run_cli(["inspect-layout", "<div></div>"]).exit_code, 2);
+    }
+
+    #[test]
     fn info_lists_active_and_planned_subsystems() {
         let out = run_cli(["info"]);
         assert_eq!(out.exit_code, 0);
         assert!(out.text.contains("helix-css      : Active (Phase 4)"));
         assert!(out.text.contains("helix-style    : Active (Phase 4)"));
+        assert!(out.text.contains("helix-layout   : Active (Phase 5)"));
+        assert!(out.text.contains("max_layout_nodes"));
         assert!(out.text.contains("Planned"));
         assert!(out.text.contains("max_dom_depth"));
     }
@@ -635,5 +884,6 @@ mod tests {
         let help = run_cli(["--help"]);
         assert_eq!(help.exit_code, 0);
         assert!(help.text.contains("compute-style"));
+        assert!(help.text.contains("inspect-layout"));
     }
 }
