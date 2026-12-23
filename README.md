@@ -21,7 +21,7 @@ Helix Engine is an independent, standards-oriented, modular browser engine writt
 | Phase | Scope | Status |
 |-------|-------|--------|
 | **Phase 0** | Research, architecture, ADRs, risk register, test strategy | Complete |
-| **Phase 1** | Cargo workspace, `helix-core` primitives, `helix-browser` CLI, baseline benchmark | In Progress |
+| **Phase 1** | Cargo workspace, `helix-core` primitives, `helix-browser` CLI, baseline benchmark | Complete |
 | **Phase 2–13** | HTML, DOM, CSS, Style, Layout, Paint, GPU, JS VM, Fetch, Security, WPT, Perf | Planned |
 
 See [ROADMAP.md](ROADMAP.md) for measurable acceptance criteria across all 14 phases.

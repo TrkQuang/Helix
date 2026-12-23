@@ -15,7 +15,11 @@ Measured on `2026-12-23`:
 - **Disk**: 253.57 GB free on `C:`
 - **C Compiler**: MinGW-W64 GCC 16.2.0 (`x86_64-w64-mingw32`, Brecht Sanders WinLibs UCRT)
 - **Cargo Build Parallelism**: `[build] jobs = 2` (`.cargo/config.toml`)
-- **Rust Toolchain**: *Pending recording after Step 1 toolchain verification*
+- **Rust Toolchain**:
+  - `rustc 1.100.1 (20ddd0171 2026-11-25)` (`stable-x86_64-pc-windows-gnu`)
+  - `cargo 1.100.1 (3acc79c0c 2026-11-05)`
+  - `rustfmt 1.11.0-stable (20ddd01716 2026-11-25)`
+  - `clippy 0.1.100 (20ddd01716 2026-11-25)`
 
 ## Future Phase Performance Targets (Not Measurements)
 
@@ -35,4 +39,15 @@ Future phases (starting Phase 2) will evaluate `criterion` for statistical regre
 
 ## Measured Phase 1 Baseline
 
-*Status: Pending execution in Step 6. Actual command output will be recorded verbatim here.*
+Executed on `2026-12-23` via `cargo run --release --example core_bench -p helix-core` (compile time: `1.90s`):
+
+```text
+Helix Engine Phase 1 Core Microbenchmark
+========================================
+arena insert+get+remove (each)           |    100000 ops |    1.310 ms |   13.10 ns/op |     76324225 ops/s
+interner intern_ascii_lowercase          |    100000 ops |    6.199 ms |   61.99 ns/op |     16132675 ops/s
+rect intersection                        |   1000000 ops |    2.307 ms |    2.31 ns/op |    433407013 ops/s
+color from_hex                           |    100000 ops |    0.596 ms |    5.96 ns/op |    167841558 ops/s
+```
+
+*Notes:* Single-run `std::time::Instant` microbenchmark baseline without statistical outlier filtering; Phase 2 will introduce `criterion` for repeatable regression analysis. Notice `interner intern_ascii_lowercase` allocates a lowercase `String` on every mixed-case hit in the cycle—an obvious future candidate for a stack-buffered fast path if profiling in Phase 2 shows it on the HTML tokenizer hot path.

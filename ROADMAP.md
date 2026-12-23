@@ -5,7 +5,7 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | Phase | Title | Primary Crates | Status |
 |-------|-------|----------------|--------|
 | 0 | Research & Architecture | `docs/`, root docs | **Completed** |
-| 1 | Workspace & Core Infrastructure | `helix-core`, `helix-browser` | **In Progress** |
+| 1 | Workspace & Core Infrastructure | `helix-core`, `helix-browser` | **Completed** |
 | 2 | HTML Parser | `helix-html` | Planned |
 | 3 | DOM Implementation | `helix-dom`, `helix-events` | Planned |
 | 4 | CSS Parser & Styling | `helix-css`, `helix-style` | Planned |
@@ -27,7 +27,7 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
   - All 7 research documents in `docs/research/` cite official URLs and access date `2026-12-23`, distinguishing doc study from source inspection.
   - `ARCHITECTURE.md`, `ROADMAP.md`, `ENGINEERING_DECISIONS.md`, `PERFORMANCE.md`, `docs/architecture/risk-register.md`, and `docs/testing/strategy.md` exist and align internally.
 
-## Phase 1 — Workspace & Core Infrastructure (`In Progress`)
+## Phase 1 — Workspace & Core Infrastructure (`Completed`)
 - **Scope**: Git repo, Rust GNU toolchain setup, Cargo workspace configuration (`.cargo/config.toml`, `rustfmt.toml`, `.gitignore`), `helix-core` pure-`std` primitives, `helix-browser` Phase 1 CLI, and reproducible core microbenchmark.
 - **Acceptance Criteria**:
   - Rust toolchain operational with `rustc`, `cargo`, `rustfmt`, and `clippy`.
