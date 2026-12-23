@@ -303,8 +303,17 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                 let val = to_nullable_dom_string(arg_at(args, 1))?.unwrap_or_default();
                 let mut st = h.borrow_mut();
                 let id = st.resolve_node_key(&key)?;
+                let old = st.doc.borrow().node_value(id).map(ToOwned::to_owned);
                 let changed = st.doc.borrow_mut().set_node_value(id, &val);
                 if changed {
+                    let max_r = st.limits.max_mutation_records;
+                    let doc_ref = Rc::clone(&st.doc);
+                    st.mutation_observers.notify_character_data(
+                        &doc_ref.borrow(),
+                        id,
+                        old.as_deref(),
+                        max_r,
+                    );
                     st.invalidation.mark_structural();
                 }
                 Ok(JsValue::Undefined)
@@ -334,12 +343,37 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                 let val = to_nullable_dom_string(arg_at(args, 1))?.unwrap_or_default();
                 let mut st = h.borrow_mut();
                 let id = st.resolve_node_key(&key)?;
+                let is_char_data =
+                    st.doc.borrow().node(id).is_some_and(|n| {
+                        matches!(n.kind, NodeKind::Text(_) | NodeKind::Comment(_))
+                    });
+                let old_val = st.doc.borrow().node_value(id).map(ToOwned::to_owned);
+                let removed: Vec<NodeId> = st.doc.borrow().children(id).collect();
                 st.doc
                     .borrow_mut()
                     .set_text_content(id, &val)
                     .map_err(|e| {
                         DomExceptionName::InvalidStateError.into_js_error(e.to_string())
                     })?;
+                let max_r = st.limits.max_mutation_records;
+                let doc_ref = Rc::clone(&st.doc);
+                if is_char_data {
+                    st.mutation_observers.notify_character_data(
+                        &doc_ref.borrow(),
+                        id,
+                        old_val.as_deref(),
+                        max_r,
+                    );
+                } else {
+                    let added: Vec<NodeId> = doc_ref.borrow().children(id).collect();
+                    st.mutation_observers.notify_child_list(
+                        &doc_ref.borrow(),
+                        id,
+                        &added,
+                        &removed,
+                        max_r,
+                    );
+                }
                 st.invalidation.mark_structural();
                 st.computed_cache_dirty = true;
                 Ok(JsValue::Undefined)
@@ -448,10 +482,24 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                 let value = to_dom_string(arg_at(args, 2))?;
                 let mut st = h.borrow_mut();
                 let id = st.resolve_node_key(&key)?;
+                let old = st
+                    .doc
+                    .borrow()
+                    .get_attribute(id, &name)
+                    .map(ToOwned::to_owned);
                 st.doc
                     .borrow_mut()
                     .set_attribute(id, &name, &value)
                     .map_err(map_dom_error)?;
+                let max_r = st.limits.max_mutation_records;
+                let doc_ref = Rc::clone(&st.doc);
+                st.mutation_observers.notify_attribute(
+                    &doc_ref.borrow(),
+                    id,
+                    &name,
+                    old.as_deref(),
+                    max_r,
+                );
                 st.invalidation.mark_structural();
                 st.computed_cache_dirty = true;
                 Ok(JsValue::Undefined)
@@ -470,9 +518,24 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                 let name = to_dom_string(arg_at(args, 1))?;
                 let mut st = h.borrow_mut();
                 let id = st.resolve_node_key(&key)?;
+                let old = st
+                    .doc
+                    .borrow()
+                    .get_attribute(id, &name)
+                    .map(ToOwned::to_owned);
                 let removed = st.doc.borrow_mut().remove_attribute(id, &name);
                 if removed {
+                    let max_r = st.limits.max_mutation_records;
+                    let doc_ref = Rc::clone(&st.doc);
+                    st.mutation_observers.notify_attribute(
+                        &doc_ref.borrow(),
+                        id,
+                        &name,
+                        old.as_deref(),
+                        max_r,
+                    );
                     st.invalidation.mark_structural();
+                    st.computed_cache_dirty = true;
                 }
                 Ok(JsValue::Undefined)
             }),
@@ -524,11 +587,30 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                     let mut st = h.borrow_mut();
                     let parent_id = st.resolve_node_key(&parent_key)?;
                     let child_id = st.resolve_node_key(&child_key)?;
+                    let is_frag = matches!(
+                        st.doc.borrow().node(child_id).map(|n| &n.kind),
+                        Some(NodeKind::DocumentFragment)
+                    );
+                    let added: Vec<NodeId> = if is_frag {
+                        st.doc.borrow().children(child_id).collect()
+                    } else {
+                        vec![child_id]
+                    };
                     st.doc
                         .borrow_mut()
                         .append_child(parent_id, child_id)
                         .map_err(map_dom_error)?;
+                    let max_r = st.limits.max_mutation_records;
+                    let doc_ref = Rc::clone(&st.doc);
+                    st.mutation_observers.notify_child_list(
+                        &doc_ref.borrow(),
+                        parent_id,
+                        &added,
+                        &[],
+                        max_r,
+                    );
                     st.invalidation.mark_structural();
+                    st.computed_cache_dirty = true;
                     child_id
                 };
                 node_desc_to_js(&h, Some(child_id))
@@ -584,7 +666,17 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
                         .borrow_mut()
                         .remove_child(parent_id, child_id)
                         .map_err(map_dom_error)?;
+                    let max_r = st.limits.max_mutation_records;
+                    let doc_ref = Rc::clone(&st.doc);
+                    st.mutation_observers.notify_child_list(
+                        &doc_ref.borrow(),
+                        parent_id,
+                        &[],
+                        &[child_id],
+                        max_r,
+                    );
                     st.invalidation.mark_structural();
+                    st.computed_cache_dirty = true;
                     child_id
                 };
                 node_desc_to_js(&h, Some(child_id))

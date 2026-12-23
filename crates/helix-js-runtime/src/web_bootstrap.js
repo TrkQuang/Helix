@@ -704,7 +704,47 @@ function fireTimer(idStr, repeat) {
   entry.fn(...entry.args);
 }
 
+// --- MutationObserver ---
+const observerCallbacks = new Map(); // idStr -> { cb, instance }
+
+function convertMutationRecords(rawRecords) {
+  return rawRecords.map((r) => ({
+    type: r.type,
+    target: wrapDesc(r.target),
+    addedNodes: (r.addedNodes || []).map(wrapDesc),
+    removedNodes: (r.removedNodes || []).map(wrapDesc),
+    attributeName: r.attributeName,
+    oldValue: r.oldValue,
+  }));
+}
+
+class MutationObserver {
+  constructor(callback) {
+    if (typeof callback !== "function") {
+      throw new TypeError("MutationObserver requires a callback function");
+    }
+    this._id = BRIDGE.moAlloc();
+    observerCallbacks.set(this._id, { cb: callback, instance: this });
+  }
+  observe(target, options = {}) {
+    BRIDGE.moObserve(this._id, requireKey(target), options);
+  }
+  disconnect() {
+    BRIDGE.moDisconnect(this._id);
+  }
+  takeRecords() {
+    return convertMutationRecords(BRIDGE.moTakeRecords(this._id));
+  }
+}
+
+function deliverMutations(idStr, rawRecords) {
+  const entry = observerCallbacks.get(idStr);
+  if (!entry) return;
+  entry.cb.call(entry.instance, convertMutationRecords(rawRecords), entry.instance);
+}
+
 Object.assign(globalThis, {
+  MutationObserver,
   setTimeout,
   clearTimeout,
   setInterval,
@@ -739,6 +779,7 @@ return {
   wrapDesc,
   dispatchNativeEvent,
   fireTimer,
+  deliverMutations,
   clearCache() {
     wrapperCache.clear();
   },

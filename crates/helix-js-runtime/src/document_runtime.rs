@@ -23,6 +23,7 @@ use crate::dom_host::{
 };
 use crate::event_bindings::{build_event_bridge_fns, NativeEventInit};
 use crate::microtask::MicrotaskScheduler;
+use crate::mutation_observer::{build_mutation_observer_bridge_fns, records_to_js};
 use crate::script_loader::DiscoveredScript;
 use crate::selector_bridge::build_selector_bridge_fns;
 use crate::timers::build_timer_bridge_fns;
@@ -108,6 +109,7 @@ impl DocumentJsRuntime {
         bridge_fns.extend(build_window_bridge_fns(&dom_host));
         bridge_fns.extend(build_cssom_bridge_fns(&dom_host));
         bridge_fns.extend(build_timer_bridge_fns(&dom_host));
+        bridge_fns.extend(build_mutation_observer_bridge_fns(&dom_host));
         realm
             .install_host_bootstrap(WEB_BOOTSTRAP_JS, bridge_fns)
             .map_err(|e| JsDiagnostic::from_js_error(&e, "web-bootstrap"))?;
@@ -249,18 +251,59 @@ impl DocumentJsRuntime {
         }
     }
 
-    /// Runs a bounded Promise microtask checkpoint on the main runtime thread.
+    /// Runs a bounded Promise microtask checkpoint + `MutationObserver` delivery on the main thread.
     pub fn perform_microtask_checkpoint(&mut self) -> usize {
         if self.disposed {
             return 0;
         }
-        let (executed, diags) = self
-            .microtasks
-            .perform_checkpoint(&mut self.realm, &self.cancel_token);
-        for d in diags {
-            self.push_diagnostic(d);
+        let mut total = 0_usize;
+        for _ in 0..64 {
+            let (executed, diags) = self
+                .microtasks
+                .perform_checkpoint(&mut self.realm, &self.cancel_token);
+            total += executed;
+            for d in diags {
+                self.push_diagnostic(d);
+            }
+            let pending_obs = {
+                let Some(ref host) = self.dom_host else {
+                    break;
+                };
+                if !host.borrow().mutation_observers.has_pending() {
+                    break;
+                }
+                host.borrow_mut().mutation_observers.drain_all_pending()
+            };
+            let Some(host) = self.dom_host.clone() else {
+                break;
+            };
+            for (obs_id, records) in pending_obs {
+                if self.disposed || self.cancel_token.is_cancelled() {
+                    break;
+                }
+                match records_to_js(&host, &records) {
+                    Ok(js_records) => {
+                        if let Err(err) = self.realm.invoke_hook(
+                            "deliverMutations",
+                            &[JsValue::String(obs_id.to_string()), js_records],
+                        ) {
+                            self.push_diagnostic(JsDiagnostic::from_js_error(
+                                &err,
+                                "mutation-observer",
+                            ));
+                        }
+                        total += 1;
+                    }
+                    Err(err) => {
+                        self.push_diagnostic(JsDiagnostic::from_js_error(
+                            &err,
+                            "mutation-observer",
+                        ));
+                    }
+                }
+            }
         }
-        executed
+        total
     }
 
     /// Returns captured console entries (`console.{log,info,warn,error,debug}`).

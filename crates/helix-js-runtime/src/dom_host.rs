@@ -15,6 +15,7 @@ use helix_js_bindings::{DomExceptionName, HostObjectRegistry, HostObjectTag};
 use helix_network::HelixUrl;
 use helix_style::ComputedStyleMap;
 
+use crate::mutation_observer::MutationObserverRegistry;
 use crate::timers::TimerQueue;
 
 /// Rendering invalidation flags accumulated from JS DOM/CSSOM mutations.
@@ -136,6 +137,8 @@ pub struct DomHostState {
     pub computed_cache_dirty: bool,
     /// Per-document timer queue (`setTimeout` / `setInterval`).
     pub timers: TimerQueue,
+    /// Per-document `MutationObserver` registry.
+    pub mutation_observers: MutationObserverRegistry,
     /// `true` once the owning document runtime is disposed.
     pub disposed: bool,
 }
@@ -166,6 +169,7 @@ impl DomHostState {
             computed_cache: None,
             computed_cache_dirty: true,
             timers: TimerQueue::new(),
+            mutation_observers: MutationObserverRegistry::new(),
             disposed: false,
         }
     }
@@ -263,6 +267,7 @@ impl DomHostState {
         self.computed_cache = None;
         self.author_stylesheets.clear();
         self.timers.clear_all();
+        self.mutation_observers.clear_all();
         self.total_listeners = 0;
         self.handles.dispose_all();
     }
