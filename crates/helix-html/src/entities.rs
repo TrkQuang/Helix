@@ -150,8 +150,7 @@ pub fn resolve_numeric_char_ref(codepoint: u32) -> NumericCharRefResult {
     let error_code = if is_noncharacter(codepoint) {
         Some("html.noncharacter-character-reference")
     } else if codepoint == 0x0D
-        || ((0x01..=0x1F).contains(&codepoint)
-            && !matches!(codepoint, 0x09 | 0x0A | 0x0C))
+        || ((0x01..=0x1F).contains(&codepoint) && !matches!(codepoint, 0x09 | 0x0A | 0x0C))
         || (0x7F..=0x9F).contains(&codepoint)
     {
         Some("html.control-character-reference")

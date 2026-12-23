@@ -508,7 +508,9 @@ impl<'a> Tokenizer<'a> {
                 None
             };
             if let Some(dv) = d {
-                value = value.saturating_mul(if is_hex { 16 } else { 10 }).saturating_add(dv);
+                value = value
+                    .saturating_mul(if is_hex { 16 } else { 10 })
+                    .saturating_add(dv);
                 digit_count += 1;
             } else {
                 break;
@@ -592,7 +594,9 @@ impl<'a> Tokenizer<'a> {
             | S::DoctypeSystemIdentifierSingleQuoted
             | S::AfterDoctypeSystemIdentifier
             | S::BogusDoctype => self.step_doctype_state(),
-            S::CdataSection | S::CdataSectionBracket | S::CdataSectionEnd => self.step_cdata_state(),
+            S::CdataSection | S::CdataSectionBracket | S::CdataSectionEnd => {
+                self.step_cdata_state();
+            }
             S::RcdataLessThanSign
             | S::RcdataEndTagOpen
             | S::RcdataEndTagName
@@ -782,6 +786,7 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn step_attribute_state(&mut self) {
         use TokenizerState as S;
         match self.state {
@@ -1011,6 +1016,7 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn step_comment_state(&mut self) {
         use TokenizerState as S;
         match self.state {
@@ -1217,6 +1223,7 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn step_doctype_state(&mut self) {
         use TokenizerState as S;
         match self.state {
@@ -1716,6 +1723,7 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn step_script_states(&mut self) {
         use TokenizerState as S;
         match self.state {
@@ -2013,7 +2021,10 @@ mod tests {
 
     #[test]
     fn tokenizes_comments_and_abrupt_closings() {
-        let (toks, _) = tokenize("<!-- ok --><!--><!---><!-- x --!>", TokenizerOptions::default());
+        let (toks, _) = tokenize(
+            "<!-- ok --><!--><!---><!-- x --!>",
+            TokenizerOptions::default(),
+        );
         assert_eq!(
             toks,
             vec![

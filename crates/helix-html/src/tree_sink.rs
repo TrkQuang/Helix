@@ -55,8 +55,7 @@ pub trait TreeSink {
     /// # Errors
     ///
     /// Returns [`HelixError`] if the handle is invalid or limits are exceeded.
-    fn append_node(&mut self, parent: Self::Handle, child: Self::Handle)
-        -> Result<(), HelixError>;
+    fn append_node(&mut self, parent: Self::Handle, child: Self::Handle) -> Result<(), HelixError>;
 
     /// Appends `text` to `parent`, coalescing with an immediately preceding text node if present.
     ///

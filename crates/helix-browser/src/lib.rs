@@ -8,8 +8,9 @@ use helix_core::{
     Arena, Color, Diagnostic, DiagnosticSink, EdgeSizes, OriginGenerator, Rect, ResourceLimits,
     SecurityOrigin, Severity, Span, StringInterner, Subsystem,
 };
+use helix_html::{parse_document, TreeSink};
 
-const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 1: Core Infrastructure)";
+const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 2: Independent HTML Parser)";
 
 /// Result of running a `helix` CLI command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +58,38 @@ where
                 exit_code: 1,
             },
         },
+        "parse-html" => {
+            if collected.len() < 2 {
+                return CommandOutput {
+                    text: String::from("Usage: helix parse-html <html>\n"),
+                    exit_code: 2,
+                };
+            }
+            let input = collected[1..].join(" ");
+            let res = parse_document(&input);
+            let mut out = String::new();
+            let _ = writeln!(out, "{}", res.document.to_html5lib_tree_string());
+            let _ = writeln!(
+                out,
+                "nodes={} interned_tags={} quirks={:?} diagnostics={} dropped={}",
+                res.document.node_count(),
+                res.document.interned_name_count(),
+                res.document.quirks_mode(),
+                res.diagnostics.entries().len(),
+                res.diagnostics.dropped_count()
+            );
+            if let Some(err) = res.aborted {
+                let _ = writeln!(out, "ABORTED: {err}");
+                return CommandOutput {
+                    text: out,
+                    exit_code: 1,
+                };
+            }
+            CommandOutput {
+                text: out,
+                exit_code: 0,
+            }
+        }
         other => CommandOutput {
             text: format!("Unknown command: {other}\n\n{}", format_help()),
             exit_code: 2,
@@ -72,6 +105,7 @@ fn format_help() -> String {
          \x20 --version, version   Print engine version and active phase\n\
          \x20 info                 Print subsystem status and default resource limits\n\
          \x20 self-check           Verify Phase 1 helix-core invariants end-to-end\n\
+         \x20 parse-html <html>    Parse an HTML snippet and print its tree\n\
          \x20 --help, help         Show this help message\n",
     )
 }
@@ -85,8 +119,8 @@ fn format_info() -> String {
     let _ = writeln!(out);
     let _ = writeln!(out, "Subsystems:");
     let _ = writeln!(out, "  helix-core     : Active (Phase 1)");
-    let _ = writeln!(out, "  helix-browser  : Active (Phase 1 CLI)");
-    let _ = writeln!(out, "  helix-html     : Planned (Phase 2)");
+    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-2 CLI)");
+    let _ = writeln!(out, "  helix-html     : Active (Phase 2)");
     let _ = writeln!(out, "  helix-dom      : Planned (Phase 3)");
     let _ = writeln!(out, "  helix-events   : Planned (Phase 3)");
     let _ = writeln!(out, "  helix-css      : Planned (Phase 4)");
@@ -213,10 +247,22 @@ mod tests {
         let out_flag = run_cli(["--version"]);
         assert_eq!(out_flag.exit_code, 0);
         assert!(out_flag.text.contains("helix-engine 0.1.0"));
-        assert!(out_flag.text.contains("Phase 1"));
+        assert!(out_flag.text.contains("Phase 2"));
 
         let out_cmd = run_cli(["version"]);
         assert_eq!(out_cmd, out_flag);
+    }
+
+    #[test]
+    fn parse_html_command_outputs_tree_and_stats() {
+        let out = run_cli(["parse-html", "<p>Hello &amp; <b>world</b>"]);
+        assert_eq!(out.exit_code, 0);
+        assert!(out.text.contains("\"Hello & \""));
+        assert!(out.text.contains("<b>"));
+        assert!(out.text.contains("nodes="));
+
+        let missing = run_cli(["parse-html"]);
+        assert_eq!(missing.exit_code, 2);
     }
 
     #[test]

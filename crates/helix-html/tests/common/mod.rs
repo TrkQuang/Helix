@@ -124,8 +124,8 @@ impl JsonParser<'_> {
         if self.pos + 4 > self.bytes.len() {
             return Err(String::from("truncated \\uXXXX escape"));
         }
-        let s = std::str::from_utf8(&self.bytes[self.pos..self.pos + 4])
-            .map_err(|e| e.to_string())?;
+        let s =
+            std::str::from_utf8(&self.bytes[self.pos..self.pos + 4]).map_err(|e| e.to_string())?;
         self.pos += 4;
         u16::from_str_radix(s, 16).map_err(|e| e.to_string())
     }
@@ -287,9 +287,8 @@ pub fn unescape_double(s: &str) -> Option<String> {
                     let lo = u16::from_str_radix(hex2, 16).ok()?;
                     if (0xDC00..=0xDFFF).contains(&lo) {
                         i += 6;
-                        let cp = 0x1_0000
-                            + ((u32::from(u) - 0xD800) << 10)
-                            + (u32::from(lo) - 0xDC00);
+                        let cp =
+                            0x1_0000 + ((u32::from(u) - 0xD800) << 10) + (u32::from(lo) - 0xDC00);
                         out.push(char::from_u32(cp)?);
                         continue;
                     }

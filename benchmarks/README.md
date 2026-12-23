@@ -1,11 +1,8 @@
 # Benchmarks
 
-The Phase 1 pure-`std` microbenchmark lives in `crates/helix-core/examples/core_bench.rs` to keep `helix-core` completely dependency-free.
+Pure-`std` release microbenchmarks live inside their owning crates to keep core crates dependency-free:
 
-Run in release mode:
+- **Phase 1 (`helix-core`)**: `cargo run --release --example core_bench -p helix-core`
+- **Phase 2 (`helix-html`)**: `cargo run --release --example html_bench -p helix-html`
 
-```powershell
-cargo run --release --example core_bench -p helix-core
-```
-
-Recorded baseline results are tracked in [../PERFORMANCE.md](../PERFORMANCE.md). Statistical benchmarking via `criterion` is planned starting in Phase 2 (`helix-html`).
+Recorded baseline results are tracked in [../PERFORMANCE.md](../PERFORMANCE.md). Statistical benchmarking via `criterion` remains optional for deeper regression analysis.

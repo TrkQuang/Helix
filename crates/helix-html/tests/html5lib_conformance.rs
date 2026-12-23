@@ -9,7 +9,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use common::{parse_dat_file, parse_json, unescape_double, Json};
-use helix_html::{parse_document_with_options, tokenize, ParseOptions, Token, TokenizerOptions, TokenizerState};
+use helix_html::{
+    parse_document_with_options, tokenize, ParseOptions, Token, TokenizerOptions, TokenizerState,
+};
 
 fn fixture_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -142,6 +144,7 @@ fn tokens_match(actual: &[Token], expected: &[Token]) -> bool {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn html5lib_tokenizer_suite() {
     let dir = fixture_root().join("tokenizer");
     let mut files: Vec<_> = fs::read_dir(&dir)
@@ -211,13 +214,15 @@ fn html5lib_tokenizer_suite() {
             let states: Vec<TokenizerState> = obj
                 .get("initialStates")
                 .and_then(Json::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Json::as_str)
-                        .filter_map(map_initial_state)
-                        .collect()
-                })
-                .unwrap_or_else(|| vec![TokenizerState::Data]);
+                .map_or_else(
+                    || vec![TokenizerState::Data],
+                    |arr| {
+                        arr.iter()
+                            .filter_map(Json::as_str)
+                            .filter_map(map_initial_state)
+                            .collect()
+                    },
+                );
             let last_start_tag = obj
                 .get("lastStartTag")
                 .and_then(Json::as_str)

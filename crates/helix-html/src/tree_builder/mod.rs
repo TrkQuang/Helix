@@ -98,7 +98,8 @@ impl<S: TreeSink> TreeBuilder<S> {
         while let Some(tok) = pending.take() {
             reprocess_guard += 1;
             if reprocess_guard > 64 {
-                self.state.err("html.reprocess-limit", "reprocess limit hit");
+                self.state
+                    .err("html.reprocess-limit", "reprocess limit hit");
                 break;
             }
             let cur_in_html = self
@@ -220,7 +221,9 @@ fn handle_before_html<S: TreeSink>(
         }
         Token::Characters(ref text) if is_ascii_ws_str(text) => Ok(None),
         Token::StartTag(tag) if tag.name == "html" => {
-            let html = state.sink.create_element("html", Namespace::Html, tag.attrs)?;
+            let html = state
+                .sink
+                .create_element("html", Namespace::Html, tag.attrs)?;
             let root = state.sink.document();
             state.sink.append_node(root, html)?;
             state.open_elements.push(html);
@@ -231,7 +234,9 @@ fn handle_before_html<S: TreeSink>(
             Ok(None)
         }
         other => {
-            let html = state.sink.create_element("html", Namespace::Html, Vec::new())?;
+            let html = state
+                .sink
+                .create_element("html", Namespace::Html, Vec::new())?;
             let root = state.sink.document();
             state.sink.append_node(root, html)?;
             state.open_elements.push(html);
@@ -293,7 +298,7 @@ pub(super) fn handle_in_head<S: TreeSink>(
                 state.insert_void_element(&tag)?;
                 Ok(None)
             }
-            "title" | "style" | "noframes" => {
+            "title" | "style" | "noframes" | "script" => {
                 state.insert_element(&tag, Namespace::Html)?;
                 state.original_mode = state.mode;
                 state.mode = InsertionMode::Text;
@@ -307,12 +312,6 @@ pub(super) fn handle_in_head<S: TreeSink>(
                 } else {
                     state.mode = InsertionMode::InHeadNoscript;
                 }
-                Ok(None)
-            }
-            "script" => {
-                state.insert_element(&tag, Namespace::Html)?;
-                state.original_mode = state.mode;
-                state.mode = InsertionMode::Text;
                 Ok(None)
             }
             "template" => {
@@ -342,9 +341,11 @@ pub(super) fn handle_in_head<S: TreeSink>(
                 Ok(Some(Token::EndTag(tag)))
             }
             "template" => {
-                if state.open_elements.iter().any(|&h| {
-                    state.sink.elem_name(h) == Some((Namespace::Html, "template"))
-                }) {
+                if state
+                    .open_elements
+                    .iter()
+                    .any(|&h| state.sink.elem_name(h) == Some((Namespace::Html, "template")))
+                {
                     state.generate_implied_end_tags(None);
                     state.pop_until_html("template");
                     state.clear_active_formatting_to_marker();

@@ -10,6 +10,7 @@ use crate::tree_builder::InsertionMode;
 use crate::tree_sink::TreeSink;
 
 /// Handles tokens in `InTable` mode.
+#[allow(clippy::too_many_lines)]
 pub fn handle_in_table<S: TreeSink>(
     state: &mut BuilderState<S>,
     token: Token,
@@ -30,7 +31,7 @@ pub fn handle_in_table<S: TreeSink>(
                 state.mode = InsertionMode::InTableText;
                 return Ok(None);
             }
-            return foster_through_body(state, Token::Characters(text));
+            foster_through_body(state, Token::Characters(text))
         }
         Token::Comment(data) => {
             state.insert_comment(&data)?;
@@ -81,7 +82,12 @@ pub fn handle_in_table<S: TreeSink>(
                 }
                 Ok(None)
             }
-            "input" if tag.attrs.iter().any(|a| a.name == "type" && a.value.eq_ignore_ascii_case("hidden")) => {
+            "input"
+                if tag
+                    .attrs
+                    .iter()
+                    .any(|a| a.name == "type" && a.value.eq_ignore_ascii_case("hidden")) =>
+            {
                 state.insert_void_element(&tag)?;
                 Ok(None)
             }
@@ -200,12 +206,10 @@ pub fn handle_in_colgroup<S: TreeSink>(
             if ws_len > 0 {
                 state.insert_text(&text[..ws_len])?;
             }
-            if ws_len < text.len() {
-                if state.current_is("colgroup") {
-                    state.open_elements.pop();
-                    state.mode = InsertionMode::InTable;
-                    return Ok(Some(Token::Characters(text[ws_len..].to_owned())));
-                }
+            if ws_len < text.len() && state.current_is("colgroup") {
+                state.open_elements.pop();
+                state.mode = InsertionMode::InTable;
+                return Ok(Some(Token::Characters(text[ws_len..].to_owned())));
             }
             Ok(None)
         }
@@ -334,7 +338,9 @@ pub fn handle_in_row<S: TreeSink>(
             }
             Ok(None)
         }
-        Token::EndTag(tag) if matches!(tag.name.as_str(), "table" | "tbody" | "tfoot" | "thead") => {
+        Token::EndTag(tag)
+            if matches!(tag.name.as_str(), "table" | "tbody" | "tfoot" | "thead") =>
+        {
             if state.in_table_scope("tr") {
                 state.clear_stack_back_to(&["tr"]);
                 state.open_elements.pop();

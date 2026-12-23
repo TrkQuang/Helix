@@ -93,13 +93,16 @@ fn adjust_svg_tag_name(name: &str) -> &str {
     }
 }
 
-/// Returns `Some(reprocess)` if the token was consumed in foreign content mode,
-/// or `None` to fall through to normal HTML insertion rules.
+enum ForeignOutcome {
+    Consumed,
+    Fallthrough,
+}
+
 fn handle_foreign_content<S: TreeSink>(
     state: &mut BuilderState<S>,
     ns: Namespace,
     token: &Token,
-) -> Result<Option<Option<Token>>, HelixError> {
+) -> Result<ForeignOutcome, HelixError> {
     match token {
         Token::Characters(text) => {
             let mut cleaned = String::with_capacity(text.len());
@@ -115,15 +118,15 @@ fn handle_foreign_content<S: TreeSink>(
                 state.frameset_ok = false;
             }
             state.insert_text(&cleaned)?;
-            Ok(Some(None))
+            Ok(ForeignOutcome::Consumed)
         }
         Token::Comment(data) => {
             state.insert_comment(data)?;
-            Ok(Some(None))
+            Ok(ForeignOutcome::Consumed)
         }
         Token::Doctype(_) => {
             state.err("html.doctype-in-foreign", "doctype in foreign content");
-            Ok(Some(None))
+            Ok(ForeignOutcome::Consumed)
         }
         Token::StartTag(tag) => {
             if is_foreign_breakout_tag(tag) {
@@ -139,17 +142,17 @@ fn handle_foreign_content<S: TreeSink>(
                     }
                     state.open_elements.pop();
                 }
-                return Ok(None);
+                return Ok(ForeignOutcome::Fallthrough);
             }
             let mut adjusted = tag.clone();
             if ns == Namespace::Svg {
-                adjusted.name = adjust_svg_tag_name(&tag.name).to_owned();
+                adjust_svg_tag_name(&tag.name).clone_into(&mut adjusted.name);
             }
             state.insert_element(&adjusted, ns)?;
             if adjusted.self_closing {
                 state.open_elements.pop();
             }
-            Ok(Some(None))
+            Ok(ForeignOutcome::Consumed)
         }
         Token::EndTag(tag) => {
             let mut idx = state.open_elements.len();
@@ -160,20 +163,21 @@ fn handle_foreign_content<S: TreeSink>(
                     break;
                 };
                 if node_ns == Namespace::Html {
-                    return Ok(None);
+                    return Ok(ForeignOutcome::Fallthrough);
                 }
                 if node_name.eq_ignore_ascii_case(&tag.name) {
                     state.open_elements.truncate(idx);
-                    return Ok(Some(None));
+                    return Ok(ForeignOutcome::Consumed);
                 }
             }
-            Ok(Some(None))
+            Ok(ForeignOutcome::Consumed)
         }
-        Token::Eof => Ok(None),
+        Token::Eof => Ok(ForeignOutcome::Fallthrough),
     }
 }
 
 /// Handles tokens in `InBody` mode (routing foreign SVG/MathML content when active).
+#[allow(clippy::too_many_lines)]
 pub fn handle_in_body<S: TreeSink>(
     state: &mut BuilderState<S>,
     token: Token,
@@ -183,10 +187,13 @@ pub fn handle_in_body<S: TreeSink>(
             let cur_is_html_integration = (ns == Namespace::Svg
                 && matches!(cur_name, "foreignObject" | "desc" | "title"))
                 || (ns == Namespace::MathMl && cur_name == "annotation-xml");
-            if !cur_is_html_integration {
-                if let Some(handled) = handle_foreign_content(state, ns, &token)? {
-                    return Ok(handled);
-                }
+            if !cur_is_html_integration
+                && matches!(
+                    handle_foreign_content(state, ns, &token)?,
+                    ForeignOutcome::Consumed
+                )
+            {
+                return Ok(None);
             }
         }
     }
@@ -338,17 +345,19 @@ pub fn handle_in_body<S: TreeSink>(
                     Ok(None)
                 }
                 "a" => {
-                    if let Some(prev_a) = state.active_formatting.iter().rev().find_map(|e| match e {
-                        FormattingEntry::Marker => None,
+                    if let Some(prev_a) = state.active_formatting.iter().rev().find_map(|e| match e
+                    {
                         FormattingEntry::Element { handle, name, .. } if name == "a" => {
                             Some(*handle)
                         }
-                        FormattingEntry::Element { .. } => None,
+                        FormattingEntry::Marker | FormattingEntry::Element { .. } => None,
                     }) {
                         // Only run if no marker separates the previous <a>.
-                        let marker_after = state.active_formatting.iter().rev().any(|e| {
-                            matches!(e, FormattingEntry::Marker)
-                        });
+                        let marker_after = state
+                            .active_formatting
+                            .iter()
+                            .rev()
+                            .any(|e| matches!(e, FormattingEntry::Marker));
                         if !marker_after || state.active_formatting.iter().rev().take_while(|e| !matches!(e, FormattingEntry::Marker)).any(|e| matches!(e, FormattingEntry::Element { handle, .. } if *handle == prev_a)) {
                             run_adoption_agency(state, "a")?;
                             state.active_formatting.retain(|e| {
@@ -521,6 +530,7 @@ pub fn handle_in_body<S: TreeSink>(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn handle_in_body_end_tag<S: TreeSink>(
     state: &mut BuilderState<S>,
     name: &str,
@@ -737,9 +747,7 @@ pub fn handle_after_body<S: TreeSink>(
     token: Token,
 ) -> Result<Option<Token>, HelixError> {
     match token {
-        Token::Characters(ref text) if is_ascii_ws_str(text) => {
-            handle_in_body(state, token)
-        }
+        Token::Characters(ref text) if is_ascii_ws_str(text) => handle_in_body(state, token),
         Token::Comment(data) => {
             if let Some(&html) = state.open_elements.first() {
                 let c = state.sink.create_comment(&data)?;

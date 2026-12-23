@@ -26,7 +26,7 @@ pub use tree_builder::{InsertionMode, TreeBuilder};
 pub use tree_sink::TreeSink;
 
 /// Configuration options controlling parsing behavior and resource limits.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct ParseOptions {
     /// Shared DOM/diagnostic resource limits from `helix-core`.
     pub limits: ResourceLimits,
@@ -72,11 +72,7 @@ pub fn parse_document_with_options(html: &str, options: ParseOptions) -> ParseRe
 }
 
 /// Parses HTML directly into any [`TreeSink`] implementation (e.g. Phase 3 `helix-dom`).
-pub fn parse_into_sink<S: TreeSink>(
-    html: &str,
-    sink: S,
-    options: ParseOptions,
-) -> ParseResult<S> {
+pub fn parse_into_sink<S: TreeSink>(html: &str, sink: S, options: ParseOptions) -> ParseResult<S> {
     if html.len() > options.max_input_bytes {
         let mut diagnostics = DiagnosticSink::new(options.limits.max_diagnostics);
         diagnostics.record(Diagnostic {

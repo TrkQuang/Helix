@@ -37,9 +37,17 @@ Every candidate crate is evaluated on:
 | `stylo` | *(workspace)* | `MPL-2.0` | Gecko/Servo CSS style engine | **Reference Only (Rejected)** | Tightly coupled engine subsystem; violates Helix independence goals. |
 | `taffy` | `0.4.x`+ | `MIT` | Standalone Flexbox/Grid layout library | **Reference Only (Rejected for Core)** | Layout engine is a core Helix subsystem (`helix-layout`) implemented independently. |
 
-## Current Active Dependencies (Phase 1)
+## Current Active Dependencies (Phase 2)
 
 | Crate | External Dependencies |
 |-------|-----------------------|
 | `helix-core` | **None** (pure `std`) |
-| `helix-browser` | **None** (pure `std` + local `helix-core`) |
+| `helix-html` | **None** (pure `std` + local `helix-core`) |
+| `helix-browser` | **None** (pure `std` + local `helix-core`, `helix-html`) |
+
+## Vendored Test Fixtures (Non-Runtime)
+
+| Fixture Suite | Upstream / Commit | License | Location |
+|---------------|-------------------|---------|----------|
+| `html5lib-tests` (tokenizer `.test`, 14 files) | `https://github.com/html5lib/html5lib-tests` (`c5495c539ca8a79c3c5107f5f14010bcff9a35d5`) | MIT | `tests/fixtures/html5lib-tests/tokenizer/` |
+| WPT `html/syntax/parsing` (`.dat`, 62 files) | `https://github.com/web-platform-tests/wpt` (`7ac20d36f2ea5ee9eecc9c6d3f8232bf57b4d191`) | WPT / BSD-3-Clause | `tests/fixtures/html5lib-tests/tree-construction/` |

@@ -38,3 +38,16 @@ fn cli_unknown_command_exits_nonzero() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("unknown-cmd"));
 }
+
+#[test]
+fn cli_parse_html_outputs_tree() {
+    let output = helix_bin()
+        .args(["parse-html", "<!DOCTYPE html><p>Hi &amp; <b>bye</b>"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("<!DOCTYPE html>"));
+    assert!(stdout.contains("\"Hi & \""));
+    assert!(stdout.contains("<b>"));
+}

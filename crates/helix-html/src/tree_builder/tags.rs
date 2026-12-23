@@ -211,7 +211,15 @@ pub fn is_base_scope_boundary(ns: Namespace, name: &str) -> bool {
     match ns {
         Namespace::Html => matches!(
             name,
-            "applet" | "caption" | "html" | "table" | "td" | "th" | "marquee" | "object" | "template"
+            "applet"
+                | "caption"
+                | "html"
+                | "table"
+                | "td"
+                | "th"
+                | "marquee"
+                | "object"
+                | "template"
         ),
         Namespace::MathMl => {
             matches!(name, "mi" | "mo" | "mn" | "ms" | "mtext" | "annotation-xml")

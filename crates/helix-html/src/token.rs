@@ -8,7 +8,7 @@ pub enum Namespace {
     Html,
     /// SVG namespace (`http://www.w3.org/2000/svg`).
     Svg,
-    /// MathML namespace (`http://www.w3.org/1998/Math/MathML`).
+    /// `MathML` namespace (`http://www.w3.org/1998/Math/MathML`).
     MathMl,
 }
 

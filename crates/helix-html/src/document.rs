@@ -74,6 +74,10 @@ impl HtmlDocument {
     }
 
     /// Creates an empty document enforcing `limits.max_dom_nodes`.
+    ///
+    /// # Panics
+    ///
+    /// Panics only if an empty arena unexpectedly fails to allocate the root document node.
     pub fn with_limits(limits: ResourceLimits) -> Self {
         let mut arena = Arena::new();
         let root_idx = arena
@@ -268,11 +272,7 @@ impl TreeSink for HtmlDocument {
         self.alloc_node(NodeKind::Comment(data.to_owned()))
     }
 
-    fn append_node(
-        &mut self,
-        parent: Self::Handle,
-        child: Self::Handle,
-    ) -> Result<(), HelixError> {
+    fn append_node(&mut self, parent: Self::Handle, child: Self::Handle) -> Result<(), HelixError> {
         self.remove_from_parent(child);
         if let Some(child_node) = self.arena.get_mut(child.0) {
             child_node.parent = Some(parent);
@@ -454,7 +454,9 @@ mod tests {
         };
         let mut doc = HtmlDocument::with_limits(limits);
         doc.create_element("html", Namespace::Html, vec![]).unwrap();
-        let err = doc.create_element("body", Namespace::Html, vec![]).unwrap_err();
+        let err = doc
+            .create_element("body", Namespace::Html, vec![])
+            .unwrap_err();
         assert!(matches!(err, HelixError::LimitExceeded { .. }));
     }
 
@@ -468,12 +470,15 @@ mod tests {
         let c = doc.create_comment("note").unwrap();
         doc.append_node(a, c).unwrap();
         doc.reparent_children(a, b);
-        assert!(doc.node(a).unwrap().children.is_empty());
+        assert_eq!(doc.node(a).unwrap().children, []);
         assert_eq!(doc.parent_of(c), Some(b));
 
         doc.add_attrs_if_missing(
             a,
-            vec![Attribute::new("id", "override"), Attribute::new("class", "x")],
+            vec![
+                Attribute::new("id", "override"),
+                Attribute::new("class", "x"),
+            ],
         );
         let attrs = doc.elem_attrs(a).unwrap();
         assert_eq!(

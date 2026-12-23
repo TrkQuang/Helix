@@ -22,7 +22,8 @@ Helix Engine is an independent, standards-oriented, modular browser engine writt
 |-------|-------|--------|
 | **Phase 0** | Research, architecture, ADRs, risk register, test strategy | Complete |
 | **Phase 1** | Cargo workspace, `helix-core` primitives, `helix-browser` CLI, baseline benchmark | Complete |
-| **Phase 2–13** | HTML, DOM, CSS, Style, Layout, Paint, GPU, JS VM, Fetch, Security, WPT, Perf | Planned |
+| **Phase 2** | `helix-html` independent tokenizer, entities, `TreeSink`, tree builder, `html5lib-tests`, fuzzing, baseline bench | Complete (Baseline) |
+| **Phase 3–13** | DOM, CSS, Style, Layout, Paint, GPU, JS VM, Fetch, Security, WPT, Perf | Planned |
 
 See [ROADMAP.md](ROADMAP.md) for measurable acceptance criteria across all 14 phases.
 
@@ -40,7 +41,8 @@ HelixEngine/
 ├── PERFORMANCE.md
 ├── crates/
 │   ├── helix-core/               # Zero-dependency safe Rust core primitives
-│   └── helix-browser/            # Phase 1 CLI shell (`helix`)
+│   ├── helix-html/               # Independent WHATWG §13.2 tokenizer & tree builder
+│   └── helix-browser/            # CLI shell (`helix`) with `self-check` & `parse-html`
 ├── benchmarks/                   # Benchmark documentation & harness notes
 ├── examples/                     # Future runnable examples
 ├── tests/                        # Workspace & future conformance suite notes
@@ -67,13 +69,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 # Run all workspace tests
 cargo test --workspace
 
-# Run Phase 1 CLI
+# Run Phase 1 & 2 CLI commands
 cargo run --bin helix -- --version
 cargo run --bin helix -- info
 cargo run --bin helix -- self-check
+cargo run --bin helix -- parse-html "<!DOCTYPE html><p>Hello &amp; <b>world</b>"
 
-# Run Phase 1 core microbenchmark
+# Run release microbenchmarks
 cargo run --release --example core_bench -p helix-core
+cargo run --release --example html_bench -p helix-html
 ```
 
 ## Documentation Index
@@ -82,6 +86,7 @@ cargo run --release --example core_bench -p helix-core
 - [ROADMAP.md](ROADMAP.md) — Phases 0–13 with measurable acceptance criteria
 - [ENGINEERING_DECISIONS.md](ENGINEERING_DECISIONS.md) — Architecture Decision Records (ADR-0001–ADR-0006)
 - [PERFORMANCE.md](PERFORMANCE.md) — Host hardware, methodology, budgets, and measured baseline
+- [docs/implementation/html-parser.md](docs/implementation/html-parser.md) — Phase 2 `helix-html` design, `TreeSink` contract, conformance, and gaps
 - [docs/architecture/risk-register.md](docs/architecture/risk-register.md) — Critical technical risks & mitigations
 - [docs/testing/strategy.md](docs/testing/strategy.md) — Testing, conformance (WPT/Test262), and fuzzing strategy
 - [docs/research/servo-analysis.md](docs/research/servo-analysis.md)

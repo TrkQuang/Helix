@@ -18,7 +18,10 @@ fn regression_svg_font_namespace_and_breakout_attrs() {
     // <svg><font> stays in SVG namespace unless color/face/size attribute triggers breakout.
     let plain = parse_document("<svg><font id=foo></font></svg>");
     plain.document.validate_invariants().unwrap();
-    assert!(plain.document.to_html5lib_tree_string().contains("<svg font>"));
+    assert!(plain
+        .document
+        .to_html5lib_tree_string()
+        .contains("<svg font>"));
 
     let breakout = parse_document("<svg><font color=red></font></svg>");
     breakout.document.validate_invariants().unwrap();

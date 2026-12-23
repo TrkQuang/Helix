@@ -24,6 +24,7 @@ pub enum FormattingEntry<H> {
 }
 
 /// Core mutable state used by all insertion-mode handlers.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug)]
 pub struct BuilderState<S: TreeSink> {
     /// Target DOM sink.
@@ -254,7 +255,11 @@ impl<S: TreeSink> BuilderState<S> {
     }
 
     /// Inserts an element at the appropriate place and pushes it onto the open-element stack.
-    pub fn insert_element(&mut self, tag: &TagToken, ns: Namespace) -> Result<S::Handle, HelixError> {
+    pub fn insert_element(
+        &mut self,
+        tag: &TagToken,
+        ns: Namespace,
+    ) -> Result<S::Handle, HelixError> {
         self.limits.check_dom_depth(self.open_elements.len() + 1)?;
         let handle = self.sink.create_element(&tag.name, ns, tag.attrs.clone())?;
         self.place_node(handle)?;
@@ -263,7 +268,11 @@ impl<S: TreeSink> BuilderState<S> {
     }
 
     /// Inserts an element with no attributes and pushes it onto the stack.
-    pub fn insert_simple_element(&mut self, name: &str, ns: Namespace) -> Result<S::Handle, HelixError> {
+    pub fn insert_simple_element(
+        &mut self,
+        name: &str,
+        ns: Namespace,
+    ) -> Result<S::Handle, HelixError> {
         self.limits.check_dom_depth(self.open_elements.len() + 1)?;
         let handle = self.sink.create_element(name, ns, Vec::new())?;
         self.place_node(handle)?;

@@ -106,3 +106,20 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: Works immediately without heavy MSVC downloads, uses the installed MinGW toolchain, and caps concurrent `rustc` memory usage to prevent OOM thrashing on 8 GB RAM.
 - **Trade-offs**: Some Windows-specific crates later (e.g., MSVC-only SDK bindings) may require re-evaluating MSVC or verifying GNU support during Phase 7/10/11.
 - **Testing Requirements**: `cargo check`, `cargo test`, `cargo clippy`, and `--release` benchmark must all build and execute cleanly under this toolchain configuration.
+
+---
+
+## ADR-0007: `TreeSink` Trait Decoupling & Static WHATWG Entity Table in `helix-html`
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: `helix-html` (Phase 2) must build complete DOM trees before `helix-dom` (Phase 3) exists, without later rewriting the tree builder or introducing regex/heavy external dependencies.
+- **Relevant Specification**: WHATWG HTML Living Standard §13.2 (`https://html.spec.whatwg.org/`), `https://html.spec.whatwg.org/entities.json`.
+- **Reference Implementation**: Trait-sink decoupling inspired conceptually by `html5ever`'s `TreeSink` design, implemented independently on top of `helix-core::Arena`.
+- **Available Approaches**:
+  1. Hardcode `TreeBuilder` directly against `HtmlDocument` and refactor in Phase 3.
+  2. Define a minimal `TreeSink` trait in `helix-html` implemented by `HtmlDocument` (Phase 2) and later `helix-dom::Document` (Phase 3), with a generated static sorted slice (`entities_table.rs`) for binary-search entity decoding.
+- **Selected Approach**: Option 2.
+- **Reasons**: Zero runtime dependencies, zero `unsafe`, zero regex, zero double-buffering of DOM trees in Phase 3, and O(log N) allocation-free named-entity lookup.
+- **Trade-offs**: Adds a static generated source file (`entities_table.rs`, ~2,231 rows) maintained via `tools/generate_entities.py`.
+- **Testing Requirements**: `HtmlDocument` implements `TreeSink` with full invariant checking and passes unit tests, 5,000-input deterministic fuzzing, resource-limit tests, and official `html5lib-tests` + WPT `.dat` conformance suites.

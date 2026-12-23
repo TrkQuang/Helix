@@ -11,6 +11,7 @@ use crate::tree_sink::TreeSink;
 ///
 /// Follows the bounded loop structure (`outer <= 8`, `inner <= 3`) so even
 /// pathological inputs finish cleanly in linear-bounded time.
+#[allow(clippy::too_many_lines)]
 pub fn run_adoption_agency<S: TreeSink>(
     state: &mut BuilderState<S>,
     subject: &str,
@@ -20,9 +21,9 @@ pub fn run_adoption_agency<S: TreeSink>(
             .sink
             .elem_name(curr)
             .is_some_and(|(ns, n)| ns == Namespace::Html && n == subject);
-        let in_formatting = state.active_formatting.iter().any(|entry| {
-            matches!(entry, FormattingEntry::Element { handle, .. } if *handle == curr)
-        });
+        let in_formatting = state.active_formatting.iter().any(
+            |entry| matches!(entry, FormattingEntry::Element { handle, .. } if *handle == curr),
+        );
         if on_stack && !in_formatting {
             state.open_elements.pop();
             return Ok(());
@@ -30,10 +31,14 @@ pub fn run_adoption_agency<S: TreeSink>(
     }
 
     for _outer in 0..8 {
-        let Some(fmt_idx) = state.active_formatting.iter().rposition(|entry| match entry {
-            FormattingEntry::Marker => false,
-            FormattingEntry::Element { name, .. } => name == subject,
-        }) else {
+        let Some(fmt_idx) = state
+            .active_formatting
+            .iter()
+            .rposition(|entry| match entry {
+                FormattingEntry::Marker => false,
+                FormattingEntry::Element { name, .. } => name == subject,
+            })
+        else {
             // No matching active formatting element — close generically.
             for idx in (0..state.open_elements.len()).rev() {
                 let node = state.open_elements[idx];
@@ -73,11 +78,7 @@ pub fn run_adoption_agency<S: TreeSink>(
             FormattingEntry::Marker => return Ok(()),
         };
 
-        let Some(fmt_stack_idx) = state
-            .open_elements
-            .iter()
-            .rposition(|&h| h == fmt_handle)
-        else {
+        let Some(fmt_stack_idx) = state.open_elements.iter().rposition(|&h| h == fmt_handle) else {
             state.err("html.formatting-not-on-stack", "formatting not open");
             state.active_formatting.remove(fmt_idx);
             return Ok(());
@@ -163,9 +164,12 @@ pub fn run_adoption_agency<S: TreeSink>(
 
         // Insert last_node into common_ancestor (foster-parented directly if table context).
         state.sink.remove_from_parent(last_node);
-        let ancestor_is_table = state.sink.elem_name(common_ancestor).is_some_and(|(ns, n)| {
-            ns == Namespace::Html && matches!(n, "table" | "tbody" | "tfoot" | "thead" | "tr")
-        });
+        let ancestor_is_table = state
+            .sink
+            .elem_name(common_ancestor)
+            .is_some_and(|(ns, n)| {
+                ns == Namespace::Html && matches!(n, "table" | "tbody" | "tfoot" | "thead" | "tr")
+            });
         if ancestor_is_table {
             match state.foster_parent_place() {
                 crate::tree_builder::state::InsertionTarget::Append(parent) => {
