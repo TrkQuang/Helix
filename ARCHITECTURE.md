@@ -26,7 +26,7 @@ flowchart LR
     Sec -.-> Dom
 ```
 
-*Note: Active crates as of Phase 9 are `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, `helix-gpu`, `helix-network`, `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-runtime`, `helix-window`, and `helix-browser` (16 crates, all `#![forbid(unsafe_code)]`). See ADR-0009, ADR-0010, ADR-0013–0015, ADR-0016–0019, ADR-0020–0023, ADR-0024–0028, and ADR-0029–0032.*
+*Note: Active crates as of Phase 10 are `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, `helix-gpu`, `helix-network`, `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-runtime`, `helix-window`, and `helix-browser` (16 crates, all `#![forbid(unsafe_code)]`). Phase 10 extended these crates with Web IDL bindings, live DOM/Events/CSSOM/Timers/`MutationObserver`/Fetch bindings, `WeakRef` wrapper identity, `IncrementalHtmlParser` (`document.write()`), and `ControlFlow::WaitUntil` scheduling. See ADR-0009, ADR-0010, ADR-0013–0015, ADR-0016–0019, ADR-0020–0023, ADR-0024–0028, ADR-0029–0032, and ADR-0033–0036.*
 
 ## 3. Target Crate Dependency DAG
 

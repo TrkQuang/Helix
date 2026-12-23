@@ -14,8 +14,8 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | 7 | GPU Acceleration | `helix-gpu` | **Completed (Baseline)** |
 | 8 | Interactive Browser Runtime & Navigation | `helix-network`, `helix-runtime`, `helix-window`, `helix-gpu`, `helix-browser` | **Completed (Baseline)** |
 | 9 | JavaScript Engine & Runtime Integration | `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-runtime`, `helix-browser` | **Completed (Baseline)** |
-| 10 | Networking (HTTP/2/3, Fetch, Storage) | `helix-network`, `helix-fetch`, `helix-storage` | Planned |
-| 11 | Security & Process Architecture | `helix-security`, IPC boundary | Planned |
+| 10 | DOM–JavaScript Integration & Web APIs | `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-html`, `helix-dom`, `helix-layout`, `helix-network`, `helix-runtime`, `helix-window`, `helix-browser` | **Completed (Baseline)** |
+| 11 | Security, HTTP/2/3, Storage & Process Architecture | `helix-security`, `helix-fetch`, `helix-storage`, IPC boundary | Planned |
 | 12 | Web Compatibility | All subsystems | Planned |
 | 13 | Performance Optimization | All subsystems | Planned |
 
@@ -117,12 +117,14 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
   - Release benchmarks: `engine_init = 239.44 µs`, `idle_js_heap = 99,212 B`, `microtask_drain_2k = 0.46 ms`, `repeated_nav_20x_heap_delta = 0 B`.
   - Full report: [docs/phase-9/PHASE-9-REPORT.md](docs/phase-9/PHASE-9-REPORT.md).
 
-## Phase 10 — DOM–JavaScript Bindings & Web APIs (`Planned`)
-- **Target Crates**: `helix-js-bindings`, `helix-dom`, `helix-events`, `helix-fetch`, `helix-storage`
-- **Scope**: WebIDL-aligned `window`, `document`, `Node`, `Element`, `EventTarget`, timers, `fetch`, `document.write()` parser re-entrancy, and ES module loader.
-- **Acceptance Criteria**:
-  - Interactive HTML+CSS+JS pages mutate DOM, dispatch events, trigger incremental restyle/relayout/repaint.
-  - GC stress tests prove cyclic DOM+JS closures are reclaimed without leaking memory.
+## Phase 10 — DOM–JavaScript Integration & Web APIs (`Completed — Baseline with Documented Gaps`)
+- **Crates Extended:** `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-html`, `helix-dom`, `helix-layout`, `helix-network`, `helix-runtime`, `helix-window`, `helix-browser` (all `#![forbid(unsafe_code)]`; `rquickjs` isolated strictly inside `helix-js`).
+- **Scope:** Web IDL binding foundation, live `helix-dom` bindings (`Node`, `Element`, `Document`, `Text`, `Comment`, `DocumentFragment`, `DocumentType`, `classList`, `attributes`, `innerHTML`, `querySelector`/`All`, `matches`, `closest`), `WeakRef` + `FinalizationRegistry` wrapper identity cache, DOM Events (`capture`/`target`/`bubble`/`once`/`passive`/`signal`, native input→JS→`preventDefault`), `Window`/`Location`/`Navigator` wired to `NavigationController`, CSSOM (`element.style`, `getComputedStyle`, `StyleAndPaint` invalidation), timers (`setTimeout`/`setInterval`/`queueMicrotask` on `winit` `ControlFlow::WaitUntil`), `MutationObserver`, Fetch subset (`GET`/`POST`, `Headers`/`Request`/`Response`, `AbortController`, forbidden headers, CORS/SOP gate), and `IncrementalHtmlParser` with parser-blocking `<script>` + `document.write()` / `writeln()`.
+- **Measured Acceptance Evidence (`2026-12-24`):**
+  - Official WPT subset (`tests/fixtures/wpt-dom/`, 14 unmodified files at `d32bff2f9521a06f27e1b4b357b652933a99c503`): **351 pass / 129 fail / 0 skip / 4 file_errors**. Details in [docs/testing/web-api-conformance.md](docs/testing/web-api-conformance.md).
+  - Interactive showcase rendered & visually verified at [docs/phase-10/helix_phase10_showcase.png](docs/phase-10/helix_phase10_showcase.png) (`960×720`, `51,425 bytes`, `386` display items, live Counter/CSSOM/Cards/MutationObserver/Async/Fetch/Abort/document.write).
+  - Release benchmarks in `PERFORMANCE.md`: `wrapper_identity_cache_hit = 1.46 µs/op`, `setAttribute = 1.39 µs/op`, `setTimeout = 1.61 µs/op`, `idle_js_heap = 283,901 B (~277 KiB)`, `DomHostState = 976 B`, `DocumentJsRuntime = 584 B`.
+  - Full report: [docs/phase-10/PHASE-10-REPORT.md](docs/phase-10/PHASE-10-REPORT.md).
 
 ## Phase 10 — Networking & Fetch (`Planned`)
 - **Target Crates**: `helix-network`, `helix-fetch`, `helix-storage`
