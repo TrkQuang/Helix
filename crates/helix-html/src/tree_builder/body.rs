@@ -12,11 +12,185 @@ use crate::tree_builder::tags::{
 use crate::tree_builder::InsertionMode;
 use crate::tree_sink::TreeSink;
 
-/// Handles tokens in `InBody` mode.
+fn is_foreign_breakout_tag(tag: &crate::token::TagToken) -> bool {
+    if matches!(
+        tag.name.as_str(),
+        "b" | "big"
+            | "blockquote"
+            | "body"
+            | "br"
+            | "center"
+            | "code"
+            | "dd"
+            | "div"
+            | "dl"
+            | "dt"
+            | "em"
+            | "embed"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "head"
+            | "hr"
+            | "i"
+            | "img"
+            | "li"
+            | "listing"
+            | "menu"
+            | "meta"
+            | "nobr"
+            | "ol"
+            | "p"
+            | "pre"
+            | "ruby"
+            | "s"
+            | "small"
+            | "span"
+            | "strong"
+            | "strike"
+            | "sub"
+            | "sup"
+            | "table"
+            | "tt"
+            | "u"
+            | "ul"
+            | "var"
+    ) {
+        return true;
+    }
+    tag.name == "font"
+        && tag
+            .attrs
+            .iter()
+            .any(|a| matches!(a.name.as_str(), "color" | "face" | "size"))
+}
+
+fn adjust_svg_tag_name(name: &str) -> &str {
+    match name {
+        "foreignobject" => "foreignObject",
+        "lineargradient" => "linearGradient",
+        "radialgradient" => "radialGradient",
+        "clippath" => "clipPath",
+        "textpath" => "textPath",
+        "altglyph" => "altGlyph",
+        "animatecolor" => "animateColor",
+        "animatemotion" => "animateMotion",
+        "animatetransform" => "animateTransform",
+        "fecomponenttransfer" => "feComponentTransfer",
+        "fecomposite" => "feComposite",
+        "fedisplacementmap" => "feDisplacementMap",
+        "fegaussianblur" => "feGaussianBlur",
+        "femerge" => "feMerge",
+        "femergenode" => "feMergeNode",
+        "fespotlight" => "feSpotLight",
+        "glyphref" => "glyphRef",
+        "patterncontentunits" => "patternContentUnits",
+        "viewbox" => "viewBox",
+        other => other,
+    }
+}
+
+/// Returns `Some(reprocess)` if the token was consumed in foreign content mode,
+/// or `None` to fall through to normal HTML insertion rules.
+fn handle_foreign_content<S: TreeSink>(
+    state: &mut BuilderState<S>,
+    ns: Namespace,
+    token: &Token,
+) -> Result<Option<Option<Token>>, HelixError> {
+    match token {
+        Token::Characters(text) => {
+            let mut cleaned = String::with_capacity(text.len());
+            for ch in text.chars() {
+                if ch == '\0' {
+                    state.err("html.unexpected-null-character", "null in foreign content");
+                    cleaned.push('\u{FFFD}');
+                } else {
+                    cleaned.push(ch);
+                }
+            }
+            if !is_ascii_ws_str(&cleaned) {
+                state.frameset_ok = false;
+            }
+            state.insert_text(&cleaned)?;
+            Ok(Some(None))
+        }
+        Token::Comment(data) => {
+            state.insert_comment(data)?;
+            Ok(Some(None))
+        }
+        Token::Doctype(_) => {
+            state.err("html.doctype-in-foreign", "doctype in foreign content");
+            Ok(Some(None))
+        }
+        Token::StartTag(tag) => {
+            if is_foreign_breakout_tag(tag) {
+                while let Some(&top) = state.open_elements.last() {
+                    let Some((top_ns, top_name)) = state.sink.elem_name(top) else {
+                        break;
+                    };
+                    let is_integration = (top_ns == Namespace::Svg
+                        && matches!(top_name, "foreignObject" | "desc" | "title"))
+                        || (top_ns == Namespace::MathMl && top_name == "annotation-xml");
+                    if top_ns == Namespace::Html || is_integration {
+                        break;
+                    }
+                    state.open_elements.pop();
+                }
+                return Ok(None);
+            }
+            let mut adjusted = tag.clone();
+            if ns == Namespace::Svg {
+                adjusted.name = adjust_svg_tag_name(&tag.name).to_owned();
+            }
+            state.insert_element(&adjusted, ns)?;
+            if adjusted.self_closing {
+                state.open_elements.pop();
+            }
+            Ok(Some(None))
+        }
+        Token::EndTag(tag) => {
+            let mut idx = state.open_elements.len();
+            while idx > 0 {
+                idx -= 1;
+                let node = state.open_elements[idx];
+                let Some((node_ns, node_name)) = state.sink.elem_name(node) else {
+                    break;
+                };
+                if node_ns == Namespace::Html {
+                    return Ok(None);
+                }
+                if node_name.eq_ignore_ascii_case(&tag.name) {
+                    state.open_elements.truncate(idx);
+                    return Ok(Some(None));
+                }
+            }
+            Ok(Some(None))
+        }
+        Token::Eof => Ok(None),
+    }
+}
+
+/// Handles tokens in `InBody` mode (routing foreign SVG/MathML content when active).
 pub fn handle_in_body<S: TreeSink>(
     state: &mut BuilderState<S>,
     token: Token,
 ) -> Result<Option<Token>, HelixError> {
+    if let Some((ns, cur_name)) = state.current().and_then(|h| state.elem_info(h)) {
+        if ns != Namespace::Html {
+            let cur_is_html_integration = (ns == Namespace::Svg
+                && matches!(cur_name, "foreignObject" | "desc" | "title"))
+                || (ns == Namespace::MathMl && cur_name == "annotation-xml");
+            if !cur_is_html_integration {
+                if let Some(handled) = handle_foreign_content(state, ns, &token)? {
+                    return Ok(handled);
+                }
+            }
+        }
+    }
+
     match token {
         Token::Characters(mut text) => {
             if state.skip_next_newline {

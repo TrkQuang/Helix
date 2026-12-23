@@ -200,18 +200,8 @@ impl<S: TreeSink> BuilderState<S> {
         )
     }
 
-    /// Computes the appropriate insertion location, applying foster parenting when required.
-    pub fn appropriate_insertion_place(&self) -> InsertionTarget<S::Handle> {
-        let target = self.current().unwrap_or_else(|| self.sink.document());
-        let is_table_ctx = self
-            .sink
-            .elem_name(target)
-            .is_some_and(|(ns, n)| ns == Namespace::Html && is_table_context(n));
-
-        if !self.foster_parenting || !is_table_ctx {
-            return InsertionTarget::Append(target);
-        }
-
+    /// Computes the foster-parenting target for the most recent `<table>` (or `<template>`).
+    pub fn foster_parent_place(&self) -> InsertionTarget<S::Handle> {
         let last_template_idx = self
             .open_elements
             .iter()
@@ -246,6 +236,21 @@ impl<S: TreeSink> BuilderState<S> {
                 .copied()
                 .unwrap_or_else(|| self.sink.document()),
         )
+    }
+
+    /// Computes the appropriate insertion location, applying foster parenting when required.
+    pub fn appropriate_insertion_place(&self) -> InsertionTarget<S::Handle> {
+        let target = self.current().unwrap_or_else(|| self.sink.document());
+        let is_table_ctx = self
+            .sink
+            .elem_name(target)
+            .is_some_and(|(ns, n)| ns == Namespace::Html && is_table_context(n));
+
+        if !self.foster_parenting || !is_table_ctx {
+            return InsertionTarget::Append(target);
+        }
+
+        self.foster_parent_place()
     }
 
     /// Inserts an element at the appropriate place and pushes it onto the open-element stack.

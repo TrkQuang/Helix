@@ -161,16 +161,20 @@ pub fn run_adoption_agency<S: TreeSink>(
             last_node = node;
         }
 
-        // Insert last_node into common_ancestor (with foster parenting if needed).
+        // Insert last_node into common_ancestor (foster-parented directly if table context).
         state.sink.remove_from_parent(last_node);
         let ancestor_is_table = state.sink.elem_name(common_ancestor).is_some_and(|(ns, n)| {
             ns == Namespace::Html && matches!(n, "table" | "tbody" | "tfoot" | "thead" | "tr")
         });
         if ancestor_is_table {
-            let prev_foster = state.foster_parenting;
-            state.foster_parenting = true;
-            state.place_node(last_node)?;
-            state.foster_parenting = prev_foster;
+            match state.foster_parent_place() {
+                crate::tree_builder::state::InsertionTarget::Append(parent) => {
+                    state.sink.append_node(parent, last_node)?;
+                }
+                crate::tree_builder::state::InsertionTarget::Before { parent, before } => {
+                    state.sink.insert_before(parent, before, last_node)?;
+                }
+            }
         } else {
             state.sink.append_node(common_ancestor, last_node)?;
         }

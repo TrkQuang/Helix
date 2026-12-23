@@ -101,16 +101,23 @@ impl<S: TreeSink> TreeBuilder<S> {
                 self.state.err("html.reprocess-limit", "reprocess limit hit");
                 break;
             }
-            if let Token::StartTag(ref tag) = tok {
-                match tag.name.as_str() {
-                    "script" => tokenizer.set_state(TokenizerState::ScriptData),
-                    "plaintext" => tokenizer.set_state(TokenizerState::Plaintext),
-                    n if is_rcdata_element(n) => tokenizer.set_state(TokenizerState::Rcdata),
-                    n if is_rawtext_element(n) => tokenizer.set_state(TokenizerState::Rawtext),
-                    "noscript" if self.state.scripting_enabled => {
-                        tokenizer.set_state(TokenizerState::Rawtext);
+            let cur_in_html = self
+                .state
+                .current()
+                .and_then(|h| self.state.elem_info(h))
+                .is_none_or(|(ns, _)| ns == Namespace::Html);
+            if cur_in_html {
+                if let Token::StartTag(ref tag) = tok {
+                    match tag.name.as_str() {
+                        "script" => tokenizer.set_state(TokenizerState::ScriptData),
+                        "plaintext" => tokenizer.set_state(TokenizerState::Plaintext),
+                        n if is_rcdata_element(n) => tokenizer.set_state(TokenizerState::Rcdata),
+                        n if is_rawtext_element(n) => tokenizer.set_state(TokenizerState::Rawtext),
+                        "noscript" if self.state.scripting_enabled => {
+                            tokenizer.set_state(TokenizerState::Rawtext);
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
             }
 

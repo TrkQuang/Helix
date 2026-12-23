@@ -146,6 +146,14 @@ impl DiagnosticSink {
         self.dropped_count
     }
 
+    /// Merges another sink's retained entries and dropped count into `self` while respecting `max_entries`.
+    pub fn merge_from(&mut self, other: &Self) {
+        for entry in &other.entries {
+            self.record(entry.clone());
+        }
+        self.dropped_count = self.dropped_count.saturating_add(other.dropped_count);
+    }
+
     /// Returns total diagnostics observed (retained + dropped).
     pub fn total_count(&self) -> usize {
         self.entries.len() + self.dropped_count

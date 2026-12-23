@@ -113,6 +113,7 @@ pub fn parse_into_sink<S: TreeSink>(
     let mut aborted = None;
 
     loop {
+        let token = tokenizer.next_token();
         if tokenizer.token_limit_exceeded() {
             aborted = Some(HelixError::LimitExceeded {
                 resource: "html_tokens",
@@ -121,7 +122,6 @@ pub fn parse_into_sink<S: TreeSink>(
             });
             break;
         }
-        let token = tokenizer.next_token();
         let is_eof = matches!(token, Token::Eof);
         if let Err(err) = builder.process_token(token, &mut tokenizer) {
             aborted = Some(err);
@@ -132,12 +132,9 @@ pub fn parse_into_sink<S: TreeSink>(
         }
     }
 
-    let (document, mut builder_diags) = builder.finish();
+    let (document, builder_diags) = builder.finish();
     let mut diagnostics = tokenizer.into_diagnostics();
-    for diag in builder_diags.entries() {
-        diagnostics.record(diag.clone());
-    }
-    let _ = &mut builder_diags;
+    diagnostics.merge_from(&builder_diags);
 
     ParseResult {
         document,
