@@ -210,6 +210,7 @@ impl JsRealm {
             let probe = format!("(() => {{ try {{ new Function({escaped}); return null; }} catch (e) {{ return String(e); }} }})()");
             let mut opts = EvalOptions::default();
             opts.global = true;
+            opts.strict = false;
             opts.filename = Some(filename.to_owned());
             match c.eval_with_options::<Option<String>, _>(probe, opts).catch(&c) {
                 Ok(None) => Ok(()),
@@ -253,6 +254,7 @@ impl JsRealm {
         let res = ctx.with(|c| {
             let mut opts = EvalOptions::default();
             opts.global = true;
+            opts.strict = false;
             opts.filename = Some(filename.to_owned());
             match c
                 .eval_with_options::<Value<'_>, _>(source.as_bytes(), opts)
