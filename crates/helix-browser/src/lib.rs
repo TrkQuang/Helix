@@ -1,4 +1,4 @@
-//! CLI dispatch and Phase 1–6 self-check routines for Helix Engine.
+//! CLI dispatch and Phase 1–7 self-check routines for Helix Engine.
 
 #![forbid(unsafe_code)]
 
@@ -11,6 +11,10 @@ use helix_core::{
 use helix_css::{serialize_component_values, Rule, Stylesheet};
 use helix_dom::parse_html_fragment_standalone;
 use helix_events::{AddEventListenerOptions, Event, EventInit, ListenerId};
+use helix_gpu::{
+    enumerate_adapters, select_adapter_index, ActiveBackend, AdapterPreference, BackendPreference,
+    GpuContextConfig, GpuLimits, PaintBackendEngine, RenderBackendChoice,
+};
 use helix_html::{parse_document, FragmentContext, Namespace, ParseOptions, TreeSink};
 use helix_layout::{
     format_box_tree, format_fragment_tree, BoxGeometry, FixedMetricsTextMeasurer, Fragment,
@@ -22,7 +26,7 @@ use helix_paint::{
 };
 use helix_style::{StyleResolver, Viewport};
 
-const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 6: Software Rendering Pipeline)";
+const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 7: GPU Acceleration & Compositing)";
 
 /// Result of running a `helix` CLI command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,6 +84,7 @@ where
         "inspect-layout" => cmd_inspect_layout(&collected[1..]),
         "render" => cmd_render(&collected[1..]),
         "inspect-paint" => cmd_inspect_paint(&collected[1..]),
+        "gpu-info" => cmd_gpu_info(),
         other => CommandOutput {
             text: format!("Unknown command: {other}\n\n{}", format_help()),
             exit_code: 2,
@@ -442,14 +447,26 @@ fn cmd_inspect_layout(args: &[String]) -> CommandOutput {
     }
 }
 
-fn parse_render_flags(
-    args: &[String],
-    require_output: bool,
-) -> Result<(String, String, Option<String>, u32, u32), String> {
+struct RenderCliArgs {
+    html: String,
+    css: String,
+    output_path: Option<String>,
+    width: u32,
+    height: u32,
+    backend: RenderBackendChoice,
+    adapter: AdapterPreference,
+}
+
+#[allow(clippy::too_many_lines)]
+fn parse_render_flags(args: &[String], require_output: bool) -> Result<RenderCliArgs, String> {
     let mut positional = Vec::new();
     let mut output_path: Option<String> = None;
+    let mut html_file: Option<String> = None;
+    let mut css_file: Option<String> = None;
     let mut width = 800_u32;
     let mut height = 600_u32;
+    let mut backend = RenderBackendChoice::Auto;
+    let mut adapter = AdapterPreference::Auto;
     let mut i = 0_usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -459,6 +476,20 @@ fn parse_render_flags(
                     return Err(String::from("Missing value for --output"));
                 };
                 output_path = Some(p.clone());
+            }
+            "--html-file" => {
+                i += 1;
+                let Some(p) = args.get(i) else {
+                    return Err(String::from("Missing value for --html-file"));
+                };
+                html_file = Some(p.clone());
+            }
+            "--css-file" => {
+                i += 1;
+                let Some(p) = args.get(i) else {
+                    return Err(String::from("Missing value for --css-file"));
+                };
+                css_file = Some(p.clone());
             }
             "--width" | "-w" => {
                 i += 1;
@@ -478,30 +509,105 @@ fn parse_render_flags(
                     .parse::<u32>()
                     .map_err(|_| format!("Invalid --height: {v}"))?;
             }
+            "--backend" | "-b" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    return Err(String::from("Missing value for --backend"));
+                };
+                backend = RenderBackendChoice::parse_name(v)
+                    .ok_or_else(|| format!("Invalid --backend '{v}' (expected cpu, gpu, auto)"))?;
+            }
+            "--adapter" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    return Err(String::from("Missing value for --adapter"));
+                };
+                adapter = AdapterPreference::parse_name(v).ok_or_else(|| {
+                    format!(
+                        "Invalid --adapter '{v}' (expected auto, high-power, low-power, software)"
+                    )
+                })?;
+            }
             other => positional.push(other.to_owned()),
         }
         i += 1;
     }
-    if positional.len() < 2 {
-        return Err(if require_output {
-            String::from(
-                "Usage: helix render <html> <css> --output <image.png> [--width <px>] [--height <px>]",
-            )
+
+    let (html, css) = if let Some(hf) = html_file {
+        let h_src = std::fs::read_to_string(&hf)
+            .map_err(|e| format!("Failed reading --html-file '{hf}': {e}"))?;
+        let c_src = if let Some(cf) = css_file {
+            std::fs::read_to_string(&cf)
+                .map_err(|e| format!("Failed reading --css-file '{cf}': {e}"))?
         } else {
-            String::from("Usage: helix inspect-paint <html> <css> [--width <px>] [--height <px>]")
-        });
-    }
+            positional.join(" ")
+        };
+        (h_src, c_src)
+    } else {
+        if positional.len() < 2 {
+            return Err(if require_output {
+                String::from(
+                    "Usage: helix render <html> <css> --output <image.png> [--backend cpu|gpu|auto] [--adapter auto|high-power|low-power|software] [--width <px>] [--height <px>]",
+                )
+            } else {
+                String::from(
+                    "Usage: helix inspect-paint <html> <css> [--width <px>] [--height <px>]",
+                )
+            });
+        }
+        (positional[0].clone(), positional[1..].join(" "))
+    };
+
     if require_output && output_path.is_none() {
         return Err(String::from("Missing required --output <image.png>"));
     }
-    let html = positional[0].clone();
-    let css = positional[1..].join(" ");
-    Ok((html, css, output_path, width, height))
+    Ok(RenderCliArgs {
+        html,
+        css,
+        output_path,
+        width,
+        height,
+        backend,
+        adapter,
+    })
+}
+
+fn cmd_gpu_info() -> CommandOutput {
+    let adapters = enumerate_adapters(BackendPreference::All);
+    let selected = select_adapter_index(&adapters, AdapterPreference::Auto);
+    let mut out = String::new();
+    let _ = writeln!(out, "Discovered GPU adapters: {}", adapters.len());
+    for (i, a) in adapters.iter().enumerate() {
+        let marker = if selected == Some(i) { " [auto]" } else { "" };
+        let _ = writeln!(
+            out,
+            "  [{i}] {}{marker}\n      type={:?} backend={:?} vendor=0x{:04x} device=0x{:04x}\n      max_tex={} max_buf={}B timestamps={} rgba8_renderable={}",
+            a.name,
+            a.device_type,
+            a.backend,
+            a.vendor,
+            a.device_id,
+            a.capabilities.max_texture_dimension_2d,
+            a.capabilities.max_buffer_size,
+            a.capabilities.timestamp_queries,
+            a.capabilities.rgba8_unorm_renderable
+        );
+    }
+    if adapters.is_empty() {
+        let _ = writeln!(
+            out,
+            "  (none — CPU fallback available via --backend cpu or auto)"
+        );
+    }
+    CommandOutput {
+        text: out,
+        exit_code: 0,
+    }
 }
 
 #[allow(clippy::too_many_lines)]
 fn cmd_render(args: &[String]) -> CommandOutput {
-    let (html, css, output_path, width, height) = match parse_render_flags(args, true) {
+    let parsed = match parse_render_flags(args, true) {
         Ok(v) => v,
         Err(msg) => {
             return CommandOutput {
@@ -510,7 +616,8 @@ fn cmd_render(args: &[String]) -> CommandOutput {
             };
         }
     };
-    let output_path = output_path.expect("validated required output");
+    let output_path = parsed.output_path.expect("validated required output");
+    let (width, height) = (parsed.width, parsed.height);
     let limits = PaintLimits::default();
     if let Err(err) = limits.check_image_dimensions(width, height) {
         return CommandOutput {
@@ -524,8 +631,8 @@ fn cmd_render(args: &[String]) -> CommandOutput {
         height: height as f32,
     };
     let shaper = ParleyTextShaper::new();
-    let doc = helix_dom::Document::parse_html(&html).document;
-    let sheet = Stylesheet::parse(&css);
+    let doc = helix_dom::Document::parse_html(&parsed.html).document;
+    let sheet = Stylesheet::parse(&parsed.css);
     let styles = match StyleResolver::new()
         .with_author_stylesheet(sheet)
         .with_viewport(vp)
@@ -560,7 +667,15 @@ fn cmd_render(args: &[String]) -> CommandOutput {
             };
         }
     };
-    let (buf, stats) = match SoftwareRasterizer::new().rasterize(
+    let gpu_cfg = GpuContextConfig {
+        adapter_preference: parsed.adapter,
+        backend_preference: BackendPreference::All,
+        limits: GpuLimits::default(),
+        enable_timestamps: true,
+    };
+    let mut engine = PaintBackendEngine::new(gpu_cfg);
+    let rendered = match engine.render(
+        parsed.backend,
         &dl_out.display_list,
         width,
         height,
@@ -571,12 +686,12 @@ fn cmd_render(args: &[String]) -> CommandOutput {
         Ok(r) => r,
         Err(err) => {
             return CommandOutput {
-                text: format!("RASTER ERROR: {err}\n"),
+                text: format!("RENDER ERROR ({:?}): {err}\n", parsed.backend),
                 exit_code: 1,
             };
         }
     };
-    let png_bytes = match encode_png(&buf) {
+    let png_bytes = match encode_png(&rendered.buffer) {
         Ok(b) => b,
         Err(err) => {
             return CommandOutput {
@@ -592,27 +707,67 @@ fn cmd_render(args: &[String]) -> CommandOutput {
         };
     }
 
+    let mut summary = format!(
+        "Rendered {width}x{height} -> {output_path} ({} bytes) backend={:?}\n",
+        png_bytes.len(),
+        rendered.active_backend
+    );
+    if let Some(ref reason) = rendered.fallback_reason {
+        let _ = writeln!(summary, "fallback_reason={reason}");
+    }
+    match rendered.active_backend {
+        ActiveBackend::Cpu => {
+            let stats = rendered.cpu_stats.unwrap_or_default();
+            let _ = writeln!(
+                summary,
+                "items={} stacking_contexts={} clips={} layers={} text_runs={} glyphs={} raster_ops={} dl_bytes={} fb_bytes={} peak_tmp={}",
+                dl_out.stats.display_items,
+                dl_out.stats.stacking_contexts,
+                dl_out.stats.clips_pushed,
+                dl_out.stats.layers_pushed,
+                stats.text_runs_painted,
+                stats.glyphs_rasterized,
+                stats.raster_ops,
+                dl_out.stats.display_list_bytes,
+                stats.pixel_buffer_bytes,
+                stats.peak_temporary_bytes
+            );
+        }
+        ActiveBackend::Gpu => {
+            let stats = rendered.gpu_stats.unwrap_or_default();
+            if let Some(ref ad) = rendered.adapter_info {
+                let _ = writeln!(
+                    summary,
+                    "adapter='{}' type={:?} api={:?}",
+                    ad.name, ad.device_type, ad.backend
+                );
+            }
+            let _ = writeln!(
+                summary,
+                "items={} draw_calls={} batches={} passes={} rects={} borders={} glyphs={} layers={} tracked_gpu_B={} est_gpu_B={} staging_B={} readback_ms={:.2}",
+                dl_out.stats.display_items,
+                stats.draw_calls,
+                stats.batch_count,
+                stats.render_passes,
+                stats.rect_instances,
+                stats.border_instances,
+                stats.glyph_instances,
+                stats.layer_count,
+                stats.tracked_gpu_bytes,
+                stats.estimated_gpu_bytes,
+                stats.staging_bytes,
+                stats.readback_ns as f64 / 1e6
+            );
+        }
+    }
     CommandOutput {
-        text: format!(
-            "Rendered {width}x{height} -> {output_path} ({} bytes)\nitems={} stacking_contexts={} clips={} layers={} text_runs={} glyphs={} raster_ops={} dl_bytes={} fb_bytes={} peak_tmp={}\n",
-            png_bytes.len(),
-            dl_out.stats.display_items,
-            dl_out.stats.stacking_contexts,
-            dl_out.stats.clips_pushed,
-            dl_out.stats.layers_pushed,
-            stats.text_runs_painted,
-            stats.glyphs_rasterized,
-            stats.raster_ops,
-            dl_out.stats.display_list_bytes,
-            stats.pixel_buffer_bytes,
-            stats.peak_temporary_bytes
-        ),
+        text: summary,
         exit_code: 0,
     }
 }
 
 fn cmd_inspect_paint(args: &[String]) -> CommandOutput {
-    let (html, css, _out, width, height) = match parse_render_flags(args, false) {
+    let parsed = match parse_render_flags(args, false) {
         Ok(v) => v,
         Err(msg) => {
             return CommandOutput {
@@ -621,6 +776,7 @@ fn cmd_inspect_paint(args: &[String]) -> CommandOutput {
             };
         }
     };
+    let (html, css, width, height) = (parsed.html, parsed.css, parsed.width, parsed.height);
     let vp = Viewport {
         width: width as f32,
         height: height as f32,
@@ -686,7 +842,7 @@ fn format_help() -> String {
          Commands:\n\
          \x20 --version, version                         Print engine version and active phase\n\
          \x20 info                                       Print subsystem status and default resource limits\n\
-         \x20 self-check                                 Verify Phase 1-6 invariants end-to-end\n\
+         \x20 self-check                                 Verify Phase 1-7 invariants end-to-end\n\
          \x20 parse-html <html>                          Parse an HTML snippet and print its tree\n\
          \x20 parse-fragment <ctx> <html>                Parse an HTML fragment into a DocumentFragment\n\
          \x20 parse-css <css>                            Parse a CSS stylesheet and print rules & specificity\n\
@@ -696,8 +852,9 @@ fn format_help() -> String {
          \x20 inspect-layout <html> <css>                Inspect Box Tree, Fragment Tree, and memory metrics\n\
          \x20 inspect-paint <html> <css> [--width W] [--height H]\n\
          \x20                                            Inspect DisplayList, stacking contexts, and paint stats\n\
-         \x20 render <html> <css> --output <file.png> [--width W] [--height H]\n\
-         \x20                                            Render HTML+CSS headlessly to a PNG image\n\
+         \x20 gpu-info                                   Enumerate GPU adapters, backends, and capabilities\n\
+         \x20 render <html> <css> --output <file.png> [--backend cpu|gpu|auto] [--adapter auto|high-power|low-power|software] [--width W] [--height H]\n\
+         \x20                                            Render HTML+CSS headlessly via CPU or wgpu GPU backend\n\
          \x20 --help, help                               Show this help message\n",
     )
 }
@@ -714,7 +871,7 @@ fn format_info() -> String {
     let _ = writeln!(out);
     let _ = writeln!(out, "Subsystems:");
     let _ = writeln!(out, "  helix-core     : Active (Phase 1)");
-    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-6 CLI)");
+    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-7 CLI)");
     let _ = writeln!(out, "  helix-html     : Active (Phase 2)");
     let _ = writeln!(out, "  helix-dom      : Active (Phase 3)");
     let _ = writeln!(out, "  helix-events   : Active (Phase 3)");
@@ -722,7 +879,7 @@ fn format_info() -> String {
     let _ = writeln!(out, "  helix-style    : Active (Phase 4)");
     let _ = writeln!(out, "  helix-layout   : Active (Phase 5)");
     let _ = writeln!(out, "  helix-paint    : Active (Phase 6)");
-    let _ = writeln!(out, "  helix-gpu      : Planned (Phase 7)");
+    let _ = writeln!(out, "  helix-gpu      : Active (Phase 7)");
     let _ = writeln!(out, "  helix-js       : Planned (Phase 8-9)");
     let _ = writeln!(out, "  helix-network  : Planned (Phase 10)");
     let _ = writeln!(out, "  helix-fetch    : Planned (Phase 10)");
@@ -827,6 +984,39 @@ fn format_info() -> String {
         out,
         "  max_raster_ops           : {}",
         paint_limits.max_raster_ops
+    );
+    let gpu_limits = GpuLimits::default();
+    let _ = writeln!(out);
+    let _ = writeln!(out, "Default GpuLimits:");
+    let _ = writeln!(
+        out,
+        "  max_texture_dimension    : {}",
+        gpu_limits.max_texture_dimension
+    );
+    let _ = writeln!(
+        out,
+        "  max_texture_count        : {}",
+        gpu_limits.max_texture_count
+    );
+    let _ = writeln!(
+        out,
+        "  max_gpu_memory_bytes     : {}",
+        gpu_limits.max_gpu_memory_bytes
+    );
+    let _ = writeln!(
+        out,
+        "  max_draw_calls           : {}",
+        gpu_limits.max_draw_calls
+    );
+    let _ = writeln!(
+        out,
+        "  max_layers               : {}",
+        gpu_limits.max_layers
+    );
+    let _ = writeln!(
+        out,
+        "  max_readback_bytes       : {}",
+        gpu_limits.max_readback_bytes
     );
     out
 }
@@ -1150,8 +1340,34 @@ pub fn run_self_check() -> Result<String, String> {
         ));
     }
 
+    // 14. GpuLimits + PaintBackendEngine CPU/Auto check
+    let gpu_lim = GpuLimits::default();
+    let (bpr, _) = gpu_lim
+        .check_readback_size(10, 4)
+        .map_err(|e| e.to_string())?;
+    if bpr != 256 {
+        return Err(String::from("GPU readback 256-byte alignment check failed"));
+    }
+    let mut engine = PaintBackendEngine::new(GpuContextConfig::default());
+    let cpu_check = engine
+        .render(
+            RenderBackendChoice::Cpu,
+            &txt_dl.display_list,
+            120,
+            40,
+            Color::WHITE,
+            &FixedMetricsBitmapShaper::default(),
+            PaintLimits::default(),
+        )
+        .map_err(|e| e.to_string())?;
+    if cpu_check.active_backend != ActiveBackend::Cpu {
+        return Err(String::from(
+            "PaintBackendEngine CPU selection check failed",
+        ));
+    }
+
     Ok(String::from(
-        "Helix Engine Phase 1-6 self-check: PASS (13/13 core+DOM+events+CSS+style+layout+paint checks verified)\n",
+        "Helix Engine Phase 1-7 self-check: PASS (14/14 core+DOM+events+CSS+style+layout+paint+gpu checks verified)\n",
     ))
 }
 
@@ -1160,11 +1376,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_flag_and_subcommand_report_phase_six() {
+    fn version_flag_and_subcommand_report_phase_seven() {
         let out_flag = run_cli(["--version"]);
         assert_eq!(out_flag.exit_code, 0);
         assert!(out_flag.text.contains("helix-engine 0.1.0"));
-        assert!(out_flag.text.contains("Phase 6"));
+        assert!(out_flag.text.contains("Phase 7"));
 
         let out_cmd = run_cli(["version"]);
         assert_eq!(out_cmd, out_flag);
@@ -1268,6 +1484,8 @@ mod tests {
             "render",
             "<div id=\"a\">Helix</div>",
             "body{margin:0;background:#0f172a}#a{width:120px;height:48px;background:#38bdf8;border-radius:8px;color:#0f172a;padding:8px}",
+            "--backend",
+            "cpu",
             "--output",
             &path_str,
             "--width",
@@ -1276,6 +1494,7 @@ mod tests {
             "80",
         ]);
         assert_eq!(render.exit_code, 0, "stderr={}", render.text);
+        assert!(render.text.contains("backend=Cpu"));
         let bytes = std::fs::read(&out_path).expect("rendered png exists");
         assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
         let decoded = decode_png(&bytes, PaintLimits::default()).expect("valid png");
@@ -1283,6 +1502,22 @@ mod tests {
         let _ = std::fs::remove_file(&out_path);
 
         assert_eq!(run_cli(["render", "<div></div>", ""]).exit_code, 2);
+        assert_eq!(
+            run_cli([
+                "render",
+                "<div></div>",
+                "",
+                "--backend",
+                "bogus",
+                "--output",
+                &path_str
+            ])
+            .exit_code,
+            2
+        );
+        let gpu_info = run_cli(["gpu-info"]);
+        assert_eq!(gpu_info.exit_code, 0);
+        assert!(gpu_info.text.contains("Discovered GPU adapters:"));
     }
 
     #[test]
@@ -1293,8 +1528,10 @@ mod tests {
         assert!(out.text.contains("helix-style    : Active (Phase 4)"));
         assert!(out.text.contains("helix-layout   : Active (Phase 5)"));
         assert!(out.text.contains("helix-paint    : Active (Phase 6)"));
+        assert!(out.text.contains("helix-gpu      : Active (Phase 7)"));
         assert!(out.text.contains("max_layout_nodes"));
         assert!(out.text.contains("max_display_items"));
+        assert!(out.text.contains("max_gpu_memory_bytes"));
         assert!(out.text.contains("Planned"));
         assert!(out.text.contains("max_dom_depth"));
     }
