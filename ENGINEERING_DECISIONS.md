@@ -240,3 +240,62 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: Preserves compact memory footprint for typical block/inline elements (`Option<Box<T>>` is 8 bytes when absent) and keeps all Phase 1–4 APIs 100% backwards-compatible.
 - **Trade-offs**: Elements that explicitly set flex or inset properties pay one small boxed allocation.
 - **Testing Requirements**: Unit tests for all new longhands, shorthands (`flex`, `flex-flow`, `gap`, `inset`), and default accessor values.
+
+---
+
+## ADR-0016: Backend-Agnostic Immutable `DisplayList` and Zero-DOM-Dependency `helix-paint`
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Phase 6 must turn layout output into pixels on CPU today and support GPU rendering (`wgpu`) in Phase 7 without coupling painting logic to DOM internals or layout algorithms.
+- **Relevant Specification**: CSS 2.2 §9.9 & Appendix E (Stacking Contexts / Painting Order).
+- **Selected Approach**: Create `crates/helix-paint` consuming strictly `(&helix_layout::BoxTree, &helix_layout::FragmentTree)` (no dependency on `helix-dom`, `helix-html`, or `helix-events`). Build a deterministic `StackingContextTree` and emit an owned, immutable `DisplayList` of `PaintCommand`s consumable by both Phase 6's CPU `SoftwareRasterizer` and Phase 7's `wgpu` backend.
+- **Reasons**: Enforces clean layer separation, prevents DOM-lifetime leaks or dangling references, enables deterministic command inspection (`inspect-paint`), and avoids rebuilding paint logic for GPU acceleration.
+- **Trade-offs**: Text runs and font family vectors are copied into `DisplayList` so it remains self-contained and immutable after layout is dropped.
+- **Testing Requirements**: Display list ordering tests covering all 7 Appendix E phases, stacking context isolation, `opacity` layers, `visibility: hidden`, and clip culling.
+
+---
+
+## ADR-0017: Rare-Data `border-radius` Storage in `helix-css` and `helix-style`
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: CSS Backgrounds & Borders Level 3 rounded corners are required by Phase 6 painting, but adding 8 `ComputedLengthPercentage` fields directly inline would bloat `ResetStyle` for every rectangular element.
+- **Relevant Specification**: CSS Backgrounds and Borders Level 3 §5.1 (`border-radius`) & §5.5 (Corner Overlap).
+- **Selected Approach**: Add `PropertyId::{BorderTopLeftRadius, BorderTopRightRadius, BorderBottomRightRadius, BorderBottomLeftRadius}` and `ShorthandId::BorderRadius` (supporting 1–4 horizontal values and optional `/ 1–4` vertical values, rejecting negatives) in `helix-css`, and store `pub border_radius: Option<Box<[[ComputedLengthPercentage; 2]; 4]>>` in `helix-style::ResetStyle` with `ComputedStyle::border_radius()` returning `&ZERO_BORDER_RADIUS` when `None`.
+- **Reasons**: Keeps `ResetStyle` compact (`Option<Box<T>>` is 8 bytes when absent) and maintains 100% backward compatibility for Phases 1–5.
+- **Trade-offs**: Elements specifying `border-radius` allocate one small boxed 64-byte array.
+- **Testing Requirements**: Unit tests for 1–4 value shorthand expansion, elliptical `/` syntax, negative rejection, percentage & `em`/`rem` resolution, and CSS-wide keywords.
+
+---
+
+## ADR-0018: Adopting `parley 0.14` + `swash 0.2` Behind Isolated Adapter & Unified `TextMeasurer`
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Layout measurement and Paint glyph rendering must agree on glyph advances, font metrics, and line heights, while supporting real OpenType shaping, kerning, ligatures, font fallback, and Unicode text without leaking third-party types across the workspace.
+- **Relevant Specification**: CSS Inline Layout Level 3, CSS Text Level 3.
+- **Available Approaches**:
+  1. Keep only `FixedMetricsTextMeasurer` bitmap text (no real shaping).
+  2. Expose `parley` types across `helix-layout` and `helix-paint`.
+  3. Add backwards-compatible default methods (`font_metrics_with_family`, `measure_advance_with_family`) to `helix_layout::TextMeasurer`, and encapsulate `parley = "0.14"` + `swash = "0.2"` inside `helix-paint::text::ParleyTextShaper` implementing both `helix_layout::TextMeasurer` and `helix_paint::TextShaper`.
+- **Selected Approach**: Option 3, while retaining `FixedMetricsBitmapShaper` for deterministic font-independent unit testing.
+- **Reasons**: Both `parley` (`0.14.0`, MSRV `1.96`) and `swash` (`0.2.11`) are dual-licensed `Apache-2.0 OR MIT`, pure Rust, and actively maintained. Keeping them behind `ParleyTextShaper` prevents ecosystem lock-in and guarantees Layout and Paint use the exact same font matching and shaping pipeline.
+- **Trade-offs**: Increases initial compile time and dependency count for `helix-paint`; full Unicode BiDi reordering across split inline runs remains future work.
+- **Testing Requirements**: Advance-width consistency test between `TextMeasurer` and `TextShaper`, plus real anti-aliased ASCII/Unicode glyph pixel tests.
+
+---
+
+## ADR-0019: Independent Pure-Rust CPU Software Rasterizer and Encapsulated `png 0.18` Codec
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Phase 6 requires a real, `#![forbid(unsafe_code)]`, deterministic CPU software rasterizer and headless PNG exporter without relying on external browser engines or unsafe global allocators.
+- **Relevant Specification**: CSS Backgrounds and Borders Level 3, CSS Compositing and Blending Level 1, PNG (ISO/IEC 15948).
+- **Available Approaches**:
+  1. Adopt `tiny-skia` (`0.12.0`, `BSD-3-Clause`) for 2D rasterization.
+  2. Build an independent pure-Rust `#![forbid(unsafe_code)]` CPU rasterizer inside `helix-paint::raster`, and adopt `png = "0.18"` (`MIT OR Apache-2.0`) strictly inside `helix-paint::png_codec`.
+- **Selected Approach**: Option 2.
+- **Reasons**: CSS boxes, rounded-rectangle SDF masks, diagonal mitered 4-side borders, clip stacks, and Porter-Duff `source-over` compositing are compact, deterministic, and directly auditable against W3C specs. `png 0.18` provides mature, OSS-Fuzz-hardened pure-Rust DEFLATE/CRC32/PNG coding without reinventing compression.
+- **Trade-offs**: General-purpose Bézier path rasterization (needed later for `<svg>` / `clip-path`) is deferred until required.
+- **Testing Requirements**: Exact pixel boundary tests, nested clip tests, Porter-Duff alpha tests, opacity group layer tests, rounded-rect & 4-color mitered border tests, PNG lossless round-trip tests, and analytical reference pixel-diff tests.

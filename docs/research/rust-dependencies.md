@@ -18,9 +18,11 @@ Every candidate crate is evaluated on:
 | Crate | Observed Version | License | Architectural Role | Helix Classification | Notes / Rationale |
 |-------|------------------|---------|--------------------|----------------------|-------------------|
 | `wgpu` | `31.0.1` | `MIT OR Apache-2.0` | Cross-platform GPU abstraction (WebGPU/Vulkan/DX12/Metal) | **Candidate (Phase 7)** | Strong fit for `helix-gpu`; avoids raw per-OS GPU API maintenance. Heavy compile — keep out of Phase 1–6 builds. |
-| `tiny-skia` | `0.12.0` | `BSD-3-Clause` | Pure-Rust 2D software path rasterizer | **Candidate (Phase 6)** | Evaluate for `helix-paint` anti-aliased paths/fills vs custom minimal rasterizer. |
-| `cosmic-text` | `0.19.0` | `MIT` | Pure-Rust text shaping, BiDi, font fallback, layout | **Alternative (Deferred)** | Editor/terminal oriented (`fontdb`/`ttf-parser`/`harfrust`/`swash`); `parley` preferred for web inline boxes (ADR-0014). |
-| `parley` | `0.12.0` | `MIT OR Apache-2.0` | Rich text layout engine (Linebender ecosystem) | **Selected Candidate (Phase 6)** | Preferred behind `helix-layout::TextMeasurer` (`fontique`/`skrifa`/`harfrust`/`ICU4X`) when Phase 6 rasterization lands; deferred out of Phase 5 to keep builds fast on 7.63 GB RAM. |
+| `tiny-skia` | `0.12.0` | `BSD-3-Clause` | Pure-Rust 2D software path rasterizer | **Rejected (Phase 6)** | Helix implements an independent `#![forbid(unsafe_code)]` CPU software rasterizer directly against CSS geometry specs (ADR-0019). |
+| `cosmic-text` | `0.19.0` | `MIT` | Pure-Rust text shaping, BiDi, font fallback, layout | **Alternative (Deferred)** | Editor/terminal oriented (`fontdb`/`ttf-parser`/`harfrust`/`swash`); `parley` preferred for web inline boxes (ADR-0014, ADR-0018). |
+| `parley` | `0.14.0` | `MIT OR Apache-2.0` | Rich text layout & shaping (`fontique`/`skrifa`/`harfrust`/`ICU4X`) | **Adopted (Phase 6 — `helix-paint`)** | Encapsulated behind `ParleyTextShaper` adapter (ADR-0018); MSRV `1.96`, compatible with `rustc 1.100.1`. |
+| `swash` | `0.2.11` | `MIT OR Apache-2.0` | Pure-Rust glyph outline scaling & anti-aliased rasterization | **Adopted (Phase 6 — `helix-paint`)** | Encapsulated inside `ParleyTextShaper` to rasterize shaped glyphs to alpha coverage masks (ADR-0018). |
+| `png` | `0.18.1` | `MIT OR Apache-2.0` | Pure-Rust PNG encoder & decoder (image-rs, OSS-Fuzz tested) | **Adopted (Phase 6 — `helix-paint`)** | Encapsulated inside `helix-paint::png_codec` for headless PNG export & round-trip decoding (ADR-0019); MSRV `1.73`. |
 | `winit` | `0.30.13` | `Apache-2.0` | Cross-platform windowing & input events | **Candidate (Phase 6–7)** | Standard Rust windowing layer for `helix-browser` GUI mode. |
 | `softbuffer` | `0.4.8` | `MIT OR Apache-2.0` | Zero-GPU framebuffer presentation to `winit` windows | **Candidate (Phase 6)** | Lightweight bridge to display Phase 6 software renders before `wgpu`. |
 | `tokio` | `1.54.2` | `MIT` | Async I/O runtime | **Candidate (Phase 10)** | Industry-standard async runtime for `helix-network`. |
@@ -40,7 +42,7 @@ Every candidate crate is evaluated on:
 | `stylo` | *(workspace)* | `MPL-2.0` | Gecko/Servo CSS style engine | **Reference Only (Rejected)** | Tightly coupled engine subsystem; violates Helix independence goals. |
 | `taffy` | `0.4.x`+ | `MIT` | Standalone Flexbox/Grid layout library | **Reference Only (Rejected for Core)** | Layout engine is a core Helix subsystem (`helix-layout`) implemented independently. |
 
-## Current Active Dependencies (Phase 4)
+## Current Active Dependencies (Phase 6)
 
 | Crate | External Dependencies |
 |-------|-----------------------|
@@ -50,7 +52,9 @@ Every candidate crate is evaluated on:
 | `helix-dom` | **None** (pure `std` + local `helix-core`, `helix-events`, `helix-html`) |
 | `helix-css` | **None** (pure `std` + local `helix-core`) |
 | `helix-style` | **None** (pure `std` + local `helix-core`, `helix-css`, `helix-dom`, `helix-html`) |
-| `helix-browser` | **None** (pure `std` + local `helix-core`, `helix-events`, `helix-html`, `helix-dom`, `helix-css`, `helix-style`) |
+| `helix-layout` | **None** (pure `std` + local `helix-core`, `helix-css`, `helix-dom`, `helix-html`, `helix-style`) |
+| `helix-paint` | `parley = "0.14"`, `swash = "0.2"`, `png = "0.18"` (+ local `helix-core`, `helix-css`, `helix-style`, `helix-layout`) |
+| `helix-browser` | **None** directly (+ local `helix-core`, `helix-events`, `helix-html`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`) |
 
 ## Vendored Test Fixtures (Non-Runtime)
 

@@ -122,7 +122,8 @@ pub(crate) fn layout_inline_children(
         match &item_box.kind {
             BoxKind::TextRun(raw) => {
                 let style_key = TextStyleKey::from_style(&item_box.style);
-                let fm = measurer.font_metrics(style_key);
+                let families = &item_box.style.inherited.font_family;
+                let fm = measurer.font_metrics_with_family(style_key, families);
                 let can_wrap = allows_soft_wrap(item_box.style.inherited.white_space);
                 let segs = segment_text(raw, item_box.style.inherited.white_space);
                 for seg in segs {
@@ -137,7 +138,8 @@ pub(crate) fn layout_inline_children(
                                 // Collapse leading whitespace at start of a line box.
                                 continue;
                             }
-                            let w = measurer.measure_advance(&text, style_key);
+                            let w =
+                                measurer.measure_advance_with_family(&text, style_key, families);
                             if can_wrap
                                 && !collapsible
                                 && item_box.style.inherited.white_space
@@ -164,7 +166,8 @@ pub(crate) fn layout_inline_children(
                             }
                         }
                         TextSegment::Word(word) => {
-                            let w = measurer.measure_advance(&word, style_key);
+                            let w =
+                                measurer.measure_advance_with_family(&word, style_key, families);
                             if can_wrap && cur_x > 0.0 && cur_x + w > available_width {
                                 trim_trailing_collapsible(lines.last_mut());
                                 lines.push(Vec::new());
@@ -215,7 +218,10 @@ pub(crate) fn layout_inline_children(
     trim_trailing_collapsible(lines.last_mut());
 
     // Emit Line fragments & child fragments.
-    let container_fm = measurer.font_metrics(TextStyleKey::from_style(container_style));
+    let container_fm = measurer.font_metrics_with_family(
+        TextStyleKey::from_style(container_style),
+        &container_style.inherited.font_family,
+    );
     let align = container_style.inherited.text_align;
     let mut y_cursor = 0.0_f32;
 

@@ -173,3 +173,12 @@ impl Default for FlexBasisValue {
         Self::Size(SizeValue::Auto)
     }
 }
+
+/// CSS `border-*-radius` corner specification (`horizontal`, `vertical`).
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct BorderRadiusCorner {
+    /// Horizontal corner radius (`>= 0`).
+    pub horizontal: LengthPercentage,
+    /// Vertical corner radius (`>= 0`).
+    pub vertical: LengthPercentage,
+}

@@ -121,6 +121,14 @@ pub enum PropertyId {
     ZIndex,
     /// `vertical-align`
     VerticalAlign,
+    /// `border-top-left-radius`
+    BorderTopLeftRadius,
+    /// `border-top-right-radius`
+    BorderTopRightRadius,
+    /// `border-bottom-right-radius`
+    BorderBottomRightRadius,
+    /// `border-bottom-left-radius`
+    BorderBottomLeftRadius,
 }
 
 impl PropertyId {
@@ -186,6 +194,10 @@ impl PropertyId {
             "left" => Some(Self::Left),
             "z-index" => Some(Self::ZIndex),
             "vertical-align" => Some(Self::VerticalAlign),
+            "border-top-left-radius" => Some(Self::BorderTopLeftRadius),
+            "border-top-right-radius" => Some(Self::BorderTopRightRadius),
+            "border-bottom-right-radius" => Some(Self::BorderBottomRightRadius),
+            "border-bottom-left-radius" => Some(Self::BorderBottomLeftRadius),
             _ => None,
         }
     }
@@ -252,6 +264,10 @@ impl PropertyId {
             Self::Left => "left",
             Self::ZIndex => "z-index",
             Self::VerticalAlign => "vertical-align",
+            Self::BorderTopLeftRadius => "border-top-left-radius",
+            Self::BorderTopRightRadius => "border-top-right-radius",
+            Self::BorderBottomRightRadius => "border-bottom-right-radius",
+            Self::BorderBottomLeftRadius => "border-bottom-left-radius",
         }
     }
 
@@ -306,6 +322,8 @@ pub enum ShorthandId {
     Gap,
     /// `inset`
     Inset,
+    /// `border-radius`
+    BorderRadius,
 }
 
 impl ShorthandId {
@@ -328,6 +346,7 @@ impl ShorthandId {
             "flex-flow" => Some(Self::FlexFlow),
             "gap" => Some(Self::Gap),
             "inset" => Some(Self::Inset),
+            "border-radius" => Some(Self::BorderRadius),
             _ => None,
         }
     }
@@ -393,6 +412,12 @@ impl ShorthandId {
             Self::FlexFlow => &[P::FlexDirection, P::FlexWrap],
             Self::Gap => &[P::RowGap, P::ColumnGap],
             Self::Inset => &[P::Top, P::Right, P::Bottom, P::Left],
+            Self::BorderRadius => &[
+                P::BorderTopLeftRadius,
+                P::BorderTopRightRadius,
+                P::BorderBottomRightRadius,
+                P::BorderBottomLeftRadius,
+            ],
         }
     }
 }

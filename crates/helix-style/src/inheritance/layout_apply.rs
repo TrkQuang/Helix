@@ -9,6 +9,7 @@ use helix_css::{
 use crate::computed::{
     resolve_length, ComputedFlexBasis, ComputedLengthPercentage, ComputedLengthPercentageAuto,
     ComputedStyle, ComputedVerticalAlign, FlexStyle, ResetStyle, Viewport, AUTO_INSETS,
+    ZERO_BORDER_RADIUS,
 };
 use crate::inheritance::inherit::{effective_spec, Effective, ResolvedSlot};
 
@@ -209,5 +210,35 @@ pub(crate) fn apply_layout_reset_props(
             Effective::Inherit => reset.vertical_align = parent.vertical_align(),
             _ => reset.vertical_align = ComputedVerticalAlign::Baseline,
         }
+    }
+
+    let radius_ids = [
+        PropertyId::BorderTopLeftRadius,
+        PropertyId::BorderTopRightRadius,
+        PropertyId::BorderBottomRightRadius,
+        PropertyId::BorderBottomLeftRadius,
+    ];
+    if radius_ids.iter().any(|id| specs.contains_key(id)) {
+        let mut radii = ZERO_BORDER_RADIUS;
+        for (idx, id) in radius_ids.into_iter().enumerate() {
+            if let Some(slot) = specs.get(&id) {
+                match effective_spec(slot, id) {
+                    Effective::Value(SpecifiedValue::BorderRadiusCorner(c)) => {
+                        radii[idx][0] = ComputedLengthPercentage::from_specified(
+                            c.horizontal,
+                            elem_font,
+                            root_font,
+                            viewport,
+                        );
+                        radii[idx][1] = ComputedLengthPercentage::from_specified(
+                            c.vertical, elem_font, root_font, viewport,
+                        );
+                    }
+                    Effective::Inherit => radii[idx] = parent.border_radius()[idx],
+                    _ => {}
+                }
+            }
+        }
+        reset.border_radius = Some(Box::new(radii));
     }
 }

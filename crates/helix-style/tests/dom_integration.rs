@@ -95,3 +95,51 @@ fn bloom_filter_on_and_off_produce_identical_styles() {
     }
     assert!(on.stats.bloom_rejections >= 1);
 }
+
+#[test]
+fn resolves_border_radius_rare_data_units_inherit_and_initial() {
+    let doc = Document::parse_html(
+        r#"<div id="p"><div id="c"></div><div id="r"></div><div id="d"></div></div>"#,
+    )
+    .document;
+    let css = r"
+        #p { font-size: 20px; border-radius: 1em 50% / 10px 25%; }
+        #c { border-radius: inherit; }
+        #r { border-radius: 8px; border-top-left-radius: initial; }
+    ";
+    let map = StyleResolver::new()
+        .with_author_stylesheet(Stylesheet::parse(css))
+        .compute_document(&doc)
+        .unwrap();
+
+    let p = doc.get_element_by_id(doc.root(), "p").unwrap();
+    let c = doc.get_element_by_id(doc.root(), "c").unwrap();
+    let r = doc.get_element_by_id(doc.root(), "r").unwrap();
+    let d = doc.get_element_by_id(doc.root(), "d").unwrap();
+
+    let pr = map.get(&doc, p).unwrap().border_radius();
+    assert_eq!(pr[0][0], helix_style::ComputedLengthPercentage::Px(20.0));
+    assert_eq!(pr[0][1], helix_style::ComputedLengthPercentage::Px(10.0));
+    assert_eq!(
+        pr[1][0],
+        helix_style::ComputedLengthPercentage::Percentage(50.0)
+    );
+    assert_eq!(
+        pr[1][1],
+        helix_style::ComputedLengthPercentage::Percentage(25.0)
+    );
+    assert_eq!(map.get(&doc, c).unwrap().border_radius(), pr);
+    assert_eq!(
+        map.get(&doc, r).unwrap().border_radius()[0][0],
+        helix_style::ComputedLengthPercentage::ZERO
+    );
+    assert_eq!(
+        map.get(&doc, r).unwrap().border_radius()[1][0],
+        helix_style::ComputedLengthPercentage::Px(8.0)
+    );
+    assert!(map.get(&doc, d).unwrap().reset.border_radius.is_none());
+    assert_eq!(
+        map.get(&doc, d).unwrap().border_radius(),
+        &helix_style::ZERO_BORDER_RADIUS
+    );
+}

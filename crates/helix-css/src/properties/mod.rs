@@ -13,8 +13,8 @@ pub use declaration_value::{
     WhiteSpaceValue,
 };
 pub use layout_values::{
-    AlignContent, AlignItems, AlignSelf, FlexBasisValue, FlexDirection, FlexWrap, JustifyContent,
-    VerticalAlignValue, ZIndexValue,
+    AlignContent, AlignItems, AlignSelf, BorderRadiusCorner, FlexBasisValue, FlexDirection,
+    FlexWrap, JustifyContent, VerticalAlignValue, ZIndexValue,
 };
 pub use property_id::{PropertyId, ShorthandId};
 pub use registry::{PropertyMeta, PropertyRegistry};
@@ -153,5 +153,56 @@ mod tests {
         assert_eq!(ins.len(), 4);
         assert_eq!(ins[0].id, PropertyId::Top);
         assert_eq!(ins[1].id, PropertyId::Right);
+    }
+
+    #[test]
+    fn expands_border_radius_circular_elliptical_and_rejects_negative() {
+        let r1 = expand("border-radius: 12px");
+        assert_eq!(r1.len(), 4);
+        assert_eq!(r1[0].id, PropertyId::BorderTopLeftRadius);
+        assert_eq!(
+            r1[0].value,
+            ParsedPropertyValue::Specified(SpecifiedValue::BorderRadiusCorner(
+                BorderRadiusCorner {
+                    horizontal: crate::values::LengthPercentage::Length(Length::px(12.0)),
+                    vertical: crate::values::LengthPercentage::Length(Length::px(12.0)),
+                }
+            ))
+        );
+
+        let r2 = expand("border-radius: 10px 20px / 5px 15px 25px");
+        assert_eq!(r2.len(), 4);
+        assert_eq!(
+            r2[1].value,
+            ParsedPropertyValue::Specified(SpecifiedValue::BorderRadiusCorner(
+                BorderRadiusCorner {
+                    horizontal: crate::values::LengthPercentage::Length(Length::px(20.0)),
+                    vertical: crate::values::LengthPercentage::Length(Length::px(15.0)),
+                }
+            ))
+        );
+        assert_eq!(
+            r2[2].value,
+            ParsedPropertyValue::Specified(SpecifiedValue::BorderRadiusCorner(
+                BorderRadiusCorner {
+                    horizontal: crate::values::LengthPercentage::Length(Length::px(10.0)),
+                    vertical: crate::values::LengthPercentage::Length(Length::px(25.0)),
+                }
+            ))
+        );
+
+        let bad = parse_declaration_list("border-radius: -4px", CssLimits::default());
+        assert!(PropertyRegistry::parse_and_expand(
+            &bad.declarations[0].name,
+            &bad.declarations[0].value
+        )
+        .is_none());
+        let bad_slash =
+            parse_declaration_list("border-radius: 4px / 2px / 1px", CssLimits::default());
+        assert!(PropertyRegistry::parse_and_expand(
+            &bad_slash.declarations[0].name,
+            &bad_slash.declarations[0].value
+        )
+        .is_none());
     }
 }

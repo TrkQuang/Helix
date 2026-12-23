@@ -5,8 +5,8 @@ use crate::properties::declaration_value::{
     ExpandedDeclaration, ParsedPropertyValue, SizeValue, SpecifiedValue,
 };
 use crate::properties::layout_values::{
-    AlignContent, AlignItems, AlignSelf, FlexBasisValue, FlexDirection, FlexWrap, JustifyContent,
-    VerticalAlignValue, ZIndexValue,
+    AlignContent, AlignItems, AlignSelf, BorderRadiusCorner, FlexBasisValue, FlexDirection,
+    FlexWrap, JustifyContent, VerticalAlignValue, ZIndexValue,
 };
 use crate::properties::property_id::PropertyId;
 use crate::tokenizer::{Token, TokenKind};
@@ -343,4 +343,90 @@ pub(crate) fn expand_inset(parts: &[&ComponentValue]) -> Option<Vec<ExpandedDecl
             value: ParsedPropertyValue::Specified(SpecifiedValue::LengthPercentageAuto(l)),
         },
     ])
+}
+
+pub(crate) fn parse_border_radius_corner(parts: &[&ComponentValue]) -> Option<BorderRadiusCorner> {
+    match parts {
+        [single] => {
+            let v = parse_non_negative_lp(single)?;
+            Some(BorderRadiusCorner {
+                horizontal: v,
+                vertical: v,
+            })
+        }
+        [h, v] => Some(BorderRadiusCorner {
+            horizontal: parse_non_negative_lp(h)?,
+            vertical: parse_non_negative_lp(v)?,
+        }),
+        _ => None,
+    }
+}
+
+fn expand_radius_quad(parts: &[&ComponentValue]) -> Option<[LengthPercentage; 4]> {
+    match parts {
+        [a] => {
+            let v = parse_non_negative_lp(a)?;
+            Some([v, v, v, v])
+        }
+        [tlbr, trbl] => {
+            let a = parse_non_negative_lp(tlbr)?;
+            let b = parse_non_negative_lp(trbl)?;
+            Some([a, b, a, b])
+        }
+        [tl, trbl, br] => {
+            let a = parse_non_negative_lp(tl)?;
+            let b = parse_non_negative_lp(trbl)?;
+            let c = parse_non_negative_lp(br)?;
+            Some([a, b, c, b])
+        }
+        [tl, tr, br, bl] => Some([
+            parse_non_negative_lp(tl)?,
+            parse_non_negative_lp(tr)?,
+            parse_non_negative_lp(br)?,
+            parse_non_negative_lp(bl)?,
+        ]),
+        _ => None,
+    }
+}
+
+/// Expands `border-radius` shorthand (1–4 values, optional `/ 1–4` vertical radii)
+/// per CSS Backgrounds and Borders Level 3 §5.1.
+pub(crate) fn expand_border_radius(parts: &[&ComponentValue]) -> Option<Vec<ExpandedDeclaration>> {
+    let slash_pos = parts.iter().position(|cv| {
+        matches!(
+            cv,
+            ComponentValue::Token(Token {
+                kind: TokenKind::Delim('/'),
+                ..
+            })
+        )
+    });
+    let (h_vals, v_vals) = if let Some(idx) = slash_pos {
+        let h = expand_radius_quad(&parts[..idx])?;
+        let v = expand_radius_quad(&parts[idx + 1..])?;
+        (h, v)
+    } else {
+        let h = expand_radius_quad(parts)?;
+        (h, h)
+    };
+    let ids = [
+        PropertyId::BorderTopLeftRadius,
+        PropertyId::BorderTopRightRadius,
+        PropertyId::BorderBottomRightRadius,
+        PropertyId::BorderBottomLeftRadius,
+    ];
+    Some(
+        ids.into_iter()
+            .enumerate()
+            .map(|(i, id)| ExpandedDeclaration {
+                id,
+                value: ParsedPropertyValue::Specified(SpecifiedValue::BorderRadiusCorner(
+                    BorderRadiusCorner {
+                        horizontal: h_vals[i],
+                        vertical: v_vals[i],
+                    },
+                )),
+            })
+            .collect(),
+    )
 }

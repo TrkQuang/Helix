@@ -19,7 +19,7 @@ pub use cascade::{
 pub use computed::{
     resolve_length, ComputedFlexBasis, ComputedLengthPercentage, ComputedLengthPercentageAuto,
     ComputedLineHeight, ComputedSize, ComputedStyle, ComputedVerticalAlign, FlexStyle,
-    InheritedStyle, ResetStyle, Viewport, AUTO_INSETS,
+    InheritedStyle, ResetStyle, Viewport, AUTO_INSETS, ZERO_BORDER_RADIUS,
 };
 pub use diagnostics::StyleStats;
 pub use inheritance::compute_style;

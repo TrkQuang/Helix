@@ -89,7 +89,12 @@ impl IntrinsicCache {
 
         let result = if let BoxKind::TextRun(text) = &layout_box.kind {
             let style_key = TextStyleKey::from_style(&layout_box.style);
-            measure_text_intrinsic(text, style_key, measurer)
+            measure_text_intrinsic(
+                text,
+                style_key,
+                &layout_box.style.inherited.font_family,
+                measurer,
+            )
         } else {
             let pad = resolve_padding(&layout_box.style, None);
             let brd = resolve_border(&layout_box.style);
@@ -200,6 +205,7 @@ impl IntrinsicCache {
 fn measure_text_intrinsic(
     raw: &str,
     style: TextStyleKey,
+    families: &[String],
     measurer: &dyn TextMeasurer,
 ) -> IntrinsicSizes {
     let segs = segment_text(raw, style.white_space);
@@ -211,13 +217,13 @@ fn measure_text_intrinsic(
     for seg in segs {
         match seg {
             TextSegment::Word(w) => {
-                let adv = measurer.measure_advance(&w, style);
+                let adv = measurer.measure_advance_with_family(&w, style, families);
                 max_word = max_word.max(adv);
                 cur_line += adv;
                 max_line = max_line.max(cur_line);
             }
             TextSegment::Space { text, .. } => {
-                let adv = measurer.measure_advance(&text, style);
+                let adv = measurer.measure_advance_with_family(&text, style, families);
                 cur_line += adv;
                 max_line = max_line.max(cur_line);
             }

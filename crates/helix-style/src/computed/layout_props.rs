@@ -69,6 +69,10 @@ impl Default for FlexStyle {
 /// Default `auto` insets `[top, right, bottom, left]`.
 pub const AUTO_INSETS: [ComputedLengthPercentageAuto; 4] = [ComputedLengthPercentageAuto::Auto; 4];
 
+/// Default zero `border-radius` `[tl, tr, br, bl]` where each corner is `[horizontal, vertical]`.
+pub const ZERO_BORDER_RADIUS: [[ComputedLengthPercentage; 2]; 4] =
+    [[ComputedLengthPercentage::ZERO; 2]; 4];
+
 /// Computed `vertical-align` value.
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub enum ComputedVerticalAlign {

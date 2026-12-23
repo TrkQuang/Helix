@@ -288,6 +288,8 @@ pub enum SpecifiedValue {
     ZIndex(crate::properties::layout_values::ZIndexValue),
     /// `vertical-align`
     VerticalAlign(crate::properties::layout_values::VerticalAlignValue),
+    /// `border-*-radius` corner (`horizontal`, `vertical`)
+    BorderRadiusCorner(crate::properties::layout_values::BorderRadiusCorner),
 }
 
 /// Outcome of parsing a CSS declaration value before `var()` substitution.

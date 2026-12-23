@@ -415,6 +415,12 @@ fn parse_longhand(id: PropertyId, values: &[ComponentValue]) -> Option<ParsedPro
                 parts[0],
             )?)
         }
+        PropertyId::BorderTopLeftRadius
+        | PropertyId::BorderTopRightRadius
+        | PropertyId::BorderBottomRightRadius
+        | PropertyId::BorderBottomLeftRadius => SpecifiedValue::BorderRadiusCorner(
+            crate::properties::layout_parse::parse_border_radius_corner(&parts)?,
+        ),
     };
     Some(ParsedPropertyValue::Specified(specified))
 }
@@ -776,5 +782,6 @@ fn expand_shorthand(
         ShorthandId::FlexFlow => crate::properties::layout_parse::expand_flex_flow(&parts),
         ShorthandId::Gap => crate::properties::layout_parse::expand_gap(&parts),
         ShorthandId::Inset => crate::properties::layout_parse::expand_inset(&parts),
+        ShorthandId::BorderRadius => crate::properties::layout_parse::expand_border_radius(&parts),
     }
 }

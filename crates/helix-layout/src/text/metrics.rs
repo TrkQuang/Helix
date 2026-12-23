@@ -54,6 +54,25 @@ pub trait TextMeasurer {
 
     /// Returns the horizontal advance width of a single Unicode scalar value.
     fn char_advance(&self, ch: char, style: TextStyleKey) -> f32;
+
+    /// Returns vertical metrics for `style` resolved against CSS `font-family` candidates.
+    ///
+    /// Defaults to [`Self::font_metrics`] for backwards compatibility.
+    fn font_metrics_with_family(&self, style: TextStyleKey, _families: &[String]) -> FontMetrics {
+        self.font_metrics(style)
+    }
+
+    /// Returns horizontal advance width of `text` under `style` and CSS `font-family` candidates.
+    ///
+    /// Defaults to [`Self::measure_advance`] for backwards compatibility.
+    fn measure_advance_with_family(
+        &self,
+        text: &str,
+        style: TextStyleKey,
+        _families: &[String],
+    ) -> f32 {
+        self.measure_advance(text, style)
+    }
 }
 
 /// Deterministic headless text measurer for reproducible Phase 5 tests & benchmarks.

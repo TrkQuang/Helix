@@ -8,7 +8,9 @@ use helix_css::{
     VisibilityValue, WhiteSpaceValue,
 };
 
-use crate::computed::layout_props::{ComputedVerticalAlign, FlexStyle, AUTO_INSETS};
+use crate::computed::layout_props::{
+    ComputedVerticalAlign, FlexStyle, AUTO_INSETS, ZERO_BORDER_RADIUS,
+};
 use crate::computed::length::{
     ComputedLengthPercentage, ComputedLengthPercentageAuto, ComputedLineHeight, ComputedSize,
 };
@@ -100,6 +102,8 @@ pub struct ResetStyle {
     pub z_index: Option<i32>,
     /// `vertical-align` (initial: `Baseline`).
     pub vertical_align: ComputedVerticalAlign,
+    /// Rare-data `border-radius` `[tl, tr, br, bl]` each `[horizontal, vertical]`.
+    pub border_radius: Option<Box<[[ComputedLengthPercentage; 2]; 4]>>,
 }
 
 impl Default for ResetStyle {
@@ -127,6 +131,7 @@ impl Default for ResetStyle {
             insets: None,
             z_index: None,
             vertical_align: ComputedVerticalAlign::Baseline,
+            border_radius: None,
         }
     }
 }
@@ -293,5 +298,13 @@ impl ComputedStyle {
     /// Returns computed `vertical-align`.
     pub fn vertical_align(&self) -> ComputedVerticalAlign {
         self.reset.vertical_align
+    }
+
+    /// Returns computed `border-radius` `[tl, tr, br, bl]` (`[horizontal, vertical]`).
+    pub fn border_radius(&self) -> &[[ComputedLengthPercentage; 2]; 4] {
+        self.reset
+            .border_radius
+            .as_deref()
+            .unwrap_or(&ZERO_BORDER_RADIUS)
     }
 }
