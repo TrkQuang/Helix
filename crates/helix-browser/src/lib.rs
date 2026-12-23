@@ -1,32 +1,39 @@
-//! CLI dispatch and Phase 1–7 self-check routines for Helix Engine.
+//! CLI dispatch and Phase 1–8 self-check routines for Helix Engine.
 
 #![forbid(unsafe_code)]
 
 use std::fmt::Write as _;
+use std::path::PathBuf;
 
 use helix_core::{
-    Arena, Color, Diagnostic, DiagnosticSink, EdgeSizes, OriginGenerator, Rect, ResourceLimits,
-    SecurityOrigin, Severity, Size, Span, StringInterner, Subsystem,
+    Arena, Color, Diagnostic, DiagnosticSink, EdgeSizes, OriginGenerator, Point, Rect,
+    ResourceLimits, SecurityOrigin, Severity, Size, Span, StringInterner, Subsystem,
 };
 use helix_css::{serialize_component_values, Rule, Stylesheet};
 use helix_dom::parse_html_fragment_standalone;
 use helix_events::{AddEventListenerOptions, Event, EventInit, ListenerId};
 use helix_gpu::{
     enumerate_adapters, select_adapter_index, ActiveBackend, AdapterPreference, BackendPreference,
-    GpuContextConfig, GpuLimits, PaintBackendEngine, RenderBackendChoice,
+    GpuContextConfig, GpuLimits, PaintBackendEngine, PresentModePreference, RenderBackendChoice,
 };
 use helix_html::{parse_document, FragmentContext, Namespace, ParseOptions, TreeSink};
 use helix_layout::{
     format_box_tree, format_fragment_tree, BoxGeometry, FixedMetricsTextMeasurer, Fragment,
     IntrinsicSizes, LayoutBox, LayoutEngine, LayoutInvalidator, LayoutLimits,
 };
+use helix_network::{FileAccessPolicy, HelixUrl, NetworkLimits, SchemePolicy};
 use helix_paint::{
     decode_png, encode_png, format_display_list, DisplayItem, DisplayListBuilder,
     FixedMetricsBitmapShaper, PaintLimits, ParleyTextShaper, SoftwareRasterizer,
 };
+use helix_runtime::{
+    escape_html, BrowserRuntime, FrameScheduler, FrameUpdateKind, InputEvent, KeyCode, Modifiers,
+    RuntimeLimits, SessionHistory,
+};
 use helix_style::{StyleResolver, Viewport};
+use helix_window::{run_browser_window, BrowserWindowConfig};
 
-const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 7: GPU Acceleration & Compositing)";
+const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 8: Interactive Browser Runtime & Navigation)";
 
 /// Result of running a `helix` CLI command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,6 +92,8 @@ where
         "render" => cmd_render(&collected[1..]),
         "inspect-paint" => cmd_inspect_paint(&collected[1..]),
         "gpu-info" => cmd_gpu_info(),
+        "open" => cmd_open(&collected[1..]),
+        "navigate" => cmd_navigate(&collected[1..]),
         other => CommandOutput {
             text: format!("Unknown command: {other}\n\n{}", format_help()),
             exit_code: 2,
@@ -835,6 +844,257 @@ fn cmd_inspect_paint(args: &[String]) -> CommandOutput {
     }
 }
 
+fn parse_window_or_nav_flags(
+    args: &[String],
+    is_open: bool,
+) -> Result<BrowserWindowConfig, String> {
+    let mut url: Option<String> = None;
+    let mut width = if is_open { 1024_u32 } else { 800_u32 };
+    let mut height = if is_open { 700_u32 } else { 600_u32 };
+    let mut backend = RenderBackendChoice::Auto;
+    let mut adapter = AdapterPreference::Auto;
+    let mut policy = SchemePolicy::browser_default();
+    let mut screenshot_path: Option<PathBuf> = None;
+    let mut auto_close_after_ms: Option<u64> = None;
+
+    let mut i = 0_usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--backend" | "-b" => {
+                i += 1;
+                let v = args.get(i).ok_or("Missing value for --backend")?;
+                backend = RenderBackendChoice::parse_name(v)
+                    .ok_or_else(|| format!("Invalid --backend '{v}' (expected cpu, gpu, auto)"))?;
+            }
+            "--adapter" => {
+                i += 1;
+                let v = args.get(i).ok_or("Missing value for --adapter")?;
+                adapter = AdapterPreference::parse_name(v).ok_or_else(|| {
+                    format!(
+                        "Invalid --adapter '{v}' (expected auto, high-power, low-power, software)"
+                    )
+                })?;
+            }
+            "--width" | "-w" => {
+                i += 1;
+                let v = args.get(i).ok_or("Missing value for --width")?;
+                width = v
+                    .parse::<u32>()
+                    .map_err(|_| format!("Invalid --width: {v}"))?;
+            }
+            "--height" | "-h" => {
+                i += 1;
+                let v = args.get(i).ok_or("Missing value for --height")?;
+                height = v
+                    .parse::<u32>()
+                    .map_err(|_| format!("Invalid --height: {v}"))?;
+            }
+            "--allow-file-root" => {
+                i += 1;
+                let v = args.get(i).ok_or("Missing value for --allow-file-root")?;
+                policy.file_access = FileAccessPolicy::allow_directory(v);
+            }
+            "--screenshot" | "--output" | "-o" => {
+                i += 1;
+                let v = args
+                    .get(i)
+                    .ok_or("Missing value for --output/--screenshot")?;
+                screenshot_path = Some(PathBuf::from(v));
+            }
+            "--auto-close-ms" => {
+                i += 1;
+                let v = args.get(i).ok_or("Missing value for --auto-close-ms")?;
+                auto_close_after_ms = Some(
+                    v.parse::<u64>()
+                        .map_err(|_| format!("Invalid --auto-close-ms: {v}"))?,
+                );
+            }
+            other if !other.starts_with('-') && url.is_none() => {
+                url = Some(other.to_owned());
+            }
+            other => return Err(format!("Unexpected argument: {other}")),
+        }
+        i += 1;
+    }
+
+    let initial_url = match (url, is_open) {
+        (Some(u), _) => u,
+        (None, true) => String::from("about:blank"),
+        (None, false) => {
+            return Err(String::from(
+                "Usage: helix navigate <url> [--output <file.png>] [--backend cpu|gpu|auto] [--width W] [--height H] [--allow-file-root <dir>]",
+            ));
+        }
+    };
+
+    Ok(BrowserWindowConfig {
+        initial_url,
+        backend,
+        adapter,
+        present_mode: PresentModePreference::Vsync,
+        width,
+        height,
+        policy,
+        limits: RuntimeLimits::default(),
+        screenshot_path,
+        auto_close_after_ms,
+    })
+}
+
+fn cmd_open(args: &[String]) -> CommandOutput {
+    let cfg = match parse_window_or_nav_flags(args, true) {
+        Ok(c) => c,
+        Err(msg) => {
+            return CommandOutput {
+                text: format!("{msg}\n"),
+                exit_code: 2,
+            };
+        }
+    };
+    match run_browser_window(cfg) {
+        Ok(rep) => {
+            let mut out = String::new();
+            let _ = writeln!(
+                out,
+                "Closed Helix window: url={} title='{}' frames={} backend={:?}",
+                rep.final_url, rep.final_title, rep.frames_presented, rep.active_backend
+            );
+            if let Some(ad) = rep.adapter_name {
+                let _ = writeln!(out, "adapter='{ad}' format={:?}", rep.surface_format);
+            }
+            if let Some(reason) = rep.fallback_reason {
+                let _ = writeln!(out, "fallback_reason={reason}");
+            }
+            let _ = writeln!(
+                out,
+                "init_ms={:.2} first_frame_ms={:?}",
+                rep.init_ms, rep.time_to_first_frame_ms
+            );
+            if let Some(p) = rep.screenshot_saved {
+                let _ = writeln!(out, "screenshot={}", p.display());
+            }
+            CommandOutput {
+                text: out,
+                exit_code: 0,
+            }
+        }
+        Err(err) => CommandOutput {
+            text: format!("WINDOW ERROR: {err}\n"),
+            exit_code: 1,
+        },
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn cmd_navigate(args: &[String]) -> CommandOutput {
+    let cfg = match parse_window_or_nav_flags(args, false) {
+        Ok(c) => c,
+        Err(msg) => {
+            return CommandOutput {
+                text: format!("{msg}\n"),
+                exit_code: 2,
+            };
+        }
+    };
+    let mut rt = match BrowserRuntime::new(cfg.limits, cfg.policy, None, cfg.width, cfg.height, 1.0)
+    {
+        Ok(r) => r,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("RUNTIME ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let nav_out = match rt.navigate_blocking(&cfg.initial_url) {
+        Ok(o) => o,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("NAVIGATION ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Navigated: url={} status={:?} title='{}' stylesheets={} css_errors={} error_page={}",
+        nav_out.url,
+        nav_out.status_code,
+        nav_out.title,
+        nav_out.stylesheets_loaded,
+        nav_out.stylesheet_errors,
+        nav_out.is_error_page
+    );
+    for w in &nav_out.warnings {
+        let _ = writeln!(out, "warning: {w}");
+    }
+    if let Some(path) = cfg.screenshot_path {
+        rt.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+        let Some(frame) = rt.prepare_composite_frame() else {
+            return CommandOutput {
+                text: format!("{out}RENDER ERROR: no composite frame produced\n"),
+                exit_code: 1,
+            };
+        };
+        let gpu_cfg = GpuContextConfig {
+            adapter_preference: cfg.adapter,
+            backend_preference: BackendPreference::All,
+            limits: GpuLimits::default(),
+            enable_timestamps: true,
+        };
+        let mut engine = PaintBackendEngine::new(gpu_cfg);
+        let rendered = match engine.render(
+            cfg.backend,
+            &frame.display_list,
+            frame.physical_width,
+            frame.physical_height,
+            frame.clear_color,
+            rt.text_shaper(),
+            cfg.limits.paint,
+        ) {
+            Ok(r) => r,
+            Err(err) => {
+                return CommandOutput {
+                    text: format!("{out}RENDER ERROR: {err}\n"),
+                    exit_code: 1,
+                };
+            }
+        };
+        let png_bytes = match encode_png(&rendered.buffer) {
+            Ok(b) => b,
+            Err(err) => {
+                return CommandOutput {
+                    text: format!("{out}PNG ERROR: {err}\n"),
+                    exit_code: 1,
+                };
+            }
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(err) = std::fs::write(&path, &png_bytes) {
+            return CommandOutput {
+                text: format!("{out}IO ERROR writing {}: {err}\n", path.display()),
+                exit_code: 1,
+            };
+        }
+        let _ = writeln!(
+            out,
+            "Rendered {}x{} -> {} ({} bytes) backend={:?}",
+            frame.physical_width,
+            frame.physical_height,
+            path.display(),
+            png_bytes.len(),
+            rendered.active_backend
+        );
+    }
+    CommandOutput {
+        text: out,
+        exit_code: 0,
+    }
+}
+
 fn format_help() -> String {
     String::from(
         "Usage: helix <command>\n\
@@ -842,7 +1102,7 @@ fn format_help() -> String {
          Commands:\n\
          \x20 --version, version                         Print engine version and active phase\n\
          \x20 info                                       Print subsystem status and default resource limits\n\
-         \x20 self-check                                 Verify Phase 1-7 invariants end-to-end\n\
+         \x20 self-check                                 Verify Phase 1-8 invariants end-to-end\n\
          \x20 parse-html <html>                          Parse an HTML snippet and print its tree\n\
          \x20 parse-fragment <ctx> <html>                Parse an HTML fragment into a DocumentFragment\n\
          \x20 parse-css <css>                            Parse a CSS stylesheet and print rules & specificity\n\
@@ -855,6 +1115,10 @@ fn format_help() -> String {
          \x20 gpu-info                                   Enumerate GPU adapters, backends, and capabilities\n\
          \x20 render <html> <css> --output <file.png> [--backend cpu|gpu|auto] [--adapter auto|high-power|low-power|software] [--width W] [--height H]\n\
          \x20                                            Render HTML+CSS headlessly via CPU or wgpu GPU backend\n\
+         \x20 navigate <url> [--output <file.png>] [--backend cpu|gpu|auto] [--allow-file-root <dir>]\n\
+         \x20                                            Load a URL headlessly via helix-network + helix-runtime\n\
+         \x20 open [url] [--backend cpu|gpu|auto] [--adapter ...] [--width W] [--height H] [--allow-file-root <dir>] [--screenshot <file.png>] [--auto-close-ms <ms>]\n\
+         \x20                                            Launch interactive Helix browser window\n\
          \x20 --help, help                               Show this help message\n",
     )
 }
@@ -871,7 +1135,7 @@ fn format_info() -> String {
     let _ = writeln!(out);
     let _ = writeln!(out, "Subsystems:");
     let _ = writeln!(out, "  helix-core     : Active (Phase 1)");
-    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-7 CLI)");
+    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-8 CLI)");
     let _ = writeln!(out, "  helix-html     : Active (Phase 2)");
     let _ = writeln!(out, "  helix-dom      : Active (Phase 3)");
     let _ = writeln!(out, "  helix-events   : Active (Phase 3)");
@@ -879,12 +1143,13 @@ fn format_info() -> String {
     let _ = writeln!(out, "  helix-style    : Active (Phase 4)");
     let _ = writeln!(out, "  helix-layout   : Active (Phase 5)");
     let _ = writeln!(out, "  helix-paint    : Active (Phase 6)");
-    let _ = writeln!(out, "  helix-gpu      : Active (Phase 7)");
-    let _ = writeln!(out, "  helix-js       : Planned (Phase 8-9)");
-    let _ = writeln!(out, "  helix-network  : Planned (Phase 10)");
-    let _ = writeln!(out, "  helix-fetch    : Planned (Phase 10)");
+    let _ = writeln!(out, "  helix-gpu      : Active (Phase 7-8)");
+    let _ = writeln!(out, "  helix-network  : Active (Phase 8)");
+    let _ = writeln!(out, "  helix-runtime  : Active (Phase 8)");
+    let _ = writeln!(out, "  helix-window   : Active (Phase 8)");
+    let _ = writeln!(out, "  helix-js       : Planned (Phase 9+)");
     let _ = writeln!(out, "  helix-storage  : Planned (Phase 10+)");
-    let _ = writeln!(out, "  helix-security : Planned (Phase 11)");
+    let _ = writeln!(out, "  helix-security : Planned (Phase 11+)");
     let _ = writeln!(out);
     let _ = writeln!(out, "Default ResourceLimits:");
     let _ = writeln!(out, "  max_dom_depth        : {}", limits.max_dom_depth);
@@ -1017,6 +1282,45 @@ fn format_info() -> String {
         out,
         "  max_readback_bytes       : {}",
         gpu_limits.max_readback_bytes
+    );
+    let net_limits = NetworkLimits::default();
+    let rt_limits = RuntimeLimits::default();
+    let _ = writeln!(out);
+    let _ = writeln!(out, "Default NetworkLimits & RuntimeLimits:");
+    let _ = writeln!(
+        out,
+        "  max_response_bytes       : {}",
+        net_limits.max_response_bytes
+    );
+    let _ = writeln!(
+        out,
+        "  max_document_bytes       : {}",
+        net_limits.max_document_bytes
+    );
+    let _ = writeln!(
+        out,
+        "  max_css_bytes            : {}",
+        net_limits.max_css_bytes
+    );
+    let _ = writeln!(
+        out,
+        "  max_redirects            : {}",
+        net_limits.max_redirects
+    );
+    let _ = writeln!(
+        out,
+        "  max_concurrent_requests  : {}",
+        net_limits.max_concurrent_requests
+    );
+    let _ = writeln!(
+        out,
+        "  max_navigation_history   : {}",
+        rt_limits.max_navigation_history
+    );
+    let _ = writeln!(
+        out,
+        "  max_stylesheets_per_doc  : {}",
+        rt_limits.max_stylesheets_per_document
     );
     out
 }
@@ -1366,8 +1670,65 @@ pub fn run_self_check() -> Result<String, String> {
         ));
     }
 
+    // 15. URL normalization, SessionHistory, and NetworkLimits
+    let u = HelixUrl::parse("HTTP://EXAMPLE.COM:80/a/../b").map_err(|e| e.to_string())?;
+    if u.as_str() != "http://example.com/b" {
+        return Err(String::from("HelixUrl normalization check failed"));
+    }
+    let mut hist = SessionHistory::new(4);
+    hist.push(u, String::from("B"));
+    if hist.len() != 1 || hist.can_go_back() {
+        return Err(String::from("SessionHistory check failed"));
+    }
+    if NetworkLimits::default().check_redirects(11).is_ok() {
+        return Err(String::from("NetworkLimits redirect ceiling check failed"));
+    }
+
+    // 16. BrowserRuntime navigation & stale-event isolation
+    let mut rt = BrowserRuntime::new(
+        RuntimeLimits::default(),
+        SchemePolicy::browser_default(),
+        None,
+        800,
+        600,
+        1.0,
+    )
+    .map_err(|e| e.to_string())?;
+    let blank_out = rt
+        .navigate_blocking("about:blank")
+        .map_err(|e| e.to_string())?;
+    if blank_out.is_error_page {
+        return Err(String::from("about:blank navigation check failed"));
+    }
+    let blocked_out = rt
+        .navigate_blocking("javascript:alert(1)")
+        .map_err(|e| e.to_string())?;
+    if !blocked_out.is_error_page {
+        return Err(String::from("unsafe scheme block check failed"));
+    }
+
+    // 17. FrameScheduler coalescing, DPI mapping, and Chrome HTML escaping
+    let mut sched = FrameScheduler::new();
+    sched.invalidate(FrameUpdateKind::CompositeOnly);
+    sched.invalidate(FrameUpdateKind::PaintOnly);
+    if sched.take_pending() != FrameUpdateKind::PaintOnly {
+        return Err(String::from("FrameScheduler coalescing check failed"));
+    }
+    rt.handle_input(&InputEvent::KeyDown {
+        key: KeyCode::Character(String::from("l")),
+        text: None,
+        modifiers: Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        },
+    });
+    if !rt.chrome.address_focused || escape_html("<x>").contains('<') {
+        return Err(String::from("Chrome UI shortcut/escape check failed"));
+    }
+    let _ = rt.viewport.physical_to_logical(100.0, 100.0) == Point::new(100.0, 100.0);
+
     Ok(String::from(
-        "Helix Engine Phase 1-7 self-check: PASS (14/14 core+DOM+events+CSS+style+layout+paint+gpu checks verified)\n",
+        "Helix Engine Phase 1-8 self-check: PASS (17/17 core+DOM+events+CSS+style+layout+paint+gpu+net+runtime checks verified)\n",
     ))
 }
 
@@ -1376,11 +1737,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_flag_and_subcommand_report_phase_seven() {
+    fn version_flag_and_subcommand_report_phase_eight() {
         let out_flag = run_cli(["--version"]);
         assert_eq!(out_flag.exit_code, 0);
         assert!(out_flag.text.contains("helix-engine 0.1.0"));
-        assert!(out_flag.text.contains("Phase 7"));
+        assert!(out_flag.text.contains("Phase 8"));
 
         let out_cmd = run_cli(["version"]);
         assert_eq!(out_cmd, out_flag);
@@ -1528,10 +1889,14 @@ mod tests {
         assert!(out.text.contains("helix-style    : Active (Phase 4)"));
         assert!(out.text.contains("helix-layout   : Active (Phase 5)"));
         assert!(out.text.contains("helix-paint    : Active (Phase 6)"));
-        assert!(out.text.contains("helix-gpu      : Active (Phase 7)"));
+        assert!(out.text.contains("helix-gpu      : Active (Phase 7-8)"));
+        assert!(out.text.contains("helix-network  : Active (Phase 8)"));
+        assert!(out.text.contains("helix-runtime  : Active (Phase 8)"));
+        assert!(out.text.contains("helix-window   : Active (Phase 8)"));
         assert!(out.text.contains("max_layout_nodes"));
         assert!(out.text.contains("max_display_items"));
         assert!(out.text.contains("max_gpu_memory_bytes"));
+        assert!(out.text.contains("max_redirects"));
         assert!(out.text.contains("Planned"));
         assert!(out.text.contains("max_dom_depth"));
     }

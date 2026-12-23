@@ -12,6 +12,7 @@ members = [
     "crates/helix-gpu",
     "crates/helix-network",
     "crates/helix-runtime",
+    "crates/helix-window",
     "crates/helix-browser",
 ]
 
