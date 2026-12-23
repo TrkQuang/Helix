@@ -309,7 +309,16 @@ fn fetch_single_hop(
             .write_all(req_bytes.as_bytes())
             .map_err(|e| map_tls_io_err(&e))?;
         tls_stream.flush().map_err(|e| map_tls_io_err(&e))?;
-        read_http_response(&mut tls_stream, url, method, max_body_bytes, limits, token, deadline, true)
+        read_http_response(
+            &mut tls_stream,
+            url,
+            method,
+            max_body_bytes,
+            limits,
+            token,
+            deadline,
+            true,
+        )
     } else {
         let mut stream = tcp;
         stream
@@ -318,7 +327,16 @@ fn fetch_single_hop(
         stream
             .flush()
             .map_err(|e| NetworkError::ConnectionFailed(e.to_string()))?;
-        read_http_response(&mut stream, url, method, max_body_bytes, limits, token, deadline, false)
+        read_http_response(
+            &mut stream,
+            url,
+            method,
+            max_body_bytes,
+            limits,
+            token,
+            deadline,
+            false,
+        )
     }
 }
 
@@ -338,7 +356,9 @@ fn connect_with_timeout(
         check_cancel_and_deadline(token, deadline)?;
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(NetworkError::Timeout(String::from("connect deadline elapsed")));
+            return Err(NetworkError::Timeout(String::from(
+                "connect deadline elapsed",
+            )));
         }
         let per_try = connect_timeout.min(remaining);
         match TcpStream::connect_timeout(&addr, per_try) {
@@ -408,8 +428,7 @@ fn read_http_response<R: Read>(
         .find(|h| h.name == "content-type")
         .and_then(|h| MimeType::parse(&h.value));
 
-    let body_forbidden =
-        method == HttpMethod::Head || matches!(head.status, 100..=199 | 204 | 304);
+    let body_forbidden = method == HttpMethod::Head || matches!(head.status, 100..=199 | 204 | 304);
     let body = if body_forbidden {
         Vec::new()
     } else {
@@ -454,7 +473,14 @@ fn read_http_response<R: Read>(
             }
             read_exact_bounded(reader, initial_body, expected, token, deadline, is_tls)?
         } else {
-            read_until_eof_bounded(reader, initial_body, max_body_bytes, token, deadline, is_tls)?
+            read_until_eof_bounded(
+                reader,
+                initial_body,
+                max_body_bytes,
+                token,
+                deadline,
+                is_tls,
+            )?
         }
     };
 
@@ -567,13 +593,18 @@ fn check_cancel_and_deadline(
         return Err(NetworkError::Cancelled);
     }
     if Instant::now() > deadline {
-        return Err(NetworkError::Timeout(String::from("total request deadline exceeded")));
+        return Err(NetworkError::Timeout(String::from(
+            "total request deadline exceeded",
+        )));
     }
     Ok(())
 }
 
 fn is_would_block_or_timeout(err: &std::io::Error) -> bool {
-    matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted)
+    matches!(
+        err.kind(),
+        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+    )
 }
 
 fn map_tls_io_err(err: &std::io::Error) -> NetworkError {
@@ -613,7 +644,10 @@ mod tests {
 
         assert!(parse_http_response_head(b"FTP/1.0 200 OK", NetworkLimits::default()).is_err());
         assert!(parse_http_response_head(b"HTTP/1.1 20 OK", NetworkLimits::default()).is_err());
-        assert!(parse_http_response_head(b"HTTP/1.1 200 OK\r\nNoColon", NetworkLimits::default()).is_err());
+        assert!(
+            parse_http_response_head(b"HTTP/1.1 200 OK\r\nNoColon", NetworkLimits::default())
+                .is_err()
+        );
     }
 
     #[test]

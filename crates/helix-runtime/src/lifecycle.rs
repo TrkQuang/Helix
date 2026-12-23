@@ -187,7 +187,8 @@ mod tests {
     #[test]
     fn rejects_invalid_skip_transition() {
         let mut gen = OriginGenerator::new();
-        let mut s = DocumentSession::new(NavigationId(2), HelixUrl::about_blank(), gen.new_opaque());
+        let mut s =
+            DocumentSession::new(NavigationId(2), HelixUrl::about_blank(), gen.new_opaque());
         assert!(s.transition(DocumentLifecycleState::Presented).is_err());
     }
 }

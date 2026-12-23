@@ -34,7 +34,12 @@ impl Default for BrowserViewport {
 
 impl BrowserViewport {
     /// Creates a viewport with validated dimensions and DPI factor.
-    pub fn new(physical_width: u32, physical_height: u32, scale_factor: f64, chrome_height: f32) -> Self {
+    pub fn new(
+        physical_width: u32,
+        physical_height: u32,
+        scale_factor: f64,
+        chrome_height: f32,
+    ) -> Self {
         Self {
             physical_width,
             physical_height,
@@ -91,7 +96,11 @@ impl BrowserViewport {
     /// if the point lies inside the Browser Chrome toolbar.
     pub fn logical_to_content(&self, logical: Point) -> Option<Point> {
         let vp = self.content_viewport_rect();
-        if logical.y < vp.origin.y || logical.y > vp.bottom() || logical.x < 0.0 || logical.x > vp.right() {
+        if logical.y < vp.origin.y
+            || logical.y > vp.bottom()
+            || logical.x < 0.0
+            || logical.x > vp.right()
+        {
             return None;
         }
         Some(Point::new(logical.x - vp.origin.x, logical.y - vp.origin.y))
@@ -124,10 +133,7 @@ impl BrowserViewport {
         };
         if let Some(root) = frag_tree.get(root_id) {
             let union = root.geometry.border_rect().union(root.scrollable_overflow);
-            self.content_size = Size::new(
-                union.right().max(0.0),
-                union.bottom().max(0.0),
-            );
+            self.content_size = Size::new(union.right().max(0.0), union.bottom().max(0.0));
         }
         self.clamp_document_scroll();
     }
@@ -175,8 +181,15 @@ impl BrowserViewport {
         if max_x <= 0.01 && max_y <= 0.01 {
             return false;
         }
-        let cur = self.container_scrolls.get(&node).copied().unwrap_or(Point::ZERO);
-        let next = Point::new((cur.x + dx).clamp(0.0, max_x), (cur.y + dy).clamp(0.0, max_y));
+        let cur = self
+            .container_scrolls
+            .get(&node)
+            .copied()
+            .unwrap_or(Point::ZERO);
+        let next = Point::new(
+            (cur.x + dx).clamp(0.0, max_x),
+            (cur.y + dy).clamp(0.0, max_y),
+        );
         if (next.x - cur.x).abs() <= 0.01 && (next.y - cur.y).abs() <= 0.01 {
             return false;
         }
@@ -191,7 +204,10 @@ impl BrowserViewport {
     }
 
     /// Builds a `FragmentId -> Point` scroll-offset map for `helix-paint`.
-    pub fn build_fragment_scroll_map(&self, frag_tree: &FragmentTree) -> HashMap<FragmentId, Point> {
+    pub fn build_fragment_scroll_map(
+        &self,
+        frag_tree: &FragmentTree,
+    ) -> HashMap<FragmentId, Point> {
         let mut out = HashMap::new();
         if self.container_scrolls.is_empty() {
             return out;

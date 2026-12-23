@@ -218,7 +218,10 @@ fn begin_layer_preserves_parent_scroll_and_scale_transform() {
         .unwrap();
     // Canvas rect should be at (10+2*7=24, 20+2*6=32, 20, 10) -> [24..44, 32..42]
     let inside = buf.get_pixel(30, 36).unwrap();
-    assert!(inside.r > 240 && inside.g < 140 && inside.b < 140, "inside={inside:?}");
+    assert!(
+        inside.r > 240 && inside.g < 140 && inside.b < 140,
+        "inside={inside:?}"
+    );
     // Outside layer (including untransformed coords (7,6)) must remain white
     assert_eq!(buf.get_pixel(10, 10), Some(Color::WHITE));
     assert_eq!(buf.get_pixel(22, 36), Some(Color::WHITE));

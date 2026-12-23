@@ -39,8 +39,8 @@ pub fn hit_test_document<S: std::hash::BuildHasher>(
     point: Point,
     limits: PaintLimits,
 ) -> Option<HitTestResult> {
-    let root_ctx = build_stacking_tree_with_scrolls(box_tree, frag_tree, limits, scroll_offsets)
-        .ok()??;
+    let root_ctx =
+        build_stacking_tree_with_scrolls(box_tree, frag_tree, limits, scroll_offsets).ok()??;
     let frag_hit = hit_stacking_context(&root_ctx, box_tree, frag_tree, scroll_offsets, point)?;
     let node_id = frag_tree
         .get(frag_hit)
@@ -171,9 +171,14 @@ fn hit_positioned_subtree<S: std::hash::BuildHasher>(
     if own_clip_ok {
         let children: Vec<FragmentId> = frag_tree.children(frag_id).collect();
         for cid in children.into_iter().rev() {
-            if let Some(hit) =
-                hit_positioned_subtree(cid, child_origin, box_tree, frag_tree, scroll_offsets, point)
-            {
+            if let Some(hit) = hit_positioned_subtree(
+                cid,
+                child_origin,
+                box_tree,
+                frag_tree,
+                scroll_offsets,
+                point,
+            ) {
                 return Some(hit);
             }
         }

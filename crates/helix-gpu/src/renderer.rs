@@ -12,7 +12,9 @@ use crate::readback::readback_texture_to_pixel_buffer;
 use crate::resource::{
     BufferPool, GpuMemoryBudget, OffscreenTargetPool, PipelineCache, PipelineKind,
 };
-use crate::surface::{GpuPresentOutput, PresentStatus, SurfaceConfig, SurfaceManager, SurfaceState};
+use crate::surface::{
+    GpuPresentOutput, PresentStatus, SurfaceConfig, SurfaceManager, SurfaceState,
+};
 use crate::sync::block_on;
 use crate::texture::{AtlasInsertStatus, GlyphAtlas, DEFAULT_ATLAS_DIM};
 use crate::upload::{
@@ -824,10 +826,26 @@ impl GpuRenderer {
                     .get_in_use(pass_targets[pass_idx].expect("layer target pooled"))
                     .view
             };
-            let rect_pipe = if is_root { &rect_pipe_root } else { &rect_pipe_layer };
-            let border_pipe = if is_root { &border_pipe_root } else { &border_pipe_layer };
-            let glyph_pipe = if is_root { &glyph_pipe_root } else { &glyph_pipe_layer };
-            let layer_pipe = if is_root { &layer_pipe_root } else { &layer_pipe_layer };
+            let rect_pipe = if is_root {
+                &rect_pipe_root
+            } else {
+                &rect_pipe_layer
+            };
+            let border_pipe = if is_root {
+                &border_pipe_root
+            } else {
+                &border_pipe_layer
+            };
+            let glyph_pipe = if is_root {
+                &glyph_pipe_root
+            } else {
+                &glyph_pipe_layer
+            };
+            let layer_pipe = if is_root {
+                &layer_pipe_root
+            } else {
+                &layer_pipe_layer
+            };
             let vp_buf = &self.buffer_pool.get_in_use(vp_buf_indices[pass_idx]).buffer;
 
             let rect_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {

@@ -185,12 +185,7 @@ impl SurfaceManager {
     ///
     /// # Errors
     /// Returns [`GpuError`] if non-zero dimensions exceed limits or surface fails configuration.
-    pub fn resize(
-        &mut self,
-        ctx: &GpuContext,
-        width: u32,
-        height: u32,
-    ) -> Result<bool, GpuError> {
+    pub fn resize(&mut self, ctx: &GpuContext, width: u32, height: u32) -> Result<bool, GpuError> {
         self.config.width = width;
         self.config.height = height;
         if width == 0 || height == 0 {

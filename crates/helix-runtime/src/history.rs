@@ -63,8 +63,7 @@ impl SessionHistory {
 
     /// Returns `true` if `forward()` can move to a newer entry.
     pub fn can_go_forward(&self) -> bool {
-        self.index
-            .is_some_and(|i| i + 1 < self.entries.len())
+        self.index.is_some_and(|i| i + 1 < self.entries.len())
     }
 
     /// Steps backward one entry and returns it.

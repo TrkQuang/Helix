@@ -544,9 +544,7 @@ p {{ margin: 8px 0; font-size: 14px; color: #cbd5e1; }}
 }
 
 fn char_to_byte(s: &str, char_idx: usize) -> usize {
-    s.char_indices()
-        .nth(char_idx)
-        .map_or(s.len(), |(b, _)| b)
+    s.char_indices().nth(char_idx).map_or(s.len(), |(b, _)| b)
 }
 
 #[cfg(test)]
@@ -563,7 +561,11 @@ mod tests {
         assert!(chrome.address_focused);
         chrome.address_text.clear();
         chrome.caret_chars = 0;
-        let _ = chrome.handle_address_key(&KeyCode::Other, Some("https://helix.test"), Modifiers::default());
+        let _ = chrome.handle_address_key(
+            &KeyCode::Other,
+            Some("https://helix.test"),
+            Modifiers::default(),
+        );
         assert_eq!(chrome.address_text, "https://helix.test");
         let _ = chrome.handle_address_key(&KeyCode::Backspace, None, Modifiers::default());
         assert_eq!(chrome.address_text, "https://helix.tes");

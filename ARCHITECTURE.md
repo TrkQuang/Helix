@@ -26,7 +26,7 @@ flowchart LR
     Sec -.-> Dom
 ```
 
-*Note: Active crates as of Phase 7 are `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, `helix-gpu`, and `helix-browser`. See ADR-0009, ADR-0010, ADR-0013–0015, ADR-0016–0019, and ADR-0020–0023 for the strictly acyclic dependency graph.*
+*Note: Active crates as of Phase 8 are `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, `helix-gpu`, `helix-network`, `helix-runtime`, `helix-window`, and `helix-browser`. See ADR-0009, ADR-0010, ADR-0013–0015, ADR-0016–0019, ADR-0020–0023, and ADR-0024–0028 for the strictly acyclic dependency graph.*
 
 ## 3. Target Crate Dependency DAG
 
@@ -40,15 +40,17 @@ All crate dependencies flow strictly downward toward `helix-core`. Cyclic depend
 | **L1** | `helix-css` | **Phase 4 (Active)** | CSS Syntax Level 3 tokenizer, parser, Selectors 4 AST, Color 4, Property Registry | `helix-core` |
 | **L1** | `helix-storage` | Planned (Phase 10+) | Cookies, localStorage, HTTP cache persistence | `helix-core` |
 | **L2** | `helix-html` | **Phase 2 (Active)** | WHATWG §13.2 tokenizer, entities, `TreeSink`, tree builder, §13.4 fragments | `helix-core` |
-| **L2** | `helix-network` | Planned (Phase 10) | URL handling, HTTP/1.1, HTTP/2, HTTP/3, TLS, compression | `helix-core`, `helix-security` |
+| **L2** | `helix-network` | **Phase 8 (Active)** | URL handling (`url`), `FileAccessPolicy`/`SchemePolicy`, MIME, pure-`std` HTTP/1.1 + `rustls`/`ring`/`webpki-roots` TLS 1.2/1.3, bounded `ResourceLoader` | `helix-core` |
 | **L3** | `helix-dom` | **Phase 3 (Active)** | Intrusive arena DOM, `<template>`, mutations, traversal, `TreeSink`, Events | `helix-core`, `helix-events`, `helix-html` |
-| **L3** | `helix-fetch` | Planned (Phase 10) | WHATWG Fetch lifecycle, redirects, CORS checks, caching | `helix-core`, `helix-network`, `helix-security`, `helix-storage` |
+| **L3** | `helix-fetch` | Planned (Phase 10+) | Full WHATWG Fetch lifecycle, CORS checks, HTTP caching | `helix-core`, `helix-network`, `helix-security`, `helix-storage` |
 | **L4** | `helix-style` | **Phase 4 (Active)** | Selector matching, Bloom filter, Cascade 5, Custom Properties 1, computed styles | `helix-core`, `helix-dom`, `helix-css`, `helix-html` |
 | **L4** | `helix-layout` | **Phase 5 (Active)** | `BoxTree`, `FragmentTree`, box model, BFC, IFC, text metrics abstraction, Flexbox Level 1, positioning, overflow, intrinsic sizing, incremental layout | `helix-core`, `helix-dom`, `helix-css`, `helix-html`, `helix-style` |
-| **L4** | `helix-js` | Planned (Phase 8–9) | Lexer, parser, AST, bytecode VM, GC, realms, promises, DOM bindings | `helix-core`, `helix-dom`, `helix-events`, `helix-security` |
-| **L5** | `helix-paint` | **Phase 6 (Active)** | Backend-agnostic `DisplayList`, CSS 2.2 Appendix E stacking contexts, clipping/transforms, mitered borders/`border-radius`, CPU `SoftwareRasterizer`, `parley 0.14`/`swash 0.2` text shaping, `png 0.18` codec | `helix-core`, `helix-css`, `helix-style`, `helix-layout` |
-| **L6** | `helix-gpu` | **Phase 7 (Active)** | `wgpu 31` hardware-accelerated rendering backend, adapter discovery/recovery, resource pools/budget, 4 WGSL pipelines (rect/border/glyph/layer), scissor-first clipping, `R8Unorm` glyph atlas, aligned readback, CPU fallback engine | `helix-core`, `helix-css`, `helix-paint` |
-| **L7** | `helix-browser` | **Phase 1–7 (Active)** | Executable CLI (`self-check`, `parse-*`, `inspect-*`, `compute-style`, `layout`, `render --backend cpu\|gpu\|auto`, `gpu-info`) | `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, `helix-gpu` |
+| **L4** | `helix-js` | Planned (Phase 9+) | Lexer, parser, AST, bytecode VM, GC, realms, promises, DOM bindings | `helix-core`, `helix-dom`, `helix-events`, `helix-security` |
+| **L5** | `helix-paint` | **Phase 6 (Active)** | Backend-agnostic `DisplayList`, CSS 2.2 Appendix E stacking contexts, scroll offsets, clipping/transforms, mitered borders/`border-radius`, CPU `SoftwareRasterizer`, `parley 0.14`/`swash 0.2` text shaping, `png 0.18` codec | `helix-core`, `helix-css`, `helix-style`, `helix-layout` |
+| **L6** | `helix-gpu` | **Phase 7–8 (Active)** | `wgpu 31` hardware-accelerated rendering backend, adapter discovery/recovery, resource pools/budget, 4 WGSL pipelines, scissor-first clipping, `R8Unorm` glyph atlas, readback, `SurfaceManager` & direct swapchain presentation, CPU fallback engine | `helix-core`, `helix-css`, `helix-paint` |
+| **L6** | `helix-runtime` | **Phase 8 (Active)** | Headless-testable document lifecycle, `SessionHistory`, `<link rel="stylesheet">` discovery, DPI `BrowserViewport`, paint-order hit testing, zero-relayout scrolling, `FrameScheduler`, isolated Browser Chrome UI | `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, `helix-network` |
+| **L7** | `helix-window` | **Phase 8 (Active)** | `winit 0.30` event loop (`ControlFlow::Wait`), `wgpu` swapchain & `softbuffer 0.4` CPU fallback presenter, key/wheel/pointer mapping | `helix-core`, `helix-gpu`, `helix-network`, `helix-paint`, `helix-runtime` |
+| **L8** | `helix-browser` | **Phase 1–8 (Active)** | Executable CLI (`open`, `navigate`, `self-check`, `parse-*`, `inspect-*`, `compute-style`, `layout`, `render --backend cpu\|gpu\|auto`, `gpu-info`) | `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, `helix-gpu`, `helix-network`, `helix-runtime`, `helix-window` |
 
 ## 4. Core Architectural Invariants
 

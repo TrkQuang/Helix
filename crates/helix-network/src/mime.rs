@@ -59,10 +59,7 @@ impl MimeType {
 
     /// Returns `true` for HTML / XHTML documents.
     pub fn is_html(&self) -> bool {
-        matches!(
-            self.essence.as_str(),
-            "text/html" | "application/xhtml+xml"
-        )
+        matches!(self.essence.as_str(), "text/html" | "application/xhtml+xml")
     }
 
     /// Returns `true` for CSS stylesheets.

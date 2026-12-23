@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Helix Engine — Phase 8 Showcase</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <div class="hero">
+      <div class="badge">PHASE 8 · LIVE RUNTIME</div>
+      <h1>Helix Engine Interactive Browser</h1>
+      <p class="subtitle">
+        Independent Rust browser engine rendering HTML, external CSS, Flexbox, SDF rounded corners,
+        opacity layers, Parley/Swash text, and direct wgpu swapchain presentation.
+      </p>
+      <div class="nav-row">
+        <a class="pill" href="/about">About Helix</a>
+        <a class="pill secondary" href="/specs">Architecture Specs</a>
+        <a class="pill secondary" href="/missing">Test 404 Error Page</a>
+      </div>
+    </div>
+
+    <div class="card-grid">
+      <div class="card accent-cyan">
+        <div class="card-kicker">PIPELINE</div>
+        <div class="card-value">HTML → GPU</div>
+        <p class="card-desc">Zero Chromium, WebKit, Gecko, or external WebView dependencies.</p>
+      </div>
+      <div class="card accent-green">
+        <div class="card-kicker">SECURITY</div>
+        <div class="card-value">TLS 1.3</div>
+        <p class="card-desc">rustls + ring + Mozilla webpki-roots with strict cert verification.</p>
+      </div>
+      <div class="card accent-amber">
+        <div class="card-kicker">SCROLLING</div>
+        <div class="card-value">0 Relayout</div>
+        <p class="card-desc">CompositeOnly root scroll and PaintOnly nested overflow scroll.</p>
+      </div>
+    </div>
+
+    <div class="lower-row">
+      <div class="panel">
+        <h2>Compositing &amp; Layer Demo</h2>
+        <div class="layer-stage">
+          <div class="layer-back"></div>
+          <div class="layer-front">opacity: 0.72</div>
+        </div>
+        <p class="card-desc">Translucent layer composited directly into non-sRGB Bgra8Unorm swapchain.</p>
+      </div>
+
+      <div class="panel scroll-panel">
+        <h2>Nested Overflow Container</h2>
+        <div class="scroll-box">
+          <div class="row-item">01 · Core Arena &amp; StringInterner</div>
+          <div class="row-item">02 · WHATWG HTML Tokenizer &amp; Tree Builder</div>
+          <div class="row-item">03 · Arena DOM &amp; Capture/Bubble Events</div>
+          <div class="row-item">04 · CSS Syntax 3, Selectors 4 &amp; Cascade 5</div>
+          <div class="row-item">05 · BFC / IFC / Flexbox / Positioning Layout</div>
+          <div class="row-item">06 · DisplayList, Parley/Swash &amp; CPU Rasterizer</div>
+          <div class="row-item">07 · wgpu 31 Resource Pools &amp; Glyph Atlas</div>
+          <div class="row-item">08 · winit Event Loop, HTTP/TLS &amp; Chrome UI</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

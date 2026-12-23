@@ -249,3 +249,38 @@ Workload               |  CPU ms |  GPU ms | GPU/noRB |    enc |    upl |    sub
 - **Sustained 60 fps target (`< 16.6 ms`) achieved**: Every non-text-shaping-bound workload including `1080p` (**10.11 ms** w/ readback, **1.47 ms** GPU `ts`) and `1440p` (**12.57 ms** w/ readback, **1.98 ms** GPU `ts`) stays under `16.6 ms` on the integrated Radeon GPU.
 - **Integrated vs discrete trade-off verified (ADR-0021)**: Unified memory gives the iGPU nearly **2× faster readback** at 1440p (`7.85 ms` vs `15.38 ms` PCIe transfer on GTX 1650).
 - **Text-heavy bottleneck identified honestly**: On `3_text_heavy`, actual GPU shader execution is `0.19 ms` (`0.02 ms` on GTX 1650) while total frame time is `~69 ms` due to uncached per-frame Parley CPU shaping.
+
+## Measured Phase 8 Baseline (`helix-network`, `helix-runtime`, `helix-window`)
+
+Executed on `2026-12-23` in `--release` profile against `examples/phase8_showcase/` (`html=2,797 B`, `css=2,688 B`, `total=5,485 B`).
+
+### `runtime_bench` (`cargo run --release -p helix-runtime --example runtime_bench`)
+```text
+showcase_bytes: html=2797B css=2688B total=5485B
+cold_navigation_ms: 40.81 (local HTTP HTML+CSS + parse + style + layout + paint)
+cpu_composite_raster_ms: 118.00 (1024x700, raster_ops=2144834)
+doc_scroll_avg_ms: 0.000 (relayouts=0, restyles=0, iters=50)
+resize_layout_paint_avg_ms: 5.82 (iters=20)
+full_restyle_layout_paint_avg_ms: 5.09 (iters=10)
+idle_frame_skipped: true (total_idle_skips=51)
+display_list: items=545 bytes=78140B | boxes=73 fragments=358 | box_arena=23360B frag_arena=83056B
+scheduler: rendered=32 composite_only=1 paint_only=0 layout=20 full_restyle=11
+```
+
+### `window_bench` (`cargo run --release -p helix-window --example window_bench`)
+Real OS window (`1536x1050` physical at `scale_factor=1.50`), direct swapchain presentation vs `softbuffer` CPU fallback:
+```text
+window: 1536x1050 (scale_factor=1.50) title='Helix Engine — Phase 8 Showcase'
+local_http_load_ms: 35.07 (stylesheets=1)
+gpu_adapter: 'AMD Radeon(TM) Graphics' format=Bgra8Unorm fallback=None
+gpu_init_ms: 2083.18 | first_present_ms: 479.04 (Ok(true))
+gpu_steady_present_avg_ms: 18.16 (iters=20, zero readback)
+gpu_resize_present_ms: 53.62 (1536x1050 -> 1280x800)
+gpu_scroll_present_ms: 18.28 (relayouts=0)
+idle_500ms_frames: 0 (ControlFlow::Wait)
+cpu_softbuffer_init_ms: 0.77 | first_present_ms: 131.68 (Some(Presented))
+cpu_softbuffer_steady_avg_ms: 131.14 (iters=5)
+screenshot_saved: docs/phase-8/helix_phase8_browser_window.png (113461 bytes)
+```
+
+*Notes:* Direct GPU swapchain presentation (`18.16 ms` avg) is **7.2× faster** than CPU `softbuffer` (`131.14 ms` avg) on the same live window; `ControlFlow::Wait` produced **0** idle frames during the 500 ms idle check. Per-frame `DisplayList` compilation includes uncached Parley glyph shaping (`glyphs` CPU pass), explaining why `18.16 ms` is right above `16.6 ms` at `1536×1050`.

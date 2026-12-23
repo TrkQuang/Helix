@@ -176,7 +176,10 @@ mod tests {
         let policy = FileAccessPolicy::allow_directory(&allowed);
         let ok_url = HelixUrl::parse(&format!(
             "file:///{}",
-            inside.to_string_lossy().replace('\\', "/").trim_start_matches('/')
+            inside
+                .to_string_lossy()
+                .replace('\\', "/")
+                .trim_start_matches('/')
         ))
         .unwrap();
         assert!(policy.validate_file_url(&ok_url).is_ok());

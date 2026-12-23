@@ -14,8 +14,8 @@ use helix_network::{
     SchemePolicy, WakeCallback,
 };
 use helix_paint::{
-    ClipRegion, DisplayItem, DisplayList, DisplayListBuilder, PaintCommand, ParleyTextShaper,
-    Transform2D, BorderRadii,
+    BorderRadii, ClipRegion, DisplayItem, DisplayList, DisplayListBuilder, PaintCommand,
+    ParleyTextShaper, Transform2D,
 };
 use helix_style::{ComputedStyleMap, StyleResolver, Viewport};
 
@@ -137,7 +137,13 @@ impl BrowserRuntime {
         scale_factor: f64,
     ) -> Result<Self, RuntimeError> {
         let loader = ResourceLoader::new(limits.network, policy, wake)?;
-        Ok(Self::with_loader(limits, loader, width, height, scale_factor))
+        Ok(Self::with_loader(
+            limits,
+            loader,
+            width,
+            height,
+            scale_factor,
+        ))
     }
 
     /// Creates a runtime around a preconfigured [`ResourceLoader`] (e.g. custom CA test roots).
@@ -225,7 +231,8 @@ impl BrowserRuntime {
         {
             return;
         }
-        self.viewport.set_physical_size(physical_width, physical_height);
+        self.viewport
+            .set_physical_size(physical_width, physical_height);
         self.scheduler.invalidate(FrameUpdateKind::LayoutAndPaint);
     }
 
@@ -296,7 +303,10 @@ impl BrowserRuntime {
             }
         }
         let _ = self.prepare_composite_frame();
-        let sess = self.session.as_ref().ok_or(RuntimeError::NoActiveDocument)?;
+        let sess = self
+            .session
+            .as_ref()
+            .ok_or(RuntimeError::NoActiveDocument)?;
         let (loaded, errs, warns) = self.doc_data.as_ref().map_or((0, 0, Vec::new()), |d| {
             (d.stylesheet_sources.len(), d.css_errors, d.warnings.clone())
         });
@@ -367,7 +377,8 @@ impl BrowserRuntime {
                     self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
                 }
                 if self.input.set_focused(None) || self.input.set_active(None) {
-                    self.scheduler.invalidate(FrameUpdateKind::FullStyleAndLayout);
+                    self.scheduler
+                        .invalidate(FrameUpdateKind::FullStyleAndLayout);
                 }
             }
             InputEvent::PointerLeave => {
@@ -375,7 +386,8 @@ impl BrowserRuntime {
                     self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
                 }
                 if self.input.set_hovered(None) {
-                    self.scheduler.invalidate(FrameUpdateKind::FullStyleAndLayout);
+                    self.scheduler
+                        .invalidate(FrameUpdateKind::FullStyleAndLayout);
                 }
             }
             InputEvent::PointerMove { x, y } => {
@@ -389,7 +401,8 @@ impl BrowserRuntime {
                 }
                 if next_chrome.is_some() {
                     if self.input.set_hovered(None) {
-                        self.scheduler.invalidate(FrameUpdateKind::FullStyleAndLayout);
+                        self.scheduler
+                            .invalidate(FrameUpdateKind::FullStyleAndLayout);
                     }
                     return;
                 }
@@ -397,7 +410,8 @@ impl BrowserRuntime {
                     let hit = self.hit_test_doc_point(doc_pt);
                     let target_node = hit.as_ref().and_then(|h| h.node_id);
                     if self.input.set_hovered(target_node) {
-                        self.scheduler.invalidate(FrameUpdateKind::FullStyleAndLayout);
+                        self.scheduler
+                            .invalidate(FrameUpdateKind::FullStyleAndLayout);
                     }
                     self.dispatch_dom_event(target_node, "mousemove", true, true);
                 }
@@ -424,7 +438,8 @@ impl BrowserRuntime {
                     restyle |= self.input.set_active(target_node);
                     restyle |= self.input.set_focused(target_node);
                     if restyle {
-                        self.scheduler.invalidate(FrameUpdateKind::FullStyleAndLayout);
+                        self.scheduler
+                            .invalidate(FrameUpdateKind::FullStyleAndLayout);
                     }
                     self.dispatch_dom_event(target_node, "mousedown", true, true);
                 }
@@ -438,7 +453,8 @@ impl BrowserRuntime {
                 let logical = self.viewport.physical_to_logical(*x, *y);
                 let prev_active = self.input.active();
                 if self.input.set_active(None) {
-                    self.scheduler.invalidate(FrameUpdateKind::FullStyleAndLayout);
+                    self.scheduler
+                        .invalidate(FrameUpdateKind::FullStyleAndLayout);
                 }
                 if self
                     .chrome
@@ -472,8 +488,7 @@ impl BrowserRuntime {
                         .hit_test_doc_point(doc_pt)
                         .and_then(|h| h.scrollable_ancestor)
                     {
-                        if let Some(lo) = self.doc_data.as_ref().and_then(|d| d.layout.as_ref())
-                        {
+                        if let Some(lo) = self.doc_data.as_ref().and_then(|d| d.layout.as_ref()) {
                             scrolled = self.viewport.scroll_container_by(
                                 scroll_node,
                                 &lo.fragment_tree,
@@ -546,11 +561,13 @@ impl BrowserRuntime {
         };
 
         if let Some(ref mut data) = self.doc_data {
-            let need_style =
-                update == FrameUpdateKind::FullStyleAndLayout || data.styles.is_none();
+            let need_style = update == FrameUpdateKind::FullStyleAndLayout || data.styles.is_none();
             if need_style {
                 if let Some(ref mut sess) = self.session {
-                    if sess.state.can_transition_to(&DocumentLifecycleState::Styling) {
+                    if sess
+                        .state
+                        .can_transition_to(&DocumentLifecycleState::Styling)
+                    {
                         let _ = sess.transition(DocumentLifecycleState::Styling);
                     }
                 }
@@ -572,13 +589,15 @@ impl BrowserRuntime {
                 }
             }
 
-            let need_layout = need_style
-                || update == FrameUpdateKind::LayoutAndPaint
-                || data.layout.is_none();
+            let need_layout =
+                need_style || update == FrameUpdateKind::LayoutAndPaint || data.layout.is_none();
             if need_layout {
                 if let Some(ref styles) = data.styles {
                     if let Some(ref mut sess) = self.session {
-                        if sess.state.can_transition_to(&DocumentLifecycleState::Layout) {
+                        if sess
+                            .state
+                            .can_transition_to(&DocumentLifecycleState::Layout)
+                        {
                             let _ = sess.transition(DocumentLifecycleState::Layout);
                         }
                     }
@@ -604,7 +623,10 @@ impl BrowserRuntime {
             if need_paint {
                 if let Some(ref lo) = data.layout {
                     if let Some(ref mut sess) = self.session {
-                        if sess.state.can_transition_to(&DocumentLifecycleState::Painting) {
+                        if sess
+                            .state
+                            .can_transition_to(&DocumentLifecycleState::Painting)
+                        {
                             let _ = sess.transition(DocumentLifecycleState::Painting);
                         }
                     }
@@ -649,7 +671,8 @@ impl BrowserRuntime {
             update_kind: update,
             physical_width: self.viewport.physical_width.max(1),
             physical_height: self.viewport.physical_height.max(1),
-            clear_color: Color::rgb(15, 23, 42),
+            // CSS canvas default is white so real pages without explicit `background` remain readable.
+            clear_color: Color::WHITE,
             window_title: self.chrome.window_title.clone(),
         })
     }
@@ -685,7 +708,11 @@ impl BrowserRuntime {
             )),
             bounds: Rect::ZERO,
         });
-        if let Some(dl) = self.doc_data.as_ref().and_then(|d| d.content_display_list.as_ref()) {
+        if let Some(dl) = self
+            .doc_data
+            .as_ref()
+            .and_then(|d| d.content_display_list.as_ref())
+        {
             items.extend(dl.items().iter().cloned());
         }
         items.push(DisplayItem {
@@ -849,7 +876,11 @@ impl BrowserRuntime {
         fetch_linked_css: bool,
     ) {
         if let Some(ref mut sess) = self.session {
-            if sess.nav_id == nav_id && sess.state.can_transition_to(&DocumentLifecycleState::Parsing) {
+            if sess.nav_id == nav_id
+                && sess
+                    .state
+                    .can_transition_to(&DocumentLifecycleState::Parsing)
+            {
                 let _ = sess.transition(DocumentLifecycleState::Parsing);
             }
         }
@@ -953,15 +984,22 @@ impl BrowserRuntime {
         if css_total == 0 {
             self.chrome.is_loading = false;
             if let Some(ref mut sess) = self.session {
-                if sess.state.can_transition_to(&DocumentLifecycleState::Styling) {
+                if sess
+                    .state
+                    .can_transition_to(&DocumentLifecycleState::Styling)
+                {
                     let _ = sess.transition(DocumentLifecycleState::Styling);
                 }
             }
-            self.scheduler.invalidate(FrameUpdateKind::FullStyleAndLayout);
+            self.scheduler
+                .invalidate(FrameUpdateKind::FullStyleAndLayout);
         } else {
             self.chrome.is_loading = true;
             if let Some(ref mut sess) = self.session {
-                if sess.state.can_transition_to(&DocumentLifecycleState::Loading) {
+                if sess
+                    .state
+                    .can_transition_to(&DocumentLifecycleState::Loading)
+                {
                     let _ = sess.transition(DocumentLifecycleState::Loading);
                 }
             }
@@ -1006,14 +1044,21 @@ impl BrowserRuntime {
             }
             self.chrome.is_loading = false;
             if let Some(ref mut sess) = self.session {
-                if sess.state.can_transition_to(&DocumentLifecycleState::Parsing) {
+                if sess
+                    .state
+                    .can_transition_to(&DocumentLifecycleState::Parsing)
+                {
                     let _ = sess.transition(DocumentLifecycleState::Parsing);
                 }
-                if sess.state.can_transition_to(&DocumentLifecycleState::Styling) {
+                if sess
+                    .state
+                    .can_transition_to(&DocumentLifecycleState::Styling)
+                {
                     let _ = sess.transition(DocumentLifecycleState::Styling);
                 }
             }
-            self.scheduler.invalidate(FrameUpdateKind::FullStyleAndLayout);
+            self.scheduler
+                .invalidate(FrameUpdateKind::FullStyleAndLayout);
         }
     }
 
@@ -1038,7 +1083,8 @@ impl BrowserRuntime {
         self.install_html_document(nav_id, safe_url, None, &html, Vec::new(), true, false);
         self.chrome.set_url(raw_url, true);
         self.chrome.is_loading = false;
-        self.scheduler.invalidate(FrameUpdateKind::FullStyleAndLayout);
+        self.scheduler
+            .invalidate(FrameUpdateKind::FullStyleAndLayout);
     }
 
     fn execute_chrome_action(&mut self, action: ChromeAction) {

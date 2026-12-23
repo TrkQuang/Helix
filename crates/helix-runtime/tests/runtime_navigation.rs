@@ -191,14 +191,20 @@ fn stale_navigation_response_never_overwrites_newer_document() {
         "/slow" => {
             thread::sleep(Duration::from_millis(350));
             let _ = s.write_all(
-                http_ok("text/html", "<html><head><title>SLOW</title></head><body>old</body></html>")
-                    .as_bytes(),
+                http_ok(
+                    "text/html",
+                    "<html><head><title>SLOW</title></head><body>old</body></html>",
+                )
+                .as_bytes(),
             );
         }
         "/fast" => {
             let _ = s.write_all(
-                http_ok("text/html", "<html><head><title>FAST</title></head><body>new</body></html>")
-                    .as_bytes(),
+                http_ok(
+                    "text/html",
+                    "<html><head><title>FAST</title></head><body>new</body></html>",
+                )
+                .as_bytes(),
             );
         }
         _ => {}

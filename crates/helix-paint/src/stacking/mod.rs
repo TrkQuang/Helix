@@ -155,7 +155,10 @@ pub fn build_stacking_tree_with_scrolls<S: std::hash::BuildHasher>(
     if let Some(clip) = fragment_clip_region(box_tree, frag_tree, root_frag, Point::ZERO) {
         root_clips.push(clip);
     }
-    let root_scroll = scroll_offsets.get(&root_frag).copied().unwrap_or(Point::ZERO);
+    let root_scroll = scroll_offsets
+        .get(&root_frag)
+        .copied()
+        .unwrap_or(Point::ZERO);
     let root_content_origin = frag_tree.get(root_frag).map_or(Point::ZERO, |f| {
         Point::new(
             f.geometry.content_rect.origin.x - root_scroll.x,
@@ -216,7 +219,10 @@ fn collect_children<S: std::hash::BuildHasher>(
         let tree_order = *order_counter;
         *order_counter += 1;
 
-        let child_scroll = scroll_offsets.get(&child_id).copied().unwrap_or(Point::ZERO);
+        let child_scroll = scroll_offsets
+            .get(&child_id)
+            .copied()
+            .unwrap_or(Point::ZERO);
         let child_content_origin = Point::new(
             parent_content_origin.x + child.geometry.content_rect.origin.x - child_scroll.x,
             parent_content_origin.y + child.geometry.content_rect.origin.y - child_scroll.y,
@@ -381,7 +387,10 @@ fn hoist_stacking_descendants<S: std::hash::BuildHasher>(
         let tree_order = *order_counter;
         *order_counter += 1;
 
-        let child_scroll = scroll_offsets.get(&child_id).copied().unwrap_or(Point::ZERO);
+        let child_scroll = scroll_offsets
+            .get(&child_id)
+            .copied()
+            .unwrap_or(Point::ZERO);
         let child_content_origin = Point::new(
             parent_content_origin.x + child.geometry.content_rect.origin.x - child_scroll.x,
             parent_content_origin.y + child.geometry.content_rect.origin.y - child_scroll.y,

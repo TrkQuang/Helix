@@ -208,12 +208,7 @@ impl ResourceLoader {
             .tasks
             .lock()
             .map_err(|_| NetworkError::QueueUnavailable(String::from("mutex poisoned")))?;
-        if self
-            .queue
-            .shutdown
-            .lock()
-            .map_or(true, |s| *s)
-        {
+        if self.queue.shutdown.lock().map_or(true, |s| *s) {
             return Err(NetworkError::QueueUnavailable(String::from(
                 "worker pool shut down",
             )));

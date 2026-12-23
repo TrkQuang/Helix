@@ -113,7 +113,8 @@ impl FrameScheduler {
         }
         self.diagnostics.frames_rendered += 1;
         self.diagnostics.last_frame_ns = duration_ns;
-        self.diagnostics.total_frame_ns = self.diagnostics.total_frame_ns.saturating_add(duration_ns);
+        self.diagnostics.total_frame_ns =
+            self.diagnostics.total_frame_ns.saturating_add(duration_ns);
         match kind {
             FrameUpdateKind::None => {}
             FrameUpdateKind::CompositeOnly => self.diagnostics.composite_only_frames += 1,
