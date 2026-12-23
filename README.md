@@ -29,7 +29,8 @@ Helix Engine is an independent, standards-oriented, modular browser engine writt
 | **Phase 6** | `helix-paint` (DisplayList, CSS 2.2 Stacking Contexts, CPU Software Rasterizer, Borders/`border-radius`, Parley/Swash Text Shaping, Headless PNG) | Complete (Baseline) |
 | **Phase 7** | `helix-gpu` (`wgpu 31` backend, adapter selection/recovery, resource pools/budget, 4 WGSL pipelines, glyph atlas, headless readback, CPU fallback) | Complete (Baseline) |
 | **Phase 8** | `helix-network`, `helix-runtime`, `helix-window`, `SurfaceManager`, `open`/`navigate` CLI (interactive `winit` browser, HTTP/1.1 + `rustls` TLS, scrolling, hit testing, Chrome UI) | Complete (Baseline) |
-| **Phase 9–13** | JS VM, DOM–JS, HTTP/2/3 & Storage, Security/Multi-process, WPT, Perf | Planned |
+| **Phase 9** | `helix-js`, `helix-js-bindings`, `helix-js-runtime` (`rquickjs 0.15` QuickJS-NG isolated, hard limits, interrupts, Test262 subset, Promise microtasks, `console`, `eval-js`/`--js-debug`) | Complete (Baseline) |
+| **Phase 10–13** | DOM–JS/Web APIs, HTTP/2/3 & Storage, Security/Multi-process, WPT, Perf | Planned |
 
 See [ROADMAP.md](ROADMAP.md) for measurable acceptance criteria across all 14 phases.
 
@@ -136,6 +137,13 @@ cargo run --bin helix -- navigate about:blank
 - [docs/architecture/paint-architecture.md](docs/architecture/paint-architecture.md) — Backend-agnostic DisplayList & rasterizer design
 - [docs/testing/paint-conformance.md](docs/testing/paint-conformance.md) — Independent pixel-diff & WPT Paint conformance (16 vendored files)
 - [docs/phase-7/PHASE-7-REPORT.md](docs/phase-7/PHASE-7-REPORT.md) — Phase 7 GPU acceleration & compositing report
+- [docs/phase-9/PHASE-9-REPORT.md](docs/phase-9/PHASE-9-REPORT.md) — Phase 9 JavaScript engine & runtime report (20 sections)
+- [docs/research/javascript-engine-comparison.md](docs/research/javascript-engine-comparison.md) — 20-criteria JS engine comparison (QuickJS-NG vs Boa vs V8)
+- [docs/research/javascript-engine-analysis.md](docs/research/javascript-engine-analysis.md) — QuickJS-NG architecture, limits & interrupt analysis
+- [docs/architecture/javascript-runtime-architecture.md](docs/architecture/javascript-runtime-architecture.md) — 3-crate JS separation & lifecycle
+- [docs/testing/javascript-conformance.md](docs/testing/javascript-conformance.md) — TC39 Test262 subset (45 files), limits & fuzz results
+- [docs/performance/javascript-memory-report.md](docs/performance/javascript-memory-report.md) — Phase 9 JS memory domain report
+- [docs/performance/javascript-benchmarks.md](docs/performance/javascript-benchmarks.md) — Phase 9 JS release benchmark report
 - [docs/phase-8/PHASE-8-REPORT.md](docs/phase-8/PHASE-8-REPORT.md) — Phase 8 interactive browser runtime & navigation report
 - [docs/research/runtime-analysis.md](docs/research/runtime-analysis.md) — Phase 8 runtime, windowing, viewport & scheduling analysis
 - [docs/research/navigation-analysis.md](docs/research/navigation-analysis.md) — Phase 8 URL, HTTP/1.1, TLS, history & security analysis
