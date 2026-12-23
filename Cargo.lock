@@ -7,14 +7,23 @@ name = "helix-browser"
 version = "0.1.0"
 dependencies = [
  "helix-core",
+ "helix-css",
  "helix-dom",
  "helix-events",
  "helix-html",
+ "helix-style",
 ]
 
 [[package]]
 name = "helix-core"
 version = "0.1.0"
+
+[[package]]
+name = "helix-css"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+]
 
 [[package]]
 name = "helix-dom"
@@ -34,4 +43,14 @@ name = "helix-html"
 version = "0.1.0"
 dependencies = [
  "helix-core",
+]
+
+[[package]]
+name = "helix-style"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "helix-css",
+ "helix-dom",
+ "helix-html",
 ]
