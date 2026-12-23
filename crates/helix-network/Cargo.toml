@@ -1,0 +1,21 @@
+[package]
+name = "helix-network"
+description = "URL handling, security policies, HTTP/1.1 + rustls TLS client, and bounded resource loader for Helix Engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1"
+url = "2"
+webpki-roots = "1"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+
+[lints]
+workspace = true
