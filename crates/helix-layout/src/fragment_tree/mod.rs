@@ -35,7 +35,6 @@ impl Iterator for FragmentChildrenIter<'_> {
     }
 }
 
-#[allow(dead_code)]
 impl FragmentTree {
     /// Creates an empty fragment tree.
     pub fn new() -> Self {

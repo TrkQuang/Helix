@@ -1,7 +1,7 @@
 //! Iterative Box Tree builder transforming `Document + ComputedStyleMap` into `BoxTree`.
 
 use helix_core::{Arena, HelixError};
-use helix_css::{DisplayValue, PositionValue};
+use helix_css::{DisplayValue, PositionValue, WhiteSpaceValue};
 use helix_dom::{Document, NodeId, NodeKind};
 use helix_style::{ComputedStyle, ComputedStyleMap};
 
@@ -214,15 +214,29 @@ impl BoxTree {
                         let parent_style = tree
                             .get(box_parent)
                             .map_or_else(ComputedStyle::initial, |b| b.style.clone());
+                        let preserves_ws = matches!(
+                            parent_style.inherited.white_space,
+                            WhiteSpaceValue::Pre
+                                | WhiteSpaceValue::PreWrap
+                                | WhiteSpaceValue::BreakSpaces
+                        );
+                        // Skip collapsible inter-block whitespace (CSS 2.2 §9.2.2.1).
+                        if is_block_parent
+                            && has_block_child
+                            && text.trim().is_empty()
+                            && !preserves_ws
+                        {
+                            continue;
+                        }
+                        let run_style = anonymous_style_from(Some(&parent_style));
                         if is_flex_parent {
                             // CSS Flexbox 1 §4: wrap contiguous non-whitespace text in an anonymous flex item.
-                            let anon_style = anonymous_style_from(Some(&parent_style));
                             let item_id = tree.alloc(
                                 LayoutBox::new(
                                     None,
                                     BoxKind::AnonymousBlock,
                                     FormattingContextKind::Inline,
-                                    anon_style.clone(),
+                                    run_style.clone(),
                                     false,
                                 ),
                                 limits,
@@ -233,7 +247,7 @@ impl BoxTree {
                                     Some(child),
                                     BoxKind::TextRun(text.clone()),
                                     FormattingContextKind::None,
-                                    anon_style,
+                                    run_style,
                                     false,
                                 ),
                                 limits,
@@ -247,13 +261,12 @@ impl BoxTree {
                                 if let Some(anon) = active_anon_block {
                                     anon
                                 } else {
-                                    let anon_style = anonymous_style_from(Some(&parent_style));
                                     let anon = tree.alloc(
                                         LayoutBox::new(
                                             None,
                                             BoxKind::AnonymousBlock,
                                             FormattingContextKind::Inline,
-                                            anon_style,
+                                            run_style.clone(),
                                             false,
                                         ),
                                         limits,
@@ -270,7 +283,7 @@ impl BoxTree {
                                     Some(child),
                                     BoxKind::TextRun(text.clone()),
                                     FormattingContextKind::None,
-                                    parent_style,
+                                    run_style,
                                     false,
                                 ),
                                 limits,

@@ -62,7 +62,6 @@ pub struct Fragment {
 }
 
 impl Fragment {
-    #[allow(dead_code)]
     pub(crate) fn new(
         box_id: Option<BoxId>,
         dom_node: Option<NodeId>,
