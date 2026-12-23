@@ -1,0 +1,22 @@
+[package]
+name = "helix-gpu"
+description = "Hardware-accelerated wgpu rendering backend, resource manager, glyph atlas, and compositor for Helix Engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-css = { path = "../helix-css" }
+helix-paint = { path = "../helix-paint" }
+wgpu = "31"
+
+[dev-dependencies]
+helix-dom = { path = "../helix-dom" }
+helix-layout = { path = "../helix-layout" }
+helix-style = { path = "../helix-style" }
+
+[lints]
+workspace = true
