@@ -8,6 +8,7 @@ members = [
     "crates/helix-css",
     "crates/helix-style",
     "crates/helix-layout",
+    "crates/helix-paint",
     "crates/helix-browser",
 ]
 

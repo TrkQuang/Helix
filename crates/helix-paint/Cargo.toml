@@ -1,0 +1,23 @@
+[package]
+name = "helix-paint"
+description = "Backend-agnostic Display List, stacking contexts, CPU software rasterizer, Parley/Swash text shaping, and PNG export for Helix Engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-css = { path = "../helix-css" }
+helix-layout = { path = "../helix-layout" }
+helix-style = { path = "../helix-style" }
+parley = "0.14"
+png = "0.18"
+swash = "0.2"
+
+[dev-dependencies]
+helix-dom = { path = "../helix-dom" }
+
+[lints]
+workspace = true
