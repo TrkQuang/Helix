@@ -1,0 +1,18 @@
+[package]
+name = "helix-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Independent CSS Box Tree, Fragment Tree, BFC, IFC, Flexbox Level 1, Positioning, and Incremental Layout engine for Helix Engine."
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-css = { path = "../helix-css" }
+helix-dom = { path = "../helix-dom" }
+helix-html = { path = "../helix-html" }
+helix-style = { path = "../helix-style" }
+
+[lints]
+workspace = true

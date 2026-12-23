@@ -46,6 +46,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helix-layout"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "helix-css",
+ "helix-dom",
+ "helix-html",
+ "helix-style",
+]
+
+[[package]]
 name = "helix-style"
 version = "0.1.0"
 dependencies = [
