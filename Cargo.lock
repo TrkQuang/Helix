@@ -855,6 +855,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "helix-js-runtime"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "helix-dom",
+ "helix-html",
+ "helix-js",
+ "helix-js-bindings",
+ "helix-network",
+]
+
+[[package]]
 name = "helix-layout"
 version = "0.1.0"
 dependencies = [

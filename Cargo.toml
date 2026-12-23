@@ -13,6 +13,7 @@ members = [
     "crates/helix-network",
     "crates/helix-js",
     "crates/helix-js-bindings",
+    "crates/helix-js-runtime",
     "crates/helix-runtime",
     "crates/helix-window",
     "crates/helix-browser",
