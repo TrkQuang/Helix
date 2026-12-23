@@ -7,7 +7,12 @@
 #![forbid(unsafe_code)]
 
 pub mod limits;
+pub mod parser;
 pub mod tokenizer;
 
 pub use limits::CssLimits;
+pub use parser::{
+    parse_declaration_list, serialize_component_values, AtRule, AtRuleBlock, AtRuleKind, BlockKind,
+    ComponentValue, Declaration, DeclarationListResult, QualifiedRule, Rule, Stylesheet,
+};
 pub use tokenizer::{Token, TokenKind, Tokenizer};

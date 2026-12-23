@@ -1,0 +1,27 @@
+//! CSS rule AST (`QualifiedRule` and `AtRule`).
+
+use helix_core::Span;
+
+use crate::parser::at_rule::AtRule;
+use crate::parser::component_value::ComponentValue;
+use crate::parser::declaration::Declaration;
+
+/// A top-level or nested CSS rule.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Rule {
+    /// A style rule (`selector { declarations }`).
+    Qualified(QualifiedRule),
+    /// An at-rule (`@media ...`, `@layer ...`, etc.).
+    At(AtRule),
+}
+
+/// A CSS qualified style rule.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QualifiedRule {
+    /// Raw prelude component values before `{`.
+    pub prelude: Vec<ComponentValue>,
+    /// Declarations parsed from the `{ ... }` body in source order.
+    pub declarations: Vec<Declaration>,
+    /// Full source byte span of the rule.
+    pub span: Span,
+}
