@@ -15,6 +15,7 @@ use crate::tree_builder::tags::{
     is_ascii_ws_str, is_quirks_doctype, is_rawtext_element, is_rcdata_element,
 };
 use crate::tree_sink::TreeSink;
+use crate::FragmentContext;
 
 /// Current tree-builder insertion mode.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -82,6 +83,67 @@ impl<S: TreeSink> TreeBuilder<S> {
         }
     }
 
+    /// Creates a fragment tree builder per WHATWG §13.4 and returns `(builder, synthetic_root)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HelixError`] if creating the synthetic root element exceeds resource limits.
+    pub fn new_fragment(
+        sink: S,
+        limits: ResourceLimits,
+        scripting_enabled: bool,
+        context: FragmentContext,
+    ) -> Result<(Self, S::Handle), HelixError> {
+        let mut state = BuilderState::new(sink, limits, scripting_enabled);
+        let root_elem = state
+            .sink
+            .create_element("html", Namespace::Html, Vec::new())?;
+        state.open_elements.push(root_elem);
+
+        let result_root = if context.namespace == Namespace::Html {
+            if context.tag_name == "template" {
+                state.template_modes.push(InsertionMode::InTemplate);
+            }
+            root_elem
+        } else {
+            let foreign =
+                state
+                    .sink
+                    .create_element(&context.tag_name, context.namespace, Vec::new())?;
+            state.sink.append_node(root_elem, foreign)?;
+            state.open_elements.push(foreign);
+            foreign
+        };
+
+        state.fragment_context = Some(context);
+        state.reset_insertion_mode();
+        if state
+            .fragment_context
+            .as_ref()
+            .is_some_and(|c| c.namespace == Namespace::Html && c.tag_name == "title")
+            || state
+                .fragment_context
+                .as_ref()
+                .is_some_and(|c| c.namespace == Namespace::Html && c.tag_name == "textarea")
+            || state
+                .fragment_context
+                .as_ref()
+                .is_some_and(|c| c.namespace == Namespace::Html && c.tag_name == "style")
+            || state
+                .fragment_context
+                .as_ref()
+                .is_some_and(|c| c.namespace == Namespace::Html && c.tag_name == "script")
+            || state
+                .fragment_context
+                .as_ref()
+                .is_some_and(|c| c.namespace == Namespace::Html && c.tag_name == "plaintext")
+        {
+            state.original_mode = state.mode;
+            state.mode = InsertionMode::Text;
+        }
+        Ok((Self { state }, result_root))
+    }
+
     /// Processes a single token, optionally updating the tokenizer state for rawtext/rcdata/script.
     ///
     /// # Errors
@@ -142,9 +204,8 @@ impl<S: TreeSink> TreeBuilder<S> {
             InsertionMode::InHead => handle_in_head(&mut self.state, token),
             InsertionMode::InHeadNoscript => handle_in_head_noscript(&mut self.state, token),
             InsertionMode::AfterHead => handle_after_head(&mut self.state, token),
-            InsertionMode::InBody | InsertionMode::InTemplate => {
-                body::handle_in_body(&mut self.state, token)
-            }
+            InsertionMode::InBody => body::handle_in_body(&mut self.state, token),
+            InsertionMode::InTemplate => handle_in_template(&mut self.state, token),
             InsertionMode::Text => handle_text(&mut self.state, token),
             InsertionMode::InTable => tables::handle_in_table(&mut self.state, token),
             InsertionMode::InTableText => tables::handle_in_table_text(&mut self.state, token),
@@ -445,6 +506,66 @@ fn handle_after_head<S: TreeSink>(
     }
 }
 
+fn handle_in_template<S: TreeSink>(
+    state: &mut BuilderState<S>,
+    token: Token,
+) -> Result<Option<Token>, HelixError> {
+    match &token {
+        Token::StartTag(tag) => match tag.name.as_str() {
+            "base" | "basefont" | "bgsound" | "link" | "meta" | "noframes" | "script" | "style"
+            | "template" | "title" => handle_in_head(state, token),
+            "caption" | "colgroup" | "tbody" | "tfoot" | "thead" => {
+                state.template_modes.pop();
+                state.template_modes.push(InsertionMode::InTable);
+                state.mode = InsertionMode::InTable;
+                Ok(Some(token))
+            }
+            "col" => {
+                state.template_modes.pop();
+                state.template_modes.push(InsertionMode::InColumnGroup);
+                state.mode = InsertionMode::InColumnGroup;
+                Ok(Some(token))
+            }
+            "tr" => {
+                state.template_modes.pop();
+                state.template_modes.push(InsertionMode::InTableBody);
+                state.mode = InsertionMode::InTableBody;
+                Ok(Some(token))
+            }
+            "td" | "th" => {
+                state.template_modes.pop();
+                state.template_modes.push(InsertionMode::InRow);
+                state.mode = InsertionMode::InRow;
+                Ok(Some(token))
+            }
+            _ => {
+                state.template_modes.pop();
+                state.template_modes.push(InsertionMode::InBody);
+                state.mode = InsertionMode::InBody;
+                Ok(Some(token))
+            }
+        },
+        Token::EndTag(tag) if tag.name == "template" => handle_in_head(state, token),
+        Token::EndTag(_) => Ok(None),
+        Token::Eof => {
+            if state
+                .open_elements
+                .iter()
+                .any(|&h| state.sink.elem_name(h) == Some((Namespace::Html, "template")))
+            {
+                state.pop_until_html("template");
+                state.clear_active_formatting_to_marker();
+                state.template_modes.pop();
+                state.reset_insertion_mode();
+                Ok(Some(token))
+            } else {
+                Ok(None)
+            }
+        }
+        _ => body::handle_in_body(state, token),
+    }
+}
+
 fn handle_text<S: TreeSink>(
     state: &mut BuilderState<S>,
     token: Token,
@@ -526,5 +647,65 @@ mod tests {
         };
         let limited = parse_document_with_options(&deep, opts);
         assert!(limited.aborted.is_some());
+    }
+
+    #[test]
+    fn parses_fragments_across_html_rcdata_rawtext_table_and_svg_contexts() {
+        use crate::{parse_fragment_into_sink, FragmentContext, HtmlDocument, TreeSink};
+
+        let div_res = parse_fragment_into_sink(
+            "<p>hi <b>there</b>",
+            &FragmentContext::html("div"),
+            HtmlDocument::new(),
+            ParseOptions::default(),
+        );
+        let (doc, root) = div_res.document;
+        assert_eq!(doc.node(root).unwrap().children.len(), 1);
+
+        let tr_res = parse_fragment_into_sink(
+            "<td>A</td><td>B</td>",
+            &FragmentContext::html("tr"),
+            HtmlDocument::new(),
+            ParseOptions::default(),
+        );
+        let (doc, root) = tr_res.document;
+        assert_eq!(doc.node(root).unwrap().children.len(), 2);
+
+        let textarea_res = parse_fragment_into_sink(
+            "<b>literal &amp;</b>",
+            &FragmentContext::html("textarea"),
+            HtmlDocument::new(),
+            ParseOptions::default(),
+        );
+        let (doc, root) = textarea_res.document;
+        assert_eq!(doc.node(root).unwrap().children.len(), 1);
+        let child = doc.node(root).unwrap().children[0];
+        assert!(matches!(
+            &doc.node(child).unwrap().kind,
+            crate::NodeKind::Text(t) if t == "<b>literal &</b>"
+        ));
+
+        let style_res = parse_fragment_into_sink(
+            "a > b & c",
+            &FragmentContext::html("style"),
+            HtmlDocument::new(),
+            ParseOptions::default(),
+        );
+        let (doc, root) = style_res.document;
+        let child = doc.node(root).unwrap().children[0];
+        assert!(matches!(
+            &doc.node(child).unwrap().kind,
+            crate::NodeKind::Text(t) if t == "a > b & c"
+        ));
+
+        let svg_res = parse_fragment_into_sink(
+            "<rect width=\"10\"/>",
+            &FragmentContext::new("svg", crate::Namespace::Svg),
+            HtmlDocument::new(),
+            ParseOptions::default(),
+        );
+        let (doc, root) = svg_res.document;
+        let child = doc.node(root).unwrap().children[0];
+        assert_eq!(doc.elem_name(child), Some((crate::Namespace::Svg, "rect")));
     }
 }

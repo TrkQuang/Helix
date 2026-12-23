@@ -6,6 +6,7 @@ use crate::token::{Attribute, Namespace, TagToken};
 use crate::tree_builder::tags::{is_base_scope_boundary, is_implied_end_tag, is_table_context};
 use crate::tree_builder::InsertionMode;
 use crate::tree_sink::TreeSink;
+use crate::FragmentContext;
 
 /// An entry in the list of active formatting elements.
 #[derive(Clone, Debug)]
@@ -57,6 +58,8 @@ pub struct BuilderState<S: TreeSink> {
     pub pending_table_chars: String,
     /// Skip a single leading `\n` after `<pre>`, `<listing>`, or `<textarea>`.
     pub skip_next_newline: bool,
+    /// Optional fragment parsing context element (`Some` during §13.4 fragment parsing).
+    pub fragment_context: Option<FragmentContext>,
 }
 
 /// Target location computed for inserting a node or text run.
@@ -92,6 +95,7 @@ impl<S: TreeSink> BuilderState<S> {
             foster_parenting: false,
             pending_table_chars: String::new(),
             skip_next_newline: false,
+            fragment_context: None,
         }
     }
 
@@ -201,6 +205,14 @@ impl<S: TreeSink> BuilderState<S> {
         )
     }
 
+    fn resolve_append_target(&self, target: S::Handle) -> S::Handle {
+        if self.sink.elem_name(target) == Some((Namespace::Html, "template")) {
+            self.sink.template_contents(target)
+        } else {
+            target
+        }
+    }
+
     /// Computes the foster-parenting target for the most recent `<table>` (or `<template>`).
     pub fn foster_parent_place(&self) -> InsertionTarget<S::Handle> {
         let last_template_idx = self
@@ -214,7 +226,9 @@ impl<S: TreeSink> BuilderState<S> {
 
         if let Some(tmpl_idx) = last_template_idx {
             if last_table_idx.is_none_or(|tbl_idx| tmpl_idx > tbl_idx) {
-                return InsertionTarget::Append(self.open_elements[tmpl_idx]);
+                return InsertionTarget::Append(
+                    self.sink.template_contents(self.open_elements[tmpl_idx]),
+                );
             }
         }
 
@@ -227,15 +241,19 @@ impl<S: TreeSink> BuilderState<S> {
                 };
             }
             if tbl_idx > 0 {
-                return InsertionTarget::Append(self.open_elements[tbl_idx - 1]);
+                return InsertionTarget::Append(
+                    self.resolve_append_target(self.open_elements[tbl_idx - 1]),
+                );
             }
         }
 
         InsertionTarget::Append(
-            self.open_elements
-                .first()
-                .copied()
-                .unwrap_or_else(|| self.sink.document()),
+            self.resolve_append_target(
+                self.open_elements
+                    .first()
+                    .copied()
+                    .unwrap_or_else(|| self.sink.document()),
+            ),
         )
     }
 
@@ -248,7 +266,7 @@ impl<S: TreeSink> BuilderState<S> {
             .is_some_and(|(ns, n)| ns == Namespace::Html && is_table_context(n));
 
         if !self.foster_parenting || !is_table_ctx {
-            return InsertionTarget::Append(target);
+            return InsertionTarget::Append(self.resolve_append_target(target));
         }
 
         self.foster_parent_place()
@@ -464,8 +482,20 @@ impl<S: TreeSink> BuilderState<S> {
         let last_idx = self.open_elements.len().saturating_sub(1);
         for (i, &node) in self.open_elements.iter().enumerate().rev() {
             let is_last = i == 0;
-            let Some((ns, name)) = self.sink.elem_name(node) else {
-                continue;
+            let (ns, name) = if is_last {
+                if let Some(ref ctx) = self.fragment_context {
+                    (ctx.namespace, ctx.tag_name.as_str())
+                } else {
+                    match self.sink.elem_name(node) {
+                        Some(pair) => pair,
+                        None => continue,
+                    }
+                }
+            } else {
+                match self.sink.elem_name(node) {
+                    Some(pair) => pair,
+                    None => continue,
+                }
             };
             if ns != Namespace::Html {
                 if is_last {

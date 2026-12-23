@@ -49,6 +49,38 @@ impl Default for ParseOptions {
     }
 }
 
+/// Context element descriptor for WHATWG §13.4 HTML fragment parsing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FragmentContext {
+    /// Local element name (e.g. `"div"`, `"table"`, `"textarea"`, `"svg"`).
+    pub tag_name: String,
+    /// Element namespace (`Html`, `Svg`, or `MathMl`).
+    pub namespace: Namespace,
+}
+
+impl FragmentContext {
+    /// Creates a fragment context in the HTML namespace (ASCII-lowercased).
+    pub fn html(tag_name: &str) -> Self {
+        Self {
+            tag_name: tag_name.to_ascii_lowercase(),
+            namespace: Namespace::Html,
+        }
+    }
+
+    /// Creates a fragment context with an explicit namespace.
+    pub fn new(tag_name: &str, namespace: Namespace) -> Self {
+        let name = if namespace == Namespace::Html {
+            tag_name.to_ascii_lowercase()
+        } else {
+            tag_name.to_owned()
+        };
+        Self {
+            tag_name: name,
+            namespace,
+        }
+    }
+}
+
 /// Result returned by document parsing entry points.
 #[derive(Debug)]
 pub struct ParseResult<T> {
@@ -134,6 +166,110 @@ pub fn parse_into_sink<S: TreeSink>(html: &str, sink: S, options: ParseOptions) 
 
     ParseResult {
         document,
+        diagnostics,
+        aborted,
+    }
+}
+
+/// Parses an HTML fragment per WHATWG §13.4 directly into `sink`.
+///
+/// Returns `(sink, synthetic_root)` where the parsed fragment nodes are the direct
+/// children of `synthetic_root` (ready to be moved via [`TreeSink::reparent_children`]
+/// into a `DocumentFragment`).
+///
+/// # Panics
+///
+/// Panics if the sink refuses to allocate the synthetic fragment root element
+/// (for example when `max_dom_nodes` is already exhausted before parsing starts).
+pub fn parse_fragment_into_sink<S: TreeSink>(
+    html: &str,
+    context: &FragmentContext,
+    sink: S,
+    options: ParseOptions,
+) -> ParseResult<(S, S::Handle)> {
+    if html.len() > options.max_input_bytes {
+        let mut diagnostics = DiagnosticSink::new(options.limits.max_diagnostics);
+        diagnostics.record(Diagnostic {
+            subsystem: Subsystem::Html,
+            severity: Severity::Error,
+            code: "html.input-limit-exceeded",
+            message: format!(
+                "input length {} exceeds limit {}",
+                html.len(),
+                options.max_input_bytes
+            ),
+            span: None,
+        });
+        let root = sink.document();
+        return ParseResult {
+            document: (sink, root),
+            diagnostics,
+            aborted: Some(HelixError::LimitExceeded {
+                resource: "html_input_bytes",
+                actual: html.len(),
+                limit: options.max_input_bytes,
+            }),
+        };
+    }
+
+    let (initial_state, last_start_tag) = if context.namespace == Namespace::Html {
+        let state = match context.tag_name.as_str() {
+            "title" | "textarea" => TokenizerState::Rcdata,
+            "style" | "xmp" | "iframe" | "noembed" | "noframes" => TokenizerState::Rawtext,
+            "script" => TokenizerState::ScriptData,
+            "plaintext" => TokenizerState::Plaintext,
+            "noscript" if options.scripting_enabled => TokenizerState::Rawtext,
+            _ => TokenizerState::Data,
+        };
+        (state, Some(context.tag_name.clone()))
+    } else {
+        (TokenizerState::Data, None)
+    };
+
+    let (mut builder, synthetic_root) = TreeBuilder::new_fragment(
+        sink,
+        options.limits,
+        options.scripting_enabled,
+        context.clone(),
+    )
+    .unwrap_or_else(|err| panic!("fragment synthetic root allocation failed: {err}"));
+
+    let tok_opts = TokenizerOptions {
+        initial_state,
+        last_start_tag,
+        max_diagnostics: options.limits.max_diagnostics,
+        max_tokens: options.max_tokens,
+        in_foreign_content: context.namespace != Namespace::Html,
+    };
+    let mut tokenizer = Tokenizer::with_options(html, tok_opts);
+    let mut aborted = None;
+
+    loop {
+        let token = tokenizer.next_token();
+        if tokenizer.token_limit_exceeded() {
+            aborted = Some(HelixError::LimitExceeded {
+                resource: "html_tokens",
+                actual: options.max_tokens.saturating_add(1),
+                limit: options.max_tokens,
+            });
+            break;
+        }
+        let is_eof = matches!(token, Token::Eof);
+        if let Err(err) = builder.process_token(token, &mut tokenizer) {
+            aborted = Some(err);
+            break;
+        }
+        if is_eof {
+            break;
+        }
+    }
+
+    let (document, builder_diags) = builder.finish();
+    let mut diagnostics = tokenizer.into_diagnostics();
+    diagnostics.merge_from(&builder_diags);
+
+    ParseResult {
+        document: (document, synthetic_root),
         diagnostics,
         aborted,
     }

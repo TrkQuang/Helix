@@ -109,4 +109,10 @@ pub trait TreeSink {
 
     /// Returns the total number of live nodes currently stored in the sink.
     fn node_count(&self) -> usize;
+
+    /// Returns the insertion target for a `<template>` element (its inert content
+    /// `DocumentFragment` in DOM sinks, or the element itself in simpler sinks).
+    fn template_contents(&self, template: Self::Handle) -> Self::Handle {
+        template
+    }
 }
