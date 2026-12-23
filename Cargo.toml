@@ -12,6 +12,8 @@ members = [
     "crates/helix-gpu",
     "crates/helix-network",
     "crates/helix-security",
+    "crates/helix-ipc",
+    "crates/helix-sandbox",
     "crates/helix-js",
     "crates/helix-js-bindings",
     "crates/helix-js-runtime",

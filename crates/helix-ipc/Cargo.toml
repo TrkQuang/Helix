@@ -1,0 +1,16 @@
+[package]
+name = "helix-ipc"
+description = "Zero-unsafe typed framed binary IPC protocol, bounds validation, correlation tracking, and capability broker gate for Helix Engine (Phase 11)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-security = { path = "../helix-security" }
+url = "2"
+
+[lints]
+workspace = true

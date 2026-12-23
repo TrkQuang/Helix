@@ -1,4 +1,4 @@
-//! CLI dispatch and Phase 1–8 self-check routines for Helix Engine.
+//! CLI dispatch, `renderer-worker` IPC mode, and Phase 1–11 self-check routines for Helix Engine.
 
 #![forbid(unsafe_code)]
 
@@ -37,7 +37,8 @@ use helix_runtime::{
 use helix_style::{StyleResolver, Viewport};
 use helix_window::{run_browser_window, BrowserWindowConfig};
 
-const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 10: DOM-JavaScript Integration & Web APIs)";
+const VERSION_LINE: &str =
+    "helix-engine 0.1.0 (Phase 11: Security, Origin Isolation & Process Architecture)";
 
 /// Result of running a `helix` CLI command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,6 +100,7 @@ where
         "open" => cmd_open(&collected[1..]),
         "navigate" => cmd_navigate(&collected[1..]),
         "eval-js" => cmd_eval_js(&collected[1..]),
+        "renderer-worker" => cmd_renderer_worker(),
         other => CommandOutput {
             text: format!("Unknown command: {other}\n\n{}", format_help()),
             exit_code: 2,
@@ -1245,8 +1247,10 @@ fn format_info() -> String {
     let _ = writeln!(out, "  helix-js       : Active (Phase 9-10)");
     let _ = writeln!(out, "  helix-js-bind  : Active (Phase 9-10)");
     let _ = writeln!(out, "  helix-js-rt    : Active (Phase 9-10)");
-    let _ = writeln!(out, "  helix-storage  : Planned (Phase 10+)");
-    let _ = writeln!(out, "  helix-security : Planned (Phase 11+)");
+    let _ = writeln!(out, "  helix-security : Active (Phase 11)");
+    let _ = writeln!(out, "  helix-ipc      : Active (Phase 11)");
+    let _ = writeln!(out, "  helix-sandbox  : Active (Phase 11)");
+    let _ = writeln!(out, "  helix-storage  : Planned (Phase 12+)");
     let _ = writeln!(out);
     let _ = writeln!(out, "Default ResourceLimits:");
     let _ = writeln!(out, "  max_dom_depth        : {}", limits.max_dom_depth);
@@ -1995,9 +1999,236 @@ pub fn run_self_check() -> Result<String, String> {
         ));
     }
 
+    // 25. Phase 11 Origin/Site, Secure Context, Blob isolation & PNA (IPv4-mapped IPv6)
+    let o_a = SecurityOrigin::tuple("https", "a.example.com", None).map_err(|e| e.to_string())?;
+    let o_b = SecurityOrigin::tuple("https", "b.example.com", None).map_err(|e| e.to_string())?;
+    let o_http = SecurityOrigin::tuple("http", "a.example.com", None).map_err(|e| e.to_string())?;
+    if !helix_security::is_same_site(&o_a, &o_b) || helix_security::is_same_site(&o_a, &o_http) {
+        return Err(String::from("Phase 11 schemeful same-site check failed"));
+    }
+    let mapped_loop = std::net::IpAddr::V6(std::net::Ipv6Addr::new(
+        0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x0001,
+    ));
+    if helix_security::validate_ip_access(
+        helix_security::IpAddressSpace::Public,
+        mapped_loop,
+        helix_security::PrivateNetworkPolicy::Enforce,
+    )
+    .is_ok()
+    {
+        return Err(String::from("Phase 11 PNA IPv4-mapped IPv6 check failed"));
+    }
+
+    // 26. Phase 11 CORS credentials wildcard rejection
+    let cors_dec = helix_security::validate_cors_response(
+        &o_a,
+        &o_b,
+        helix_security::CorsMode::Cors,
+        helix_security::CredentialsMode::Include,
+        &[
+            (
+                String::from("access-control-allow-origin"),
+                String::from("*"),
+            ),
+            (
+                String::from("access-control-allow-credentials"),
+                String::from("true"),
+            ),
+        ],
+    );
+    if cors_dec.exposed_to_js {
+        return Err(String::from(
+            "Phase 11 CORS credentialed wildcard check failed",
+        ));
+    }
+
+    // 27. Phase 11 CSP Level 3 inline nonce, SHA-256 & eval gate
+    let mut csp = helix_security::CspPolicySet::new();
+    let sample_js = "window.__csp=1;";
+    let hash = helix_security::sha256_csp_hash(sample_js.as_bytes());
+    csp.add_header(&format!("script-src 'nonce-sc' 'sha256-{hash}'"), false);
+    if csp.allows_eval()
+        || csp.check_inline_script("x()", None).allowed
+        || !csp.check_inline_script("x()", Some("sc")).allowed
+        || !csp.check_inline_script(sample_js, None).allowed
+    {
+        return Err(String::from("Phase 11 CSP Level 3 check failed"));
+    }
+
+    // 28. Phase 11 IPC pre-allocation guard & Windows Job Object sandbox probe
+    let mut bad_hdr = [0_u8; helix_ipc::IPC_HEADER_BYTES];
+    bad_hdr[..4].copy_from_slice(&helix_ipc::IPC_MAGIC);
+    bad_hdr[4..6].copy_from_slice(&helix_ipc::IPC_VERSION.to_le_bytes());
+    bad_hdr[6..10].copy_from_slice(&u32::MAX.to_le_bytes());
+    if helix_ipc::parse_frame_header(bad_hdr, helix_ipc::IpcLimits::default()).is_ok() {
+        return Err(String::from("Phase 11 IPC huge-length guard failed"));
+    }
+    let sb_cfg = helix_sandbox::SandboxConfig::web_renderer(
+        helix_security::RendererCapabilities::web_renderer(o_a),
+    );
+    let _job = helix_sandbox::WindowsJobObject::create(&sb_cfg)?;
+
     Ok(String::from(
-        "Helix Engine Phase 1-10 self-check: PASS (24/24 core+DOM+events+CSS+style+layout+paint+gpu+net+runtime+js+webapi checks verified)\n",
+        "Helix Engine Phase 1-11 self-check: PASS (28/28 core+DOM+events+CSS+style+layout+paint+gpu+net+runtime+js+webapi+security+ipc+sandbox checks verified)\n",
     ))
+}
+
+#[allow(clippy::too_many_lines)]
+fn cmd_renderer_worker() -> CommandOutput {
+    use helix_ipc::{
+        BrowserToRenderer, IpcFrameReader, IpcFrameWriter, IpcLimits, RendererToBrowser,
+    };
+    use helix_security::CspPolicySet;
+
+    let mitigations = helix_sandbox::apply_renderer_self_hardening();
+    let limits = IpcLimits::default();
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut reader = IpcFrameReader::new(stdin.lock(), limits);
+    let mut writer = IpcFrameWriter::new(stdout.lock(), limits);
+
+    if writer
+        .write_r2b(&RendererToBrowser::Ready {
+            pid: helix_sandbox::current_pid(),
+            sandbox_level: mitigations.label(),
+        })
+        .is_err()
+    {
+        return CommandOutput {
+            text: String::new(),
+            exit_code: 1,
+        };
+    }
+
+    let mut active_js: Option<helix_js_runtime::DocumentJsRuntime> = None;
+    let mut active_nav: u64 = 0;
+
+    while let Ok(msg) = reader.read_b2r() {
+        match msg {
+            BrowserToRenderer::Ping { corr_id } => {
+                if writer
+                    .write_r2b(&RendererToBrowser::Pong { corr_id })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            BrowserToRenderer::InitDocument {
+                corr_id,
+                nav_id,
+                url,
+                origin_serialized,
+                html,
+                csp_headers,
+                csp_report_only_headers,
+            } => {
+                if let Some(ref mut old) = active_js.take() {
+                    old.dispose();
+                }
+                let doc = helix_dom::Document::parse_html(&html).document;
+                let title = doc.title();
+                let node_count = u64::try_from(doc.node_count()).unwrap_or(u64::MAX);
+                let mut csp = CspPolicySet::new();
+                for h in &csp_headers {
+                    csp.add_header(h, false);
+                }
+                for h in &csp_report_only_headers {
+                    csp.add_header(h, true);
+                }
+                let parsed_url = HelixUrl::parse(&url).unwrap_or_else(|_| HelixUrl::about_blank());
+                let mut gen = OriginGenerator::new();
+                let origin = if origin_serialized == "null" {
+                    gen.new_opaque()
+                } else {
+                    parsed_url.origin(&mut gen)
+                };
+                let cancel = helix_network::CancellationSource::new();
+                let mut violations = 0_u32;
+                match helix_js_runtime::DocumentJsRuntime::with_document(
+                    nav_id,
+                    std::rc::Rc::new(std::cell::RefCell::new(doc)),
+                    parsed_url,
+                    origin,
+                    cancel.token(),
+                    JsRuntimeLimits::default(),
+                ) {
+                    Ok(mut js) => {
+                        let allow_eval = csp.allows_eval();
+                        js.set_csp_eval_allowed(allow_eval);
+                        if !allow_eval {
+                            violations = violations.saturating_add(1);
+                        }
+                        active_js = Some(js);
+                        active_nav = nav_id;
+                        let _ = writer.write_r2b(&RendererToBrowser::DocumentParsed {
+                            corr_id,
+                            nav_id,
+                            title,
+                            node_count,
+                            csp_violations: violations,
+                        });
+                    }
+                    Err(err) => {
+                        let _ = writer.write_r2b(&RendererToBrowser::Error {
+                            corr_id,
+                            message: err.to_string(),
+                        });
+                    }
+                }
+            }
+            BrowserToRenderer::EvalJs {
+                corr_id,
+                nav_id,
+                source,
+                label,
+            } => {
+                if active_nav != nav_id {
+                    let _ = writer.write_r2b(&RendererToBrowser::Error {
+                        corr_id,
+                        message: format!("nav_id mismatch: got {nav_id}, active {active_nav}"),
+                    });
+                    continue;
+                }
+                if let Some(ref mut js) = active_js {
+                    match js.eval_script(&source, &label) {
+                        Ok(val) => {
+                            let _ = writer.write_r2b(&RendererToBrowser::EvalResult {
+                                corr_id,
+                                nav_id,
+                                ok: true,
+                                value_text: val.to_diagnostic_string(),
+                                error_text: String::new(),
+                            });
+                        }
+                        Err(err) => {
+                            let _ = writer.write_r2b(&RendererToBrowser::EvalResult {
+                                corr_id,
+                                nav_id,
+                                ok: false,
+                                value_text: String::new(),
+                                error_text: err.to_string(),
+                            });
+                        }
+                    }
+                } else {
+                    let _ = writer.write_r2b(&RendererToBrowser::Error {
+                        corr_id,
+                        message: String::from("no active document in renderer-worker"),
+                    });
+                }
+            }
+            BrowserToRenderer::NetworkFetchResponse { .. } => {}
+            BrowserToRenderer::Shutdown { .. } => break,
+        }
+    }
+
+    if let Some(ref mut js) = active_js.take() {
+        js.dispose();
+    }
+    CommandOutput {
+        text: String::new(),
+        exit_code: 0,
+    }
 }
 
 #[cfg(test)]
@@ -2009,7 +2240,7 @@ mod tests {
         let out_flag = run_cli(["--version"]);
         assert_eq!(out_flag.exit_code, 0);
         assert!(out_flag.text.contains("helix-engine 0.1.0"));
-        assert!(out_flag.text.contains("Phase 10"));
+        assert!(out_flag.text.contains("Phase 11"));
 
         let out_cmd = run_cli(["version"]);
         assert_eq!(out_cmd, out_flag);
@@ -2162,6 +2393,9 @@ mod tests {
         assert!(out.text.contains("helix-runtime  : Active (Phase 8)"));
         assert!(out.text.contains("helix-window   : Active (Phase 8)"));
         assert!(out.text.contains("helix-js       : Active (Phase 9-10)"));
+        assert!(out.text.contains("helix-security : Active (Phase 11)"));
+        assert!(out.text.contains("helix-ipc      : Active (Phase 11)"));
+        assert!(out.text.contains("helix-sandbox  : Active (Phase 11)"));
         assert!(out.text.contains("max_layout_nodes"));
         assert!(out.text.contains("max_display_items"));
         assert!(out.text.contains("max_gpu_memory_bytes"));
