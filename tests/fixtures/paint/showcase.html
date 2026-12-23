@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head><title>Helix Engine Phase 6 Showcase</title></head>
+<body>
+  <div class="shell">
+    <header class="hero">
+      <div class="brand">
+        <div class="dot"></div>
+        <h1>HELIX ENGINE</h1>
+      </div>
+      <p class="subtitle">Phase 6: Software Rendering Pipeline &amp; Headless PNG Rasterization</p>
+    </header>
+
+    <section class="row">
+      <div class="card">
+        <h2>Flexbox Cards</h2>
+        <p>Rounded borders, alpha compositing, and Parley + Swash text shaping.</p>
+        <div class="badge">600x420 PNG</div>
+      </div>
+      <div class="card accent-card">
+        <h2>Stacking Context</h2>
+        <div class="stack-stage">
+          <div class="layer-neg">z:-1</div>
+          <div class="layer-base">block</div>
+          <div class="layer-top">z:2</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Overflow Clip</h2>
+        <div class="clip-box">
+          <div class="clip-ok">Clipped inside 140x68</div>
+          <div class="clip-overflow">NEVER VISIBLE</div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <div class="swatch s1"></div>
+      <div class="swatch s2"></div>
+      <div class="swatch s3"></div>
+      <div class="swatch s4"></div>
+      <p class="foot-text">Zero embedded engines. #![forbid(unsafe_code)]. Pure Rust pipeline.</p>
+    </footer>
+  </div>
+</body>
+</html>

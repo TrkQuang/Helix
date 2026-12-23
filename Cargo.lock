@@ -158,6 +158,7 @@ dependencies = [
  "helix-events",
  "helix-html",
  "helix-layout",
+ "helix-paint",
  "helix-style",
 ]
 

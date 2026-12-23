@@ -18,6 +18,7 @@ helix-dom = { path = "../helix-dom" }
 helix-events = { path = "../helix-events" }
 helix-html = { path = "../helix-html" }
 helix-layout = { path = "../helix-layout" }
+helix-paint = { path = "../helix-paint" }
 helix-style = { path = "../helix-style" }
 
 [lints]

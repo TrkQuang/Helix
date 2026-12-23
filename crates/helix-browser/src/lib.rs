@@ -1,4 +1,4 @@
-//! CLI dispatch and Phase 1–5 self-check routines for Helix Engine.
+//! CLI dispatch and Phase 1–6 self-check routines for Helix Engine.
 
 #![forbid(unsafe_code)]
 
@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use helix_core::{
     Arena, Color, Diagnostic, DiagnosticSink, EdgeSizes, OriginGenerator, Rect, ResourceLimits,
-    SecurityOrigin, Severity, Span, StringInterner, Subsystem,
+    SecurityOrigin, Severity, Size, Span, StringInterner, Subsystem,
 };
 use helix_css::{serialize_component_values, Rule, Stylesheet};
 use helix_dom::parse_html_fragment_standalone;
@@ -16,9 +16,13 @@ use helix_layout::{
     format_box_tree, format_fragment_tree, BoxGeometry, FixedMetricsTextMeasurer, Fragment,
     IntrinsicSizes, LayoutBox, LayoutEngine, LayoutInvalidator, LayoutLimits,
 };
+use helix_paint::{
+    decode_png, encode_png, format_display_list, DisplayItem, DisplayListBuilder,
+    FixedMetricsBitmapShaper, PaintLimits, ParleyTextShaper, SoftwareRasterizer,
+};
 use helix_style::{StyleResolver, Viewport};
 
-const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 5: Independent Layout Engine)";
+const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 6: Software Rendering Pipeline)";
 
 /// Result of running a `helix` CLI command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +78,8 @@ where
         "compute-style" => cmd_compute_style(&collected[1..]),
         "layout" => cmd_layout(&collected[1..]),
         "inspect-layout" => cmd_inspect_layout(&collected[1..]),
+        "render" => cmd_render(&collected[1..]),
+        "inspect-paint" => cmd_inspect_paint(&collected[1..]),
         other => CommandOutput {
             text: format!("Unknown command: {other}\n\n{}", format_help()),
             exit_code: 2,
@@ -436,28 +442,271 @@ fn cmd_inspect_layout(args: &[String]) -> CommandOutput {
     }
 }
 
+fn parse_render_flags(
+    args: &[String],
+    require_output: bool,
+) -> Result<(String, String, Option<String>, u32, u32), String> {
+    let mut positional = Vec::new();
+    let mut output_path: Option<String> = None;
+    let mut width = 800_u32;
+    let mut height = 600_u32;
+    let mut i = 0_usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--output" | "-o" => {
+                i += 1;
+                let Some(p) = args.get(i) else {
+                    return Err(String::from("Missing value for --output"));
+                };
+                output_path = Some(p.clone());
+            }
+            "--width" | "-w" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    return Err(String::from("Missing value for --width"));
+                };
+                width = v
+                    .parse::<u32>()
+                    .map_err(|_| format!("Invalid --width: {v}"))?;
+            }
+            "--height" | "-h" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    return Err(String::from("Missing value for --height"));
+                };
+                height = v
+                    .parse::<u32>()
+                    .map_err(|_| format!("Invalid --height: {v}"))?;
+            }
+            other => positional.push(other.to_owned()),
+        }
+        i += 1;
+    }
+    if positional.len() < 2 {
+        return Err(if require_output {
+            String::from(
+                "Usage: helix render <html> <css> --output <image.png> [--width <px>] [--height <px>]",
+            )
+        } else {
+            String::from("Usage: helix inspect-paint <html> <css> [--width <px>] [--height <px>]")
+        });
+    }
+    if require_output && output_path.is_none() {
+        return Err(String::from("Missing required --output <image.png>"));
+    }
+    let html = positional[0].clone();
+    let css = positional[1..].join(" ");
+    Ok((html, css, output_path, width, height))
+}
+
+#[allow(clippy::too_many_lines)]
+fn cmd_render(args: &[String]) -> CommandOutput {
+    let (html, css, output_path, width, height) = match parse_render_flags(args, true) {
+        Ok(v) => v,
+        Err(msg) => {
+            return CommandOutput {
+                text: format!("{msg}\n"),
+                exit_code: 2,
+            };
+        }
+    };
+    let output_path = output_path.expect("validated required output");
+    let limits = PaintLimits::default();
+    if let Err(err) = limits.check_image_dimensions(width, height) {
+        return CommandOutput {
+            text: format!("PAINT LIMIT ERROR: {err}\n"),
+            exit_code: 1,
+        };
+    }
+
+    let vp = Viewport {
+        width: width as f32,
+        height: height as f32,
+    };
+    let shaper = ParleyTextShaper::new();
+    let doc = helix_dom::Document::parse_html(&html).document;
+    let sheet = Stylesheet::parse(&css);
+    let styles = match StyleResolver::new()
+        .with_author_stylesheet(sheet)
+        .with_viewport(vp)
+        .compute_document(&doc)
+    {
+        Ok(s) => s,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("STYLE ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let layout = match LayoutEngine::new(vp).layout_document_with_measurer(&doc, &styles, &shaper) {
+        Ok(l) => l,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("LAYOUT ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let dl_out = match DisplayListBuilder::new(Size::new(vp.width, vp.height))
+        .with_limits(limits)
+        .build_from_layout(&layout)
+    {
+        Ok(d) => d,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("PAINT ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let (buf, stats) = match SoftwareRasterizer::new().rasterize(
+        &dl_out.display_list,
+        width,
+        height,
+        Color::WHITE,
+        &shaper,
+        limits,
+    ) {
+        Ok(r) => r,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("RASTER ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let png_bytes = match encode_png(&buf) {
+        Ok(b) => b,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("PNG ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    if let Err(err) = std::fs::write(&output_path, &png_bytes) {
+        return CommandOutput {
+            text: format!("IO ERROR writing {output_path}: {err}\n"),
+            exit_code: 1,
+        };
+    }
+
+    CommandOutput {
+        text: format!(
+            "Rendered {width}x{height} -> {output_path} ({} bytes)\nitems={} stacking_contexts={} clips={} layers={} text_runs={} glyphs={} raster_ops={} dl_bytes={} fb_bytes={} peak_tmp={}\n",
+            png_bytes.len(),
+            dl_out.stats.display_items,
+            dl_out.stats.stacking_contexts,
+            dl_out.stats.clips_pushed,
+            dl_out.stats.layers_pushed,
+            stats.text_runs_painted,
+            stats.glyphs_rasterized,
+            stats.raster_ops,
+            dl_out.stats.display_list_bytes,
+            stats.pixel_buffer_bytes,
+            stats.peak_temporary_bytes
+        ),
+        exit_code: 0,
+    }
+}
+
+fn cmd_inspect_paint(args: &[String]) -> CommandOutput {
+    let (html, css, _out, width, height) = match parse_render_flags(args, false) {
+        Ok(v) => v,
+        Err(msg) => {
+            return CommandOutput {
+                text: format!("{msg}\n"),
+                exit_code: 2,
+            };
+        }
+    };
+    let vp = Viewport {
+        width: width as f32,
+        height: height as f32,
+    };
+    let shaper = ParleyTextShaper::new();
+    let doc = helix_dom::Document::parse_html(&html).document;
+    let sheet = Stylesheet::parse(&css);
+    let styles = match StyleResolver::new()
+        .with_author_stylesheet(sheet)
+        .with_viewport(vp)
+        .compute_document(&doc)
+    {
+        Ok(s) => s,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("STYLE ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let layout = match LayoutEngine::new(vp).layout_document_with_measurer(&doc, &styles, &shaper) {
+        Ok(l) => l,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("LAYOUT ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let dl_out =
+        match DisplayListBuilder::new(Size::new(vp.width, vp.height)).build_from_layout(&layout) {
+            Ok(d) => d,
+            Err(err) => {
+                return CommandOutput {
+                    text: format!("PAINT ERROR: {err}\n"),
+                    exit_code: 1,
+                };
+            }
+        };
+    let mut out = format_display_list(&dl_out.display_list);
+    let _ = writeln!(
+        out,
+        "size_of: DisplayItem={}B\nstats: items={} stacking_contexts={} clips_pushed={} clips_culled={} layers_pushed={} text_runs={} dl_bytes={}",
+        std::mem::size_of::<DisplayItem>(),
+        dl_out.stats.display_items,
+        dl_out.stats.stacking_contexts,
+        dl_out.stats.clips_pushed,
+        dl_out.stats.clips_culled,
+        dl_out.stats.layers_pushed,
+        dl_out.stats.text_runs_painted,
+        dl_out.stats.display_list_bytes
+    );
+    CommandOutput {
+        text: out,
+        exit_code: 0,
+    }
+}
+
 fn format_help() -> String {
     String::from(
         "Usage: helix <command>\n\
          \n\
          Commands:\n\
-         \x20 --version, version           Print engine version and active phase\n\
-         \x20 info                         Print subsystem status and default resource limits\n\
-         \x20 self-check                   Verify Phase 1-5 invariants end-to-end\n\
-         \x20 parse-html <html>            Parse an HTML snippet and print its tree\n\
-         \x20 parse-fragment <ctx> <html>  Parse an HTML fragment into a DocumentFragment\n\
-         \x20 parse-css <css>              Parse a CSS stylesheet and print rules & specificity\n\
-         \x20 inspect-dom <html>           Inspect DOM tree, style elements, and inline styles\n\
-         \x20 compute-style <html> <css>   Resolve computed styles across an HTML document\n\
-         \x20 layout <html> <css>          Run layout and print the Fragment Tree & stats\n\
-         \x20 inspect-layout <html> <css>  Inspect Box Tree, Fragment Tree, and memory metrics\n\
-         \x20 --help, help                 Show this help message\n",
+         \x20 --version, version                         Print engine version and active phase\n\
+         \x20 info                                       Print subsystem status and default resource limits\n\
+         \x20 self-check                                 Verify Phase 1-6 invariants end-to-end\n\
+         \x20 parse-html <html>                          Parse an HTML snippet and print its tree\n\
+         \x20 parse-fragment <ctx> <html>                Parse an HTML fragment into a DocumentFragment\n\
+         \x20 parse-css <css>                            Parse a CSS stylesheet and print rules & specificity\n\
+         \x20 inspect-dom <html>                         Inspect DOM tree, style elements, and inline styles\n\
+         \x20 compute-style <html> <css>                 Resolve computed styles across an HTML document\n\
+         \x20 layout <html> <css>                        Run layout and print the Fragment Tree & stats\n\
+         \x20 inspect-layout <html> <css>                Inspect Box Tree, Fragment Tree, and memory metrics\n\
+         \x20 inspect-paint <html> <css> [--width W] [--height H]\n\
+         \x20                                            Inspect DisplayList, stacking contexts, and paint stats\n\
+         \x20 render <html> <css> --output <file.png> [--width W] [--height H]\n\
+         \x20                                            Render HTML+CSS headlessly to a PNG image\n\
+         \x20 --help, help                               Show this help message\n",
     )
 }
 
+#[allow(clippy::too_many_lines)]
 fn format_info() -> String {
     let limits = ResourceLimits::default();
     let layout_limits = LayoutLimits::default();
+    let paint_limits = PaintLimits::default();
     let mut out = String::new();
     let _ = writeln!(out, "{VERSION_LINE}");
     let _ = writeln!(out, "Independence: Zero embedded browser engines");
@@ -465,14 +714,14 @@ fn format_info() -> String {
     let _ = writeln!(out);
     let _ = writeln!(out, "Subsystems:");
     let _ = writeln!(out, "  helix-core     : Active (Phase 1)");
-    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-5 CLI)");
+    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-6 CLI)");
     let _ = writeln!(out, "  helix-html     : Active (Phase 2)");
     let _ = writeln!(out, "  helix-dom      : Active (Phase 3)");
     let _ = writeln!(out, "  helix-events   : Active (Phase 3)");
     let _ = writeln!(out, "  helix-css      : Active (Phase 4)");
     let _ = writeln!(out, "  helix-style    : Active (Phase 4)");
     let _ = writeln!(out, "  helix-layout   : Active (Phase 5)");
-    let _ = writeln!(out, "  helix-paint    : Planned (Phase 6)");
+    let _ = writeln!(out, "  helix-paint    : Active (Phase 6)");
     let _ = writeln!(out, "  helix-gpu      : Planned (Phase 7)");
     let _ = writeln!(out, "  helix-js       : Planned (Phase 8-9)");
     let _ = writeln!(out, "  helix-network  : Planned (Phase 10)");
@@ -526,6 +775,58 @@ fn format_info() -> String {
         out,
         "  max_temporary_bytes      : {}",
         layout_limits.max_temporary_bytes
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(out, "Default PaintLimits:");
+    let _ = writeln!(
+        out,
+        "  max_display_items        : {}",
+        paint_limits.max_display_items
+    );
+    let _ = writeln!(
+        out,
+        "  max_stacking_depth       : {}",
+        paint_limits.max_stacking_depth
+    );
+    let _ = writeln!(
+        out,
+        "  max_clip_depth           : {}",
+        paint_limits.max_clip_depth
+    );
+    let _ = writeln!(
+        out,
+        "  max_transform_depth      : {}",
+        paint_limits.max_transform_depth
+    );
+    let _ = writeln!(
+        out,
+        "  max_image_width          : {}",
+        paint_limits.max_image_width
+    );
+    let _ = writeln!(
+        out,
+        "  max_image_height         : {}",
+        paint_limits.max_image_height
+    );
+    let _ = writeln!(
+        out,
+        "  max_pixels               : {}",
+        paint_limits.max_pixels
+    );
+    let _ = writeln!(
+        out,
+        "  max_pixel_buffer_bytes   : {}",
+        paint_limits.max_pixel_buffer_bytes
+    );
+    let _ = writeln!(
+        out,
+        "  max_temporary_bytes      : {}",
+        paint_limits.max_temporary_bytes
+    );
+    let _ = writeln!(
+        out,
+        "  max_raster_ops           : {}",
+        paint_limits.max_raster_ops
     );
     out
 }
@@ -754,8 +1055,103 @@ pub fn run_self_check() -> Result<String, String> {
         return Err(String::from("incremental relayout reuse check failed"));
     }
 
+    // 12. DisplayList + StackingContext z-index + Clipping + Rounded border rasterization
+    let (paint_doc, paint_layout) = (
+        helix_dom::Document::parse_html(
+            r#"<div id="clip"><div id="bg"></div><div id="fg"></div><div id="out"></div></div>"#,
+        )
+        .document,
+        {
+            let d = helix_dom::Document::parse_html(
+                r#"<div id="clip"><div id="bg"></div><div id="fg"></div><div id="out"></div></div>"#,
+            )
+            .document;
+            let st = StyleResolver::new()
+                .with_author_stylesheet(Stylesheet::parse(
+                    "body{margin:0}#clip{position:relative;width:40px;height:40px;overflow:hidden;border-radius:6px}#bg{position:relative;z-index:2;width:40px;height:40px;background:#00ff00}#fg{position:relative;z-index:1;margin-top:-40px;width:40px;height:40px;background:#ff0000}#out{position:absolute;left:80px;top:0;width:20px;height:20px;background:#0000ff}",
+                ))
+                .with_viewport(Viewport {
+                    width: 100.0,
+                    height: 60.0,
+                })
+                .compute_document(&d)
+                .map_err(|e| e.to_string())?;
+            LayoutEngine::new(Viewport {
+                width: 100.0,
+                height: 60.0,
+            })
+            .layout_document(&d, &st)
+            .map_err(|e| e.to_string())?
+        },
+    );
+    let _ = paint_doc;
+    let dl_out = DisplayListBuilder::new(Size::new(100.0, 60.0))
+        .build_from_layout(&paint_layout)
+        .map_err(|e| e.to_string())?;
+    let (fb, _) = SoftwareRasterizer::new()
+        .rasterize(
+            &dl_out.display_list,
+            100,
+            60,
+            Color::WHITE,
+            &FixedMetricsBitmapShaper::default(),
+            PaintLimits::default(),
+        )
+        .map_err(|e| e.to_string())?;
+    if fb.get_pixel(20, 20) != Some(Color::rgb(0, 255, 0))
+        || fb.get_pixel(90, 10) != Some(Color::WHITE)
+    {
+        return Err(String::from(
+            "DisplayList stacking order / overflow clip check failed",
+        ));
+    }
+
+    // 13. Parley text shaping + PNG encode/decode round-trip
+    let text_shaper = ParleyTextShaper::new();
+    let txt_doc = helix_dom::Document::parse_html("<p>Helix</p>").document;
+    let txt_styles = StyleResolver::new()
+        .with_author_stylesheet(Stylesheet::parse(
+            "body{margin:0;background:#fff} p{font-family:sans-serif;font-size:16px;color:#111}",
+        ))
+        .with_viewport(Viewport {
+            width: 120.0,
+            height: 40.0,
+        })
+        .compute_document(&txt_doc)
+        .map_err(|e| e.to_string())?;
+    let txt_layout = LayoutEngine::new(Viewport {
+        width: 120.0,
+        height: 40.0,
+    })
+    .layout_document_with_measurer(&txt_doc, &txt_styles, &text_shaper)
+    .map_err(|e| e.to_string())?;
+    let txt_dl = DisplayListBuilder::new(Size::new(120.0, 40.0))
+        .build_from_layout(&txt_layout)
+        .map_err(|e| e.to_string())?;
+    let (txt_fb, txt_stats) = SoftwareRasterizer::new()
+        .rasterize(
+            &txt_dl.display_list,
+            120,
+            40,
+            Color::WHITE,
+            &text_shaper,
+            PaintLimits::default(),
+        )
+        .map_err(|e| e.to_string())?;
+    let png_bytes = encode_png(&txt_fb).map_err(|e| e.to_string())?;
+    let decoded = decode_png(&png_bytes, PaintLimits::default()).map_err(|e| e.to_string())?;
+    if txt_stats.glyphs_rasterized == 0
+        || decoded.width() != 120
+        || decoded.height() != 40
+        || decoded.data() != txt_fb.data()
+    {
+        return Err(String::from(
+            "Parley text shaping / PNG round-trip check failed",
+        ));
+    }
+
     Ok(String::from(
-        "Helix Engine Phase 1-5 self-check: PASS (11/11 core+DOM+events+CSS+style+layout checks verified)\n",
+        "Helix Engine Phase 1-6 self-check: PASS (13/13 core+DOM+events+CSS+style+layout+paint checks verified)\n",
     ))
 }
 
@@ -764,11 +1160,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_flag_and_subcommand_report_phase_five() {
+    fn version_flag_and_subcommand_report_phase_six() {
         let out_flag = run_cli(["--version"]);
         assert_eq!(out_flag.exit_code, 0);
         assert!(out_flag.text.contains("helix-engine 0.1.0"));
-        assert!(out_flag.text.contains("Phase 5"));
+        assert!(out_flag.text.contains("Phase 6"));
 
         let out_cmd = run_cli(["version"]);
         assert_eq!(out_cmd, out_flag);
@@ -850,13 +1246,55 @@ mod tests {
     }
 
     #[test]
+    fn render_and_inspect_paint_commands_work() {
+        let inspect = run_cli([
+            "inspect-paint",
+            "<div id=\"a\">Hello</div>",
+            "body{margin:0;background:#fff}#a{width:100px;height:40px;background:#38bdf8;border-radius:8px}",
+            "--width",
+            "200",
+            "--height",
+            "100",
+        ]);
+        assert_eq!(inspect.exit_code, 0);
+        assert!(inspect.text.contains("DisplayList viewport=(200.0x100.0)"));
+        assert!(inspect.text.contains("FillRoundedRect"));
+        assert!(inspect.text.contains("DrawText"));
+        assert_eq!(run_cli(["inspect-paint", "<div></div>"]).exit_code, 2);
+
+        let out_path = std::env::temp_dir().join("helix_cli_render_unit_test.png");
+        let path_str = out_path.to_string_lossy().to_string();
+        let render = run_cli([
+            "render",
+            "<div id=\"a\">Helix</div>",
+            "body{margin:0;background:#0f172a}#a{width:120px;height:48px;background:#38bdf8;border-radius:8px;color:#0f172a;padding:8px}",
+            "--output",
+            &path_str,
+            "--width",
+            "160",
+            "--height",
+            "80",
+        ]);
+        assert_eq!(render.exit_code, 0, "stderr={}", render.text);
+        let bytes = std::fs::read(&out_path).expect("rendered png exists");
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let decoded = decode_png(&bytes, PaintLimits::default()).expect("valid png");
+        assert_eq!((decoded.width(), decoded.height()), (160, 80));
+        let _ = std::fs::remove_file(&out_path);
+
+        assert_eq!(run_cli(["render", "<div></div>", ""]).exit_code, 2);
+    }
+
+    #[test]
     fn info_lists_active_and_planned_subsystems() {
         let out = run_cli(["info"]);
         assert_eq!(out.exit_code, 0);
         assert!(out.text.contains("helix-css      : Active (Phase 4)"));
         assert!(out.text.contains("helix-style    : Active (Phase 4)"));
         assert!(out.text.contains("helix-layout   : Active (Phase 5)"));
+        assert!(out.text.contains("helix-paint    : Active (Phase 6)"));
         assert!(out.text.contains("max_layout_nodes"));
+        assert!(out.text.contains("max_display_items"));
         assert!(out.text.contains("Planned"));
         assert!(out.text.contains("max_dom_depth"));
     }
@@ -885,5 +1323,7 @@ mod tests {
         assert_eq!(help.exit_code, 0);
         assert!(help.text.contains("compute-style"));
         assert!(help.text.contains("inspect-layout"));
+        assert!(help.text.contains("render"));
+        assert!(help.text.contains("inspect-paint"));
     }
 }
