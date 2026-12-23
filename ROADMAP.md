@@ -7,7 +7,7 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | 0 | Research & Architecture | `docs/`, root docs | **Completed** |
 | 1 | Workspace & Core Infrastructure | `helix-core`, `helix-browser` | **Completed** |
 | 2 | HTML Parser | `helix-html` | **Completed (Baseline)** |
-| 3 | DOM Implementation | `helix-dom`, `helix-events` | Planned |
+| 3 | DOM Implementation & Events | `helix-dom`, `helix-events` | **Completed (Baseline)** |
 | 4 | CSS Parser & Styling | `helix-css`, `helix-style` | Planned |
 | 5 | Layout Engine | `helix-layout` | Planned |
 | 6 | Software Rendering Pipeline | `helix-paint` | Planned |
@@ -49,13 +49,15 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
   - Release benchmark recorded in `PERFORMANCE.md` (13.7–18.1 MB/s tokenize, 8.2–10.1 MB/s parse on normal HTML).
   - Known gaps explicitly documented in [docs/implementation/html-parser.md](docs/implementation/html-parser.md) (fragment parsing, `<template>` content fragment, PI draft, full MathML/SVG tables, `#script-on`, byte encoding sniffing).
 
-## Phase 3 — DOM Implementation (`Planned`)
+## Phase 3 — DOM Implementation & Events (`Completed — Baseline with Documented Gaps`)
 - **Target Crates**: `helix-dom`, `helix-events`
-- **Scope**: Arena-backed `Document`, `Element`, `Text`, `Comment`, `DocumentType`, attributes, tree mutation APIs, traversal iterators, mutation observers hook, event dispatch (capturing/target/bubbling), DOM depth/node limits enforced.
-- **Acceptance Criteria**:
-  - Enforces all WHATWG DOM tree-integrity invariants (no cycles, unique parent, consistent sibling links).
-  - Passes targeted WPT `dom/nodes` and `dom/events` conformance tests (tracked count).
-  - Zero stale-index bugs or panics on complex remove/reparent sequences.
+- **Scope**: Intrusive arena `Document`, `Element`, `Text`, `Comment`, `DocumentType`, `DocumentFragment`, inert `<template>.content`, attributes/namespaces, pre-insertion/pre-replacement validity, cloning/adoption/cross-document import, `normalize`, O(1)-space traversal & queries, direct `helix_html::TreeSink` integration, §13.4 HTML fragment parsing, and WHATWG §2 `Event`/`EventTargetState`/dispatch algorithm.
+- **Measured Acceptance Evidence (`2026-12-23`)**:
+  - Zero `unsafe`, zero third-party runtime dependencies in both `helix-dom` and `helix-events`.
+  - WPT `#document-fragment` suite: **127 passed / 79 failed (61.7%)** across 206 official cases (`tests_innerHTML_1.dat` 68/81, `tests6.dat` 13/13, `tests4.dat` 8/9).
+  - WPT `template.dat` via `helix-dom`: **83/123 (67.5%)** (up from 2/123 in Phase 2).
+  - DOM Events conformance: **6/6 passed**; HTML<->DOM integration: **3/3 passed**; Regressions: **2/2 passed**; Deterministic mutation/fragment/event fuzzer: **2,500 ops** with zero panics and valid tree invariants.
+  - Known gaps explicitly documented in [docs/implementation/dom-and-events.md](docs/implementation/dom-and-events.md).
 
 ## Phase 4 — CSS Parser & Styling (`Planned`)
 - **Target Crates**: `helix-css`, `helix-style`

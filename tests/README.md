@@ -6,6 +6,12 @@
   - Official conformance harness: `cargo test -p helix-html --test html5lib_conformance -- --nocapture` (uses vendored unmodified fixtures in `tests/fixtures/html5lib-tests/`).
   - Deterministic mutation fuzzing & resource limits: `crates/helix-html/tests/fuzz_and_limits.rs`.
   - Bug regression tests: `crates/helix-html/tests/regressions.rs`.
+- **Phase 3 (`helix-dom` & `helix-events`)**:
+  - Unit tests in `crates/helix-events/src/` and `crates/helix-dom/src/`.
+  - WPT `#document-fragment` & `template.dat` suites: `cargo test -p helix-dom --test wpt_fragments -- --nocapture`.
+  - DOM Events conformance: `crates/helix-dom/tests/events_conformance.rs`.
+  - HTML <-> DOM integration: `crates/helix-dom/tests/html_integration.rs`.
+  - Mutation/fragment/event fuzzing & regressions: `crates/helix-dom/tests/fuzz_and_invariants.rs`, `regressions.rs`.
 
 Run all workspace tests with:
 

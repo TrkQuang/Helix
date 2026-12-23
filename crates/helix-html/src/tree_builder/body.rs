@@ -615,16 +615,14 @@ fn handle_in_body_end_tag<S: TreeSink>(
             run_adoption_agency(state, fmt)?;
             Ok(None)
         }
-        "template" => {
-            crate::tree_builder::handle_in_head(
-                state,
-                Token::EndTag(crate::token::TagToken {
-                    name: String::from("template"),
-                    self_closing: false,
-                    attrs: Vec::new(),
-                }),
-            )
-        }
+        "template" => crate::tree_builder::handle_in_head(
+            state,
+            Token::EndTag(crate::token::TagToken {
+                name: String::from("template"),
+                self_closing: false,
+                attrs: Vec::new(),
+            }),
+        ),
         "br" => {
             state.err("html.unexpected-br-end-tag", "treated </br> as <br>");
             state.reconstruct_active_formatting()?;

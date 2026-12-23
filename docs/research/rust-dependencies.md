@@ -37,13 +37,15 @@ Every candidate crate is evaluated on:
 | `stylo` | *(workspace)* | `MPL-2.0` | Gecko/Servo CSS style engine | **Reference Only (Rejected)** | Tightly coupled engine subsystem; violates Helix independence goals. |
 | `taffy` | `0.4.x`+ | `MIT` | Standalone Flexbox/Grid layout library | **Reference Only (Rejected for Core)** | Layout engine is a core Helix subsystem (`helix-layout`) implemented independently. |
 
-## Current Active Dependencies (Phase 2)
+## Current Active Dependencies (Phase 3)
 
 | Crate | External Dependencies |
 |-------|-----------------------|
 | `helix-core` | **None** (pure `std`) |
+| `helix-events` | **None** (pure `std`) |
 | `helix-html` | **None** (pure `std` + local `helix-core`) |
-| `helix-browser` | **None** (pure `std` + local `helix-core`, `helix-html`) |
+| `helix-dom` | **None** (pure `std` + local `helix-core`, `helix-events`, `helix-html`) |
+| `helix-browser` | **None** (pure `std` + local `helix-core`, `helix-events`, `helix-html`, `helix-dom`) |
 
 ## Vendored Test Fixtures (Non-Runtime)
 

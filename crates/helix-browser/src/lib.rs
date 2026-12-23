@@ -8,9 +8,11 @@ use helix_core::{
     Arena, Color, Diagnostic, DiagnosticSink, EdgeSizes, OriginGenerator, Rect, ResourceLimits,
     SecurityOrigin, Severity, Span, StringInterner, Subsystem,
 };
-use helix_html::{parse_document, TreeSink};
+use helix_dom::parse_html_fragment_standalone;
+use helix_events::{AddEventListenerOptions, Event, EventInit, ListenerId};
+use helix_html::{parse_document, FragmentContext, Namespace, ParseOptions, TreeSink};
 
-const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 2: Independent HTML Parser)";
+const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 3: DOM & Events)";
 
 /// Result of running a `helix` CLI command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +92,39 @@ where
                 exit_code: 0,
             }
         }
+        "parse-fragment" => {
+            if collected.len() < 3 {
+                return CommandOutput {
+                    text: String::from("Usage: helix parse-fragment <context-tag> <html>\n"),
+                    exit_code: 2,
+                };
+            }
+            let raw_ctx = &collected[1];
+            let ctx = if let Some(name) = raw_ctx.strip_prefix("svg:") {
+                FragmentContext::new(name, Namespace::Svg)
+            } else if let Some(name) = raw_ctx.strip_prefix("math:") {
+                FragmentContext::new(name, Namespace::MathMl)
+            } else {
+                FragmentContext::html(raw_ctx)
+            };
+            let input = collected[2..].join(" ");
+            let res = parse_html_fragment_standalone(&ctx, &input, ParseOptions::default());
+            let (doc, frag) = res.document;
+            let mut out = String::new();
+            let _ = writeln!(out, "{}", doc.fragment_to_html5lib_tree_string(frag));
+            let _ = writeln!(
+                out,
+                "context={} nodes={} diagnostics={} dropped={}",
+                ctx.tag_name,
+                doc.node_count(),
+                res.diagnostics.entries().len(),
+                res.diagnostics.dropped_count()
+            );
+            CommandOutput {
+                text: out,
+                exit_code: i32::from(res.aborted.is_some()),
+            }
+        }
         other => CommandOutput {
             text: format!("Unknown command: {other}\n\n{}", format_help()),
             exit_code: 2,
@@ -106,6 +141,7 @@ fn format_help() -> String {
          \x20 info                 Print subsystem status and default resource limits\n\
          \x20 self-check           Verify Phase 1 helix-core invariants end-to-end\n\
          \x20 parse-html <html>    Parse an HTML snippet and print its tree\n\
+         \x20 parse-fragment <ctx> <html>  Parse an HTML fragment into a DocumentFragment\n\
          \x20 --help, help         Show this help message\n",
     )
 }
@@ -119,10 +155,10 @@ fn format_info() -> String {
     let _ = writeln!(out);
     let _ = writeln!(out, "Subsystems:");
     let _ = writeln!(out, "  helix-core     : Active (Phase 1)");
-    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-2 CLI)");
+    let _ = writeln!(out, "  helix-browser  : Active (Phase 1-3 CLI)");
     let _ = writeln!(out, "  helix-html     : Active (Phase 2)");
-    let _ = writeln!(out, "  helix-dom      : Planned (Phase 3)");
-    let _ = writeln!(out, "  helix-events   : Planned (Phase 3)");
+    let _ = writeln!(out, "  helix-dom      : Active (Phase 3)");
+    let _ = writeln!(out, "  helix-events   : Active (Phase 3)");
     let _ = writeln!(out, "  helix-css      : Planned (Phase 4)");
     let _ = writeln!(out, "  helix-style    : Planned (Phase 4)");
     let _ = writeln!(out, "  helix-layout   : Planned (Phase 5)");
@@ -233,8 +269,36 @@ pub fn run_self_check() -> Result<String, String> {
         return Err(String::from("diagnostic sink bounding check failed"));
     }
 
+    // 7. DOM tree + Event propagation
+    let mut dom = helix_dom::Document::new();
+    let parent = dom.create_element("div").map_err(|e| e.to_string())?;
+    let child = dom.create_element("span").map_err(|e| e.to_string())?;
+    dom.append_child(dom.root(), parent)
+        .map_err(|e| e.to_string())?;
+    dom.append_child(parent, child).map_err(|e| e.to_string())?;
+    dom.add_event_listener(
+        parent,
+        "ping",
+        ListenerId(1),
+        AddEventListenerOptions::default(),
+    );
+    let mut fired = 0_usize;
+    let mut ev = Event::new(
+        "ping",
+        EventInit {
+            bubbles: true,
+            cancelable: false,
+            composed: false,
+        },
+    );
+    dom.dispatch_event(child, &mut ev, |_d, _e, _id| fired += 1)
+        .map_err(|e| e.to_string())?;
+    if fired != 1 {
+        return Err(String::from("DOM event bubbling check failed"));
+    }
+
     Ok(String::from(
-        "Helix Engine Phase 1 self-check: PASS (6/6 core checks verified)\n",
+        "Helix Engine Phase 1-3 self-check: PASS (7/7 core+DOM+events checks verified)\n",
     ))
 }
 
@@ -247,7 +311,7 @@ mod tests {
         let out_flag = run_cli(["--version"]);
         assert_eq!(out_flag.exit_code, 0);
         assert!(out_flag.text.contains("helix-engine 0.1.0"));
-        assert!(out_flag.text.contains("Phase 2"));
+        assert!(out_flag.text.contains("Phase 3"));
 
         let out_cmd = run_cli(["version"]);
         assert_eq!(out_cmd, out_flag);
@@ -262,6 +326,17 @@ mod tests {
         assert!(out.text.contains("nodes="));
 
         let missing = run_cli(["parse-html"]);
+        assert_eq!(missing.exit_code, 2);
+    }
+
+    #[test]
+    fn parse_fragment_command_outputs_fragment_tree() {
+        let out = run_cli(["parse-fragment", "tr", "<td>A</td><td>B</td>"]);
+        assert_eq!(out.exit_code, 0);
+        assert!(out.text.contains("<td>"));
+        assert!(out.text.contains("context=tr"));
+
+        let missing = run_cli(["parse-fragment", "div"]);
         assert_eq!(missing.exit_code, 2);
     }
 

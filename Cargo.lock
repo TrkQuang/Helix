@@ -7,6 +7,8 @@ name = "helix-browser"
 version = "0.1.0"
 dependencies = [
  "helix-core",
+ "helix-dom",
+ "helix-events",
  "helix-html",
 ]
 

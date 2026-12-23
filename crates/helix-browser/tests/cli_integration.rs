@@ -51,3 +51,15 @@ fn cli_parse_html_outputs_tree() {
     assert!(stdout.contains("\"Hi & \""));
     assert!(stdout.contains("<b>"));
 }
+
+#[test]
+fn cli_parse_fragment_outputs_tree() {
+    let output = helix_bin()
+        .args(["parse-fragment", "div", "<p>Hi <b>there</b>"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("<p>"));
+    assert!(stdout.contains("context=div"));
+}

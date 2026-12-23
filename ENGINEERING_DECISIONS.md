@@ -123,3 +123,31 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: Zero runtime dependencies, zero `unsafe`, zero regex, zero double-buffering of DOM trees in Phase 3, and O(log N) allocation-free named-entity lookup.
 - **Trade-offs**: Adds a static generated source file (`entities_table.rs`, ~2,231 rows) maintained via `tools/generate_entities.py`.
 - **Testing Requirements**: `HtmlDocument` implements `TreeSink` with full invariant checking and passes unit tests, 5,000-input deterministic fuzzing, resource-limit tests, and official `html5lib-tests` + WPT `.dat` conformance suites.
+
+---
+
+## ADR-0008: Intrusive Arena Links & Side-Table `EventTargetState` in `helix-dom`
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Storing `Vec<NodeId>` per DOM node causes one heap allocation per element/parent and adds memory overhead; embedding `EventTargetState` inside every `Node` bloats text/comment/leaf nodes that never register listeners.
+- **Relevant Specification**: WHATWG DOM §4 (`https://dom.spec.whatwg.org/`).
+- **Available Approaches**:
+  1. `Vec<NodeId>` children + inline listener vec inside `Node`.
+  2. Intrusive doubly-linked sibling pointers (`parent`, `first_child`, `last_child`, `prev_sibling`, `next_sibling`) inside `helix-core::Arena<Node>`, plus lazy `HashMap<NodeId, EventTargetState>` side table on `Document`.
+- **Selected Approach**: Option 2.
+- **Reasons**: Eliminates per-node child `Vec` allocations, enables O(1)-space preorder traversal, zero bytes for listener-less nodes, and measured a **+59.8% speedup** parsing the same 98.6 KB structured HTML document (`11.5 ms` → `7.2 ms`, `8.2 MB/s` → `13.1 MB/s`).
+- **Trade-offs**: Higher care required when maintaining symmetric doubly-linked sibling pointers (mitigated by `validate_invariants()` and 2,500-op deterministic fuzzing).
+- **Testing Requirements**: Unit tests, invariant validator across every live node, self-insertion regression test, and mutation fuzzer.
+
+---
+
+## ADR-0009: Acyclic `helix-dom -> helix-html` Dependency Direction
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Early diagrams envisioned `helix-html` depending on `helix-dom`, which conflicts with Phase 2 shipping `helix-html` independently via `TreeSink` and `helix-dom` exposing `Document::parse_html` / `parse_html_fragment` directly.
+- **Selected Approach**: `helix-core` ← `{helix-events, helix-html}` ← `helix-dom` ← `helix-browser` (strictly acyclic).
+- **Reasons**: Keeps `helix-html` usable standalone without pulling in DOM events or full mutation validation, while letting `helix-dom` implement `TreeSink` directly with zero wrapper boilerplate.
+- **Trade-offs**: `helix-dom` depends on `helix-html` for `Namespace`, `QuirksMode`, `TreeSink`, and fragment parsing.
+- **Testing Requirements**: Verified across `cargo test --workspace` with zero cyclic dependencies.

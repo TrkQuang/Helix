@@ -66,3 +66,19 @@ malformed_recovery     |   33000 B x  200 | tok:   11.0 MB/s | parse:    4.1 MB/
 ```
 
 *Notes:* Honest first-pass baseline (prioritizing correctness, safety, and readability over premature tuning). Gap to the 50 MB/s future target is expected and traceable to char-by-char state dispatch, per-token `String` allocations, and binary-search entity scanning without a first-byte jump table. Profile-guided optimization is scheduled for Phase 13.
+
+## Measured Phase 3 Baseline (`helix-dom` & `helix-events`)
+
+Executed on `2026-12-23` via `cargo run --release --example dom_bench -p helix-dom` (compile time: `6.73s`):
+
+```text
+Helix Engine Phase 3 DOM & Events Benchmark (release)
+=====================================================
+dom_create_append        |  100000 nodes |  19.985 ms | 199.86 ns/node | node_size=144 B
+dom_preorder_traversal   |  100001 nodes |   2.464 ms |  24.64 ns/node | O(1) extra space
+dom_mutation_cycle       |   20000 cycles|   8.242 ms | 412.08 ns/cycle (create+insert+clone+replace+remove)
+event_dispatch_10deep    |   50000 evts  | 531.392 ms | 10627.85 ns/evt  | fired=1000000
+dom_parse_html_large     |   98645 B x 100 |   13.1 MB/s | 7178.04 us/doc | nodes/doc=8020
+```
+
+*Architectural comparison:* Parsing the identical 98,645 B structured HTML document (8,020 nodes) directly into `helix_dom::Document` (intrusive sibling links, zero per-node child `Vec`) achieved **13.1 MB/s (7,178.04 us/doc)** vs **8.2 MB/s (11,505.02 us/doc)** with Phase 2 `HtmlDocument` (`Vec<NodeId>` per node) — a **+59.8% throughput gain** from eliminating per-node child allocations.
