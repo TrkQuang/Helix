@@ -14,7 +14,7 @@ use helix_js::JsValue;
 use helix_js_bindings::ConsoleEntry;
 use helix_js_runtime::{
     discover_scripts, DiscoveredScript, DocumentJsRuntime, JsDiagnostic, JsDiagnosticKind,
-    NativeEventInit, ScriptExecutionMode,
+    NativeEventInit, PendingNavigationCommand, ScriptExecutionMode,
 };
 use helix_layout::{LayoutEngine, LayoutOutput};
 use helix_network::{
@@ -431,6 +431,7 @@ impl BrowserRuntime {
         }
         self.viewport
             .set_physical_size(physical_width, physical_height);
+        self.sync_js_viewport_metrics();
         self.scheduler.invalidate(FrameUpdateKind::LayoutAndPaint);
     }
 
@@ -438,6 +439,7 @@ impl BrowserRuntime {
     pub fn set_scale_factor(&mut self, scale_factor: f64) {
         let prev = self.viewport.scale_factor;
         self.viewport.set_scale_factor(scale_factor);
+        self.sync_js_viewport_metrics();
         if (self.viewport.scale_factor - prev).abs() > 1e-4 {
             self.scheduler.invalidate(FrameUpdateKind::LayoutAndPaint);
         }
@@ -1432,6 +1434,8 @@ impl BrowserRuntime {
                     self.limits.js,
                 ) {
                     Ok(mut rt_js) => {
+                        let sz = self.viewport.content_size_css();
+                        rt_js.set_viewport_metrics(sz.width, sz.height, self.viewport.scale_factor);
                         for d in js_disc_diags {
                             rt_js.push_diagnostic(d);
                         }
@@ -1966,12 +1970,21 @@ impl BrowserRuntime {
         )
     }
 
+    fn sync_js_viewport_metrics(&self) {
+        if let Some(js) = self.doc_data.as_ref().and_then(|d| d.js_runtime.as_ref()) {
+            let sz = self.viewport.content_size_css();
+            js.set_viewport_metrics(sz.width, sz.height, self.viewport.scale_factor);
+        }
+    }
+
     fn apply_js_invalidation(&mut self) {
-        let flags = self
+        let (flags, pending_nav) = self
             .doc_data
             .as_mut()
             .and_then(|d| d.js_runtime.as_mut())
-            .map_or_default(DocumentJsRuntime::take_invalidation);
+            .map_or_else(Default::default, |js| {
+                (js.take_invalidation(), js.take_pending_navigation())
+            });
         if flags.title {
             if let Some(ref data) = self.doc_data {
                 let new_title = data.doc.borrow().title();
@@ -1993,6 +2006,23 @@ impl BrowserRuntime {
                 .invalidate(FrameUpdateKind::FullStyleAndLayout);
         } else if flags.paint {
             self.scheduler.invalidate(FrameUpdateKind::PaintOnly);
+        }
+        if let Some(nav_cmd) = pending_nav {
+            match nav_cmd {
+                PendingNavigationCommand::Assign(url) => {
+                    let _ = self.navigate(&url);
+                }
+                PendingNavigationCommand::Replace(raw) => {
+                    if let Ok(u) = HelixUrl::parse(&raw) {
+                        if self.loader.policy().validate_url(&u).is_ok() {
+                            let _ = self.start_navigation_url(&u, false);
+                        }
+                    }
+                }
+                PendingNavigationCommand::Reload => {
+                    let _ = self.reload();
+                }
+            }
         }
     }
 

@@ -543,9 +543,57 @@ function wrapDesc(desc) {
   return wrapper;
 }
 
+class Window extends EventTarget {}
+
+class Location {
+  get href() { return BRIDGE.locInfo().href; }
+  set href(v) { BRIDGE.locNavigate("assign", String(v)); }
+  get protocol() { return BRIDGE.locInfo().protocol; }
+  get host() { return BRIDGE.locInfo().host; }
+  get hostname() { return BRIDGE.locInfo().hostname; }
+  get port() { return BRIDGE.locInfo().port; }
+  get pathname() { return BRIDGE.locInfo().pathname; }
+  get search() { return BRIDGE.locInfo().search; }
+  get hash() { return BRIDGE.locInfo().hash; }
+  get origin() { return BRIDGE.locInfo().origin; }
+  assign(url) { BRIDGE.locNavigate("assign", String(url)); }
+  replace(url) { BRIDGE.locNavigate("replace", String(url)); }
+  reload() { BRIDGE.locReload(); }
+  toString() { return this.href; }
+}
+
+class Navigator {
+  get userAgent() { return BRIDGE.navInfo().userAgent; }
+  get appName() { return BRIDGE.navInfo().appName; }
+  get platform() { return BRIDGE.navInfo().platform; }
+  get language() { return BRIDGE.navInfo().language; }
+  get languages() { return Object.freeze(BRIDGE.navInfo().languages); }
+  get onLine() { return BRIDGE.navInfo().onLine; }
+  get cookieEnabled() { return BRIDGE.navInfo().cookieEnabled; }
+}
+
+const locationObj = Object.create(Location.prototype);
+const navigatorObj = Object.create(Navigator.prototype);
 const docObj = wrapDesc(BRIDGE.docRoot());
 
+try {
+  Object.setPrototypeOf(globalThis, Window.prototype);
+} catch (_) {}
+
+Object.defineProperties(globalThis, {
+  window: { value: globalThis, enumerable: true, configurable: true },
+  self: { value: globalThis, enumerable: true, configurable: true },
+  location: { value: locationObj, enumerable: true, configurable: true },
+  navigator: { value: navigatorObj, enumerable: true, configurable: true },
+  innerWidth: { get() { return BRIDGE.winMetrics().innerWidth; }, enumerable: true, configurable: true },
+  innerHeight: { get() { return BRIDGE.winMetrics().innerHeight; }, enumerable: true, configurable: true },
+  devicePixelRatio: { get() { return BRIDGE.winMetrics().devicePixelRatio; }, enumerable: true, configurable: true },
+});
+
 Object.assign(globalThis, {
+  Window,
+  Location,
+  Navigator,
   Event,
   CustomEvent,
   UIEvent,

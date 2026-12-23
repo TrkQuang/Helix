@@ -84,6 +84,18 @@ pub const fn node_type_code(kind: &NodeKind) -> i32 {
     }
 }
 
+/// Navigation request issued by JS (`location.href = ...`, `assign`, `replace`, `reload`)
+/// and executed strictly through `BrowserRuntime`'s validated navigation controller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PendingNavigationCommand {
+    /// Navigate to URL (push history).
+    Assign(String),
+    /// Navigate to URL (replace current entry).
+    Replace(String),
+    /// Reload current document.
+    Reload,
+}
+
 /// Shared host state owned by `DocumentJsRuntime` and captured inside private bridge closures.
 pub struct DomHostState {
     /// Live shared DOM document (single source of truth).
@@ -108,6 +120,10 @@ pub struct DomHostState {
     pub total_listeners: usize,
     /// Current nested `dispatchEvent` depth.
     pub dispatch_depth: usize,
+    /// Pending JS-initiated navigation command drained by `BrowserRuntime`.
+    pub pending_navigation: Option<PendingNavigationCommand>,
+    /// Synced viewport metrics `(innerWidth, innerHeight, devicePixelRatio)`.
+    pub viewport_metrics: (f32, f32, f32),
     /// `true` once the owning document runtime is disposed.
     pub disposed: bool,
 }
@@ -132,6 +148,8 @@ impl DomHostState {
             next_listener_id: 1,
             total_listeners: 0,
             dispatch_depth: 0,
+            pending_navigation: None,
+            viewport_metrics: (1280.0, 720.0, 1.0),
             disposed: false,
         }
     }
@@ -225,6 +243,7 @@ impl DomHostState {
         self.disposed = true;
         self.key_to_node.clear();
         self.window_listeners = EventTargetState::new();
+        self.pending_navigation = None;
         self.total_listeners = 0;
         self.handles.dispose_all();
     }

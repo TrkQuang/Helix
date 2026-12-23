@@ -16,11 +16,14 @@ use helix_network::{CancellationToken, HelixUrl};
 
 use crate::diagnostics::{JsDiagnostic, JsDiagnosticKind};
 use crate::dom_bindings::build_dom_bridge_fns;
-use crate::dom_host::{DomHostState, DomInvalidationFlags, SharedDomHost};
+use crate::dom_host::{
+    DomHostState, DomInvalidationFlags, PendingNavigationCommand, SharedDomHost,
+};
 use crate::event_bindings::{build_event_bridge_fns, NativeEventInit};
 use crate::microtask::MicrotaskScheduler;
 use crate::script_loader::DiscoveredScript;
 use crate::selector_bridge::build_selector_bridge_fns;
+use crate::window_bindings::build_window_bridge_fns;
 
 const WEB_BOOTSTRAP_JS: &str = include_str!("web_bootstrap.js");
 
@@ -99,6 +102,7 @@ impl DocumentJsRuntime {
         let mut bridge_fns = build_dom_bridge_fns(&dom_host);
         bridge_fns.extend(build_selector_bridge_fns(&dom_host));
         bridge_fns.extend(build_event_bridge_fns(&dom_host));
+        bridge_fns.extend(build_window_bridge_fns(&dom_host));
         realm
             .install_host_bootstrap(WEB_BOOTSTRAP_JS, bridge_fns)
             .map_err(|e| JsDiagnostic::from_js_error(&e, "web-bootstrap"))?;
@@ -287,6 +291,20 @@ impl DocumentJsRuntime {
     /// Returns a mutable reference to the per-document [`HostObjectRegistry`].
     pub fn handles_mut(&mut self) -> &mut HostObjectRegistry {
         &mut self.handles
+    }
+
+    /// Returns and clears any navigation command requested via `location.*`.
+    pub fn take_pending_navigation(&mut self) -> Option<PendingNavigationCommand> {
+        self.dom_host
+            .as_ref()
+            .and_then(|h| h.borrow_mut().pending_navigation.take())
+    }
+
+    /// Updates synced viewport metrics `(innerWidth, innerHeight, devicePixelRatio)`.
+    pub fn set_viewport_metrics(&self, width: f32, height: f32, dpr: f32) {
+        if let Some(ref host) = self.dom_host {
+            host.borrow_mut().viewport_metrics = (width, height, dpr);
+        }
     }
 
     /// Returns and clears accumulated rendering invalidation flags emitted by DOM/CSSOM mutations.
