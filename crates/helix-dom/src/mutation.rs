@@ -283,7 +283,15 @@ impl Document {
     }
 
     /// Low-level intrusive insert of detached `child` before `before` (or at end if `None`).
-    pub(crate) fn link_before_raw(&mut self, parent: NodeId, child: NodeId, before: Option<NodeId>) {
+    pub(crate) fn link_before_raw(
+        &mut self,
+        parent: NodeId,
+        child: NodeId,
+        before: Option<NodeId>,
+    ) {
+        if before == Some(child) {
+            return;
+        }
         self.unlink_raw(child);
         if let Some(sib) = before {
             let prev = self.arena.get(sib.0).and_then(|n| n.prev_sibling);
@@ -343,6 +351,11 @@ impl Document {
         reference: Option<NodeId>,
     ) -> Result<NodeId, DomError> {
         self.ensure_pre_insertion_validity(node, parent, reference)?;
+        let effective_ref = if reference == Some(node) {
+            self.next_sibling(node)
+        } else {
+            reference
+        };
         let is_frag = matches!(
             self.arena.get(node.0).map(|n| &n.kind),
             Some(NodeKind::DocumentFragment)
@@ -350,11 +363,11 @@ impl Document {
         if is_frag {
             while let Some(c) = self.first_child(node) {
                 self.adopt_subtree_owner(c, self.id);
-                self.link_before_raw(parent, c, reference);
+                self.link_before_raw(parent, c, effective_ref);
             }
         } else {
             self.adopt_subtree_owner(node, self.id);
-            self.link_before_raw(parent, node, reference);
+            self.link_before_raw(parent, node, effective_ref);
         }
         Ok(node)
     }
@@ -389,7 +402,11 @@ impl Document {
         old_child: NodeId,
     ) -> Result<NodeId, DomError> {
         let parent_kind = &self.arena.get(parent.0).ok_or(DomError::InvalidNode)?.kind;
-        let new_kind = &self.arena.get(new_node.0).ok_or(DomError::InvalidNode)?.kind;
+        let new_kind = &self
+            .arena
+            .get(new_node.0)
+            .ok_or(DomError::InvalidNode)?
+            .kind;
         if self.parent_node(old_child) != Some(parent) {
             return Err(DomError::NotFoundError(
                 "node to replace is not a child of parent",
@@ -404,7 +421,9 @@ impl Document {
             || (matches!(new_kind, NodeKind::DocumentType { .. })
                 && !matches!(parent_kind, NodeKind::Document))
         {
-            return Err(DomError::HierarchyRequestError("invalid replacement node type"));
+            return Err(DomError::HierarchyRequestError(
+                "invalid replacement node type",
+            ));
         }
         if matches!(parent_kind, NodeKind::Document) {
             self.validate_document_child_insertion(new_node, new_kind, None, Some(old_child))?;
@@ -588,9 +607,10 @@ impl Document {
                             .interner
                             .intern(other.interner.resolve(a.local_name).unwrap_or("")),
                         namespace: a.namespace,
-                        prefix: a
-                            .prefix
-                            .map(|p| self.interner.intern(other.interner.resolve(p).unwrap_or(""))),
+                        prefix: a.prefix.map(|p| {
+                            self.interner
+                                .intern(other.interner.resolve(p).unwrap_or(""))
+                        }),
                         value: a.value.clone(),
                     })
                     .collect();

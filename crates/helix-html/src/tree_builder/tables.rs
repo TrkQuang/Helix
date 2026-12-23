@@ -82,6 +82,9 @@ pub fn handle_in_table<S: TreeSink>(
                 }
                 Ok(None)
             }
+            "style" | "script" | "template" => {
+                crate::tree_builder::handle_in_head(state, Token::StartTag(tag))
+            }
             "input"
                 if tag
                     .attrs
@@ -109,6 +112,7 @@ pub fn handle_in_table<S: TreeSink>(
                 }
                 Ok(None)
             }
+            "template" => crate::tree_builder::handle_in_head(state, Token::EndTag(tag)),
             "body" | "caption" | "col" | "colgroup" | "html" | "tbody" | "td" | "tfoot" | "th"
             | "thead" | "tr" => {
                 state.err("html.unexpected-end-tag", "ignored table end tag");
