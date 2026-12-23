@@ -572,6 +572,8 @@ class Document extends Node {
   getElementsByClassName(names) { return BRIDGE.getElementsByClassName(requireKey(this), String(names)).map(wrapDesc); }
   querySelector(sel) { return wrapDesc(BRIDGE.querySelector(requireKey(this), String(sel))); }
   querySelectorAll(sel) { return BRIDGE.querySelectorAll(requireKey(this), String(sel)).map(wrapDesc); }
+  write(...args) { BRIDGE.docWrite(args.map((a) => String(a)).join("")); }
+  writeln(...args) { BRIDGE.docWrite(args.map((a) => String(a)).join("") + "\n"); }
 }
 
 function protoForNodeType(nodeType) {

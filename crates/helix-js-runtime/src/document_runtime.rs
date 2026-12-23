@@ -485,6 +485,27 @@ impl DocumentJsRuntime {
         self.dom_host.as_ref()
     }
 
+    /// Opens or closes the HTML parser insertion point for `document.write()` / `writeln()`.
+    pub fn set_parser_insertion_open(&self, open: bool) {
+        if let Some(ref host) = self.dom_host {
+            host.borrow_mut().parser_insertion_open = open;
+        }
+    }
+
+    /// Drains HTML chunks emitted via `document.write()` / `writeln()` during the last script run.
+    pub fn take_pending_document_writes(&self) -> Vec<String> {
+        self.dom_host.as_ref().map_or_else(Vec::new, |h| {
+            std::mem::take(&mut h.borrow_mut().pending_doc_writes)
+        })
+    }
+
+    /// Resets the `document.write()` nesting counter once parsing completes normally.
+    pub fn reset_doc_write_depth(&self) {
+        if let Some(ref host) = self.dom_host {
+            host.borrow_mut().doc_write_depth = 0;
+        }
+    }
+
     /// Dispatches a trusted native browser event (`click`, `keydown`, `input`, `load`, etc.)
     /// into JS listeners on `target` (or `window` when `target` is `None`).
     ///

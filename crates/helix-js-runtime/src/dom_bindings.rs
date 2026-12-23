@@ -162,6 +162,30 @@ pub fn build_dom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallback
             }),
         ));
     }
+    {
+        let h = Rc::clone(host);
+        fns.push((
+            String::from("docWrite"),
+            Box::new(move |args| {
+                let text = to_dom_string(arg_at(args, 0))?;
+                let mut st = h.borrow_mut();
+                st.ensure_alive()?;
+                if !st.parser_insertion_open {
+                    // Safely ignore document.write() outside an active parser insertion point.
+                    return Ok(JsValue::Bool(false));
+                }
+                let next_depth = st.doc_write_depth.saturating_add(1);
+                st.limits.check_document_write_depth(next_depth)?;
+                st.doc_write_depth = next_depth;
+                if !text.is_empty() {
+                    st.pending_doc_writes.push(text);
+                    st.invalidation.mark_structural();
+                    st.computed_cache_dirty = true;
+                }
+                Ok(JsValue::Bool(true))
+            }),
+        ));
+    }
 
     // Document factories
     {

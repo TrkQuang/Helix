@@ -142,6 +142,12 @@ pub struct DomHostState {
     pub mutation_observers: MutationObserverRegistry,
     /// Per-document JS `fetch()` queue & abort registry.
     pub fetches: FetchRegistry,
+    /// `true` while an incremental HTML parser insertion point is open for `document.write()`.
+    pub parser_insertion_open: bool,
+    /// Current `document.write()` re-entrancy / call depth during active parsing.
+    pub doc_write_depth: usize,
+    /// Chunks emitted via `document.write()` / `document.writeln()` awaiting tokenizer splice.
+    pub pending_doc_writes: Vec<String>,
     /// `true` once the owning document runtime is disposed.
     pub disposed: bool,
 }
@@ -174,6 +180,9 @@ impl DomHostState {
             timers: TimerQueue::new(),
             mutation_observers: MutationObserverRegistry::new(),
             fetches: FetchRegistry::new(),
+            parser_insertion_open: false,
+            doc_write_depth: 0,
+            pending_doc_writes: Vec::new(),
             disposed: false,
         }
     }
@@ -273,6 +282,9 @@ impl DomHostState {
         self.timers.clear_all();
         self.mutation_observers.clear_all();
         self.fetches.cancel_all();
+        self.parser_insertion_open = false;
+        self.doc_write_depth = 0;
+        self.pending_doc_writes.clear();
         self.total_listeners = 0;
         self.handles.dispose_all();
     }

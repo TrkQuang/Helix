@@ -224,6 +224,21 @@ impl<S: TreeSink> TreeBuilder<S> {
         }
     }
 
+    /// Returns and clears the most recently closed non-template HTML `<script>` element handle.
+    pub fn take_completed_script(&mut self) -> Option<S::Handle> {
+        self.state.completed_script.take()
+    }
+
+    /// Swaps the underlying sink in place (used by incremental parsers sharing a `Document` with JS).
+    pub fn swap_sink(&mut self, sink: S) -> S {
+        std::mem::replace(&mut self.state.sink, sink)
+    }
+
+    /// Returns a shared reference to the active sink.
+    pub const fn sink(&self) -> &S {
+        &self.state.sink
+    }
+
     /// Finishes tree construction and returns the sink plus builder diagnostics.
     pub fn finish(self) -> (S, DiagnosticSink) {
         (self.state.sink, self.state.diagnostics)
@@ -582,8 +597,20 @@ fn handle_text<S: TreeSink>(
             Ok(None)
         }
         Token::EndTag(_) => {
-            state.open_elements.pop();
+            let popped = state.open_elements.pop();
             state.mode = state.original_mode;
+            if state.fragment_context.is_none() {
+                if let Some(h) = popped {
+                    let is_script = state.elem_info(h) == Some((Namespace::Html, "script"));
+                    let inside_template = state
+                        .open_elements
+                        .iter()
+                        .any(|&open| state.elem_info(open) == Some((Namespace::Html, "template")));
+                    if is_script && !inside_template {
+                        state.completed_script = Some(h);
+                    }
+                }
+            }
             Ok(None)
         }
         Token::Eof => {

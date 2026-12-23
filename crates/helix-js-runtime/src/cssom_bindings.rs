@@ -319,6 +319,11 @@ pub fn build_cssom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallba
                     .borrow()
                     .get_attribute(id, "style")
                     .map_or_default(ToOwned::to_owned);
+                let old_attr = st
+                    .doc
+                    .borrow()
+                    .get_attribute(id, "style")
+                    .map(ToOwned::to_owned);
                 let mut entries = parse_inline_entries(&raw);
                 if value.is_empty() {
                     entries.retain(|(n, _, _)| n != &prop);
@@ -339,6 +344,15 @@ pub fn build_cssom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallba
                             DomExceptionName::InvalidStateError.into_js_error(e.to_string())
                         })?;
                 }
+                let max_rec = st.limits.max_mutation_records;
+                let doc_rc = Rc::clone(&st.doc);
+                st.mutation_observers.notify_attribute(
+                    &doc_rc.borrow(),
+                    id,
+                    "style",
+                    old_attr.as_deref(),
+                    max_rec,
+                );
                 if is_paint_only_property(&prop) {
                     st.invalidation.mark_style_paint();
                 } else {
@@ -366,6 +380,11 @@ pub fn build_cssom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallba
                     .borrow()
                     .get_attribute(id, "style")
                     .map_or_default(ToOwned::to_owned);
+                let old_attr = st
+                    .doc
+                    .borrow()
+                    .get_attribute(id, "style")
+                    .map(ToOwned::to_owned);
                 let mut entries = parse_inline_entries(&raw);
                 let mut removed = String::new();
                 if let Some(pos) = entries.iter().position(|(n, _, _)| n == &prop) {
@@ -381,6 +400,15 @@ pub fn build_cssom_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallba
                                 DomExceptionName::InvalidStateError.into_js_error(e.to_string())
                             })?;
                     }
+                    let max_rec = st.limits.max_mutation_records;
+                    let doc_rc = Rc::clone(&st.doc);
+                    st.mutation_observers.notify_attribute(
+                        &doc_rc.borrow(),
+                        id,
+                        "style",
+                        old_attr.as_deref(),
+                        max_rec,
+                    );
                     if is_paint_only_property(&prop) {
                         st.invalidation.mark_style_paint();
                     } else {

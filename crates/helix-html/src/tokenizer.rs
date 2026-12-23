@@ -1,8 +1,9 @@
 //! State-machine HTML tokenizer aligned with WHATWG HTML §13.2.5.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 
-use helix_core::{Diagnostic, DiagnosticSink, Severity, Subsystem};
+use helix_core::{Diagnostic, DiagnosticSink, HelixError, Severity, Subsystem};
 
 use crate::entities::{lookup_named_entity, resolve_numeric_char_ref};
 use crate::token::{Attribute, DoctypeToken, TagToken, Token};
@@ -255,10 +256,10 @@ impl TagBuilder {
     }
 }
 
-/// Pull-based HTML tokenizer operating directly on a UTF-8 `&str` slice.
+/// Pull-based HTML tokenizer operating on a borrowed or owned UTF-8 input stream.
 #[derive(Debug)]
 pub struct Tokenizer<'a> {
-    input: &'a str,
+    input: Cow<'a, str>,
     pos: usize,
     state: TokenizerState,
     last_start_tag: Option<String>,
@@ -296,8 +297,18 @@ impl<'a> Tokenizer<'a> {
         Self::with_options(input, TokenizerOptions::default())
     }
 
-    /// Creates a tokenizer with explicit options.
+    /// Creates a tokenizer with explicit options over a borrowed input slice.
     pub fn with_options(input: &'a str, options: TokenizerOptions) -> Self {
+        Self::from_cow(Cow::Borrowed(input), options)
+    }
+
+    /// Creates a `'static` tokenizer owning its input string (used for incremental parsing
+    /// and `document.write()` splicing at the tokenizer cursor).
+    pub fn with_options_owned(input: String, options: TokenizerOptions) -> Tokenizer<'static> {
+        Tokenizer::from_cow(Cow::Owned(input), options)
+    }
+
+    fn from_cow(input: Cow<'a, str>, options: TokenizerOptions) -> Self {
         Self {
             input,
             pos: 0,
@@ -316,6 +327,26 @@ impl<'a> Tokenizer<'a> {
             tag: None,
             doctype: None,
         }
+    }
+
+    /// Inserts `html` directly at the current insertion cursor (used by `document.write()`).
+    ///
+    /// # Errors
+    /// Returns [`HelixError::LimitExceeded`] when the combined input exceeds `max_bytes`.
+    pub fn insert_at_cursor(&mut self, html: &str, max_bytes: usize) -> Result<(), HelixError> {
+        if html.is_empty() {
+            return Ok(());
+        }
+        let actual = self.input.len().saturating_add(html.len());
+        if actual > max_bytes {
+            return Err(HelixError::LimitExceeded {
+                resource: "html_input_bytes",
+                actual,
+                limit: max_bytes,
+            });
+        }
+        self.input.to_mut().insert_str(self.pos, html);
+        Ok(())
     }
 
     /// Overrides the tokenizer state (used by [`crate::TreeBuilder`] for rawtext/rcdata/script).
@@ -375,7 +406,7 @@ impl<'a> Tokenizer<'a> {
         Some(ch)
     }
 
-    fn peek_rest(&self) -> &'a str {
+    fn peek_rest(&self) -> &str {
         &self.input[self.pos..]
     }
 

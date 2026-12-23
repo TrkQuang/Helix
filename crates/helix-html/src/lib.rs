@@ -12,6 +12,7 @@
 pub mod document;
 pub mod entities;
 mod entities_table;
+pub mod incremental;
 pub mod token;
 pub mod tokenizer;
 pub mod tree_builder;
@@ -20,6 +21,7 @@ pub mod tree_sink;
 use helix_core::{Diagnostic, DiagnosticSink, HelixError, ResourceLimits, Severity, Subsystem};
 
 pub use document::{HtmlDocument, Node, NodeId, NodeKind};
+pub use incremental::{IncrementalHtmlParser, ParseStep};
 pub use token::{Attribute, DoctypeToken, Namespace, QuirksMode, TagToken, Token};
 pub use tokenizer::{Tokenizer, TokenizerOptions, TokenizerState};
 pub use tree_builder::{InsertionMode, TreeBuilder};

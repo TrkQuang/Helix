@@ -22,5 +22,7 @@ pub use document_runtime::DocumentJsRuntime;
 pub use dom_host::{DomHostState, DomInvalidationFlags, PendingNavigationCommand, SharedDomHost};
 pub use event_bindings::NativeEventInit;
 pub use microtask::MicrotaskScheduler;
-pub use script_loader::{discover_scripts, DiscoveredScript, ScriptExecutionMode};
+pub use script_loader::{
+    classify_script_element, discover_scripts, DiscoveredScript, ScriptExecutionMode,
+};
 pub use timers::{DueTimer, TimerQueue};
