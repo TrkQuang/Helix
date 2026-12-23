@@ -124,11 +124,11 @@ pub fn build_stacking_tree(
 ///
 /// # Errors
 /// Returns [`HelixError::LimitExceeded`] if `max_stacking_depth` is exceeded.
-pub fn build_stacking_tree_with_scrolls(
+pub fn build_stacking_tree_with_scrolls<S: std::hash::BuildHasher>(
     box_tree: &BoxTree,
     frag_tree: &FragmentTree,
     limits: PaintLimits,
-    scroll_offsets: &HashMap<FragmentId, Point>,
+    scroll_offsets: &HashMap<FragmentId, Point, S>,
 ) -> Result<Option<StackingContext>, HelixError> {
     let Some(root_frag) = frag_tree.root() else {
         return Ok(None);
@@ -197,7 +197,7 @@ fn abs_bounds_with_overflow(
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn collect_children(
+fn collect_children<S: std::hash::BuildHasher>(
     box_tree: &BoxTree,
     frag_tree: &FragmentTree,
     parent_frag: FragmentId,
@@ -207,7 +207,7 @@ fn collect_children(
     stacking_depth: usize,
     limits: PaintLimits,
     order_counter: &mut usize,
-    scroll_offsets: &HashMap<FragmentId, Point>,
+    scroll_offsets: &HashMap<FragmentId, Point, S>,
 ) -> Result<(), HelixError> {
     for child_id in frag_tree.children(parent_frag) {
         let Some(child) = frag_tree.get(child_id) else {
@@ -362,7 +362,7 @@ fn collect_children(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn hoist_stacking_descendants(
+fn hoist_stacking_descendants<S: std::hash::BuildHasher>(
     box_tree: &BoxTree,
     frag_tree: &FragmentTree,
     parent_frag: FragmentId,
@@ -372,7 +372,7 @@ fn hoist_stacking_descendants(
     stacking_depth: usize,
     limits: PaintLimits,
     order_counter: &mut usize,
-    scroll_offsets: &HashMap<FragmentId, Point>,
+    scroll_offsets: &HashMap<FragmentId, Point, S>,
 ) -> Result<(), HelixError> {
     for child_id in frag_tree.children(parent_frag) {
         let Some(child) = frag_tree.get(child_id) else {

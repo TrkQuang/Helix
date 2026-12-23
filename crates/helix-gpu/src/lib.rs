@@ -39,7 +39,8 @@ pub use resource::{
     PipelineKind, PooledBuffer, PooledTexture, ResourceHandle, ResourceId, ResourceKind,
 };
 pub use surface::{
-    configure_wgpu_surface, handle_surface_result, PresentModePreference, SurfaceConfig,
-    SurfaceState,
+    choose_surface_format, configure_wgpu_surface, handle_surface_result, GpuPresentOutput,
+    PresentModePreference, PresentStatus, SurfaceConfig, SurfaceManager, SurfaceState,
+    SurfaceStats,
 };
 pub use texture::{AtlasRegion, GlyphAtlas, GlyphAtlasStats, ShelfPacker};

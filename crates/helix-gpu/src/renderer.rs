@@ -12,6 +12,7 @@ use crate::readback::readback_texture_to_pixel_buffer;
 use crate::resource::{
     BufferPool, GpuMemoryBudget, OffscreenTargetPool, PipelineCache, PipelineKind,
 };
+use crate::surface::{GpuPresentOutput, PresentStatus, SurfaceConfig, SurfaceManager, SurfaceState};
 use crate::sync::block_on;
 use crate::texture::{AtlasInsertStatus, GlyphAtlas, DEFAULT_ATLAS_DIM};
 use crate::upload::{
@@ -103,6 +104,31 @@ impl GpuRenderer {
     /// Returns [`GpuError`] if no suitable adapter exists, device creation fails, or limits fail.
     pub fn new(config: GpuContextConfig) -> Result<Self, GpuError> {
         let ctx = GpuContext::new(config)?;
+        Self::from_context(ctx)
+    }
+
+    /// Initializes a GPU context, swapchain [`SurfaceManager`], resource pools, and glyph atlas
+    /// compatible with the provided window `target` (`Arc<Window>`).
+    ///
+    /// # Errors
+    /// Returns [`GpuError`] if surface creation, adapter selection, device creation, or surface
+    /// configuration fails.
+    pub fn new_with_surface(
+        config: GpuContextConfig,
+        target: impl Into<wgpu::SurfaceTarget<'static>>,
+        surface_config: SurfaceConfig,
+    ) -> Result<(Self, SurfaceManager), GpuError> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let surface = instance
+            .create_surface(target)
+            .map_err(|e| GpuError::SurfaceError(e.to_string()))?;
+        let ctx = GpuContext::from_instance_for_surface(instance, config, &surface)?;
+        let surface_mgr = SurfaceManager::new(surface, &ctx, surface_config)?;
+        let renderer = Self::from_context(ctx)?;
+        Ok((renderer, surface_mgr))
+    }
+
+    fn from_context(ctx: GpuContext) -> Result<Self, GpuError> {
         let effective = ctx.effective_limits();
         let mut budget = GpuMemoryBudget::new(effective);
         let glyph_atlas = Some(GlyphAtlas::new(
@@ -151,6 +177,26 @@ impl GpuRenderer {
     /// # Errors
     /// Returns [`GpuError`] if device recovery fails.
     pub fn recover_device(&mut self) -> Result<(), GpuError> {
+        self.recover_device_inner(None)
+    }
+
+    /// Recovers after a device-loss event and reconfigures `surface_mgr` against the new device.
+    ///
+    /// # Errors
+    /// Returns [`GpuError`] if recovery or swapchain reconfiguration fails.
+    pub fn recover_device_for_surface(
+        &mut self,
+        surface_mgr: &mut SurfaceManager,
+    ) -> Result<(), GpuError> {
+        self.recover_device_inner(Some(surface_mgr.surface()))?;
+        let _ = surface_mgr.reconfigure(&self.ctx)?;
+        Ok(())
+    }
+
+    fn recover_device_inner(
+        &mut self,
+        surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<(), GpuError> {
         self.pipeline_cache.clear();
         self.buffer_pool.clear(&mut self.budget);
         self.target_pool.clear(&mut self.budget);
@@ -161,7 +207,7 @@ impl GpuRenderer {
         self.quad_ibuf = None;
         self.budget.reset_live();
 
-        self.ctx.recover()?;
+        self.ctx.recover_for_surface(surface)?;
         self.budget.set_limits(self.ctx.effective_limits());
         self.glyph_atlas = Some(GlyphAtlas::new(
             self.ctx.device(),
@@ -224,6 +270,7 @@ impl GpuRenderer {
             gpu_limits,
             frame_id,
             target_format,
+            None,
         );
 
         let val_err = block_on(val_scope.pop());
@@ -242,6 +289,145 @@ impl GpuRenderer {
         result
     }
 
+    /// Renders `display_list` directly into `surface_mgr`'s swapchain texture and presents it
+    /// with **zero** GPU-to-CPU readback stall.
+    ///
+    /// Child opacity layers still render into pooled `Rgba8Unorm` offscreen textures and
+    /// composite cleanly into the swapchain's native format (preferring non-sRGB `Bgra8Unorm`).
+    ///
+    /// # Errors
+    /// Returns [`GpuError`] on limit breaches, device loss, or surface validation failures.
+    #[allow(clippy::too_many_lines)]
+    pub fn present_display_list(
+        &mut self,
+        surface_mgr: &mut SurfaceManager,
+        display_list: &DisplayList,
+        clear_color: Color,
+        shaper: &dyn TextShaper,
+        paint_limits: PaintLimits,
+    ) -> Result<GpuPresentOutput, GpuError> {
+        if self.ctx.is_device_lost() {
+            self.recover_device_for_surface(surface_mgr)?;
+        }
+        let cfg = surface_mgr.config();
+        let format = surface_mgr
+            .format()
+            .unwrap_or(wgpu::TextureFormat::Bgra8Unorm);
+        let present_mode = surface_mgr
+            .present_mode()
+            .unwrap_or(wgpu::PresentMode::Fifo);
+
+        if !surface_mgr.is_configured() || cfg.width == 0 || cfg.height == 0 {
+            surface_mgr.record_skipped();
+            return Ok(GpuPresentOutput {
+                status: PresentStatus::Skipped(SurfaceState::Occluded),
+                stats: GpuFrameStats::default(),
+                surface_stats: surface_mgr.stats(),
+                format,
+                present_mode,
+            });
+        }
+
+        let (surface_tex, suboptimal) = match surface_mgr.acquire_frame() {
+            wgpu::CurrentSurfaceTexture::Success(t) => (t, false),
+            wgpu::CurrentSurfaceTexture::Suboptimal(t) => (t, true),
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                let _ = surface_mgr.reconfigure(&self.ctx)?;
+                return Ok(GpuPresentOutput {
+                    status: PresentStatus::ReconfiguredNeedsRedraw,
+                    stats: GpuFrameStats::default(),
+                    surface_stats: surface_mgr.stats(),
+                    format: surface_mgr.format().unwrap_or(format),
+                    present_mode: surface_mgr.present_mode().unwrap_or(present_mode),
+                });
+            }
+            wgpu::CurrentSurfaceTexture::Occluded => {
+                surface_mgr.record_skipped();
+                return Ok(GpuPresentOutput {
+                    status: PresentStatus::Skipped(SurfaceState::Occluded),
+                    stats: GpuFrameStats::default(),
+                    surface_stats: surface_mgr.stats(),
+                    format,
+                    present_mode,
+                });
+            }
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                surface_mgr.record_skipped();
+                return Ok(GpuPresentOutput {
+                    status: PresentStatus::Skipped(SurfaceState::Timeout),
+                    stats: GpuFrameStats::default(),
+                    surface_stats: surface_mgr.stats(),
+                    format,
+                    present_mode,
+                });
+            }
+            wgpu::CurrentSurfaceTexture::Validation => {
+                return Err(GpuError::SurfaceError(String::from(
+                    "swapchain returned validation error",
+                )));
+            }
+        };
+
+        let gpu_limits = self.ctx.effective_limits();
+        self.budget.set_limits(gpu_limits);
+        let _ = gpu_limits.check_texture_dimensions(cfg.width, cfg.height, 4)?;
+        self.frame_counter = self.frame_counter.wrapping_add(1);
+        let frame_id = self.frame_counter;
+        let view = surface_tex
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+
+        let oom_scope = self
+            .ctx
+            .device()
+            .push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let val_scope = self
+            .ctx
+            .device()
+            .push_error_scope(wgpu::ErrorFilter::Validation);
+
+        let stats_res = self.render_frame_inner(
+            display_list,
+            cfg.width,
+            cfg.height,
+            clear_color,
+            shaper,
+            paint_limits,
+            gpu_limits,
+            frame_id,
+            format,
+            Some(&view),
+        );
+
+        let val_err = block_on(val_scope.pop());
+        let oom_err = block_on(oom_scope.pop());
+        self.target_pool.end_frame(&mut self.budget);
+        self.buffer_pool.end_frame(&mut self.budget);
+
+        if let Some(err) = oom_err {
+            return Err(GpuError::OutOfMemory(err.to_string()));
+        }
+        if let Some(err) = val_err {
+            return Err(GpuError::ValidationError(err.to_string()));
+        }
+        let frame_stats = stats_res?.stats;
+        self.ctx.queue().present(surface_tex);
+        surface_mgr.record_presented(suboptimal);
+        let status = if suboptimal {
+            let _ = surface_mgr.reconfigure(&self.ctx);
+            PresentStatus::PresentedSuboptimal
+        } else {
+            PresentStatus::Presented
+        };
+        Ok(GpuPresentOutput {
+            status,
+            stats: frame_stats,
+            surface_stats: surface_mgr.stats(),
+            format,
+            present_mode,
+        })
+    }
+
     #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
     fn render_frame_inner(
         &mut self,
@@ -253,7 +439,8 @@ impl GpuRenderer {
         paint_limits: PaintLimits,
         gpu_limits: crate::limits::GpuLimits,
         frame_id: u64,
-        target_format: wgpu::TextureFormat,
+        root_format: wgpu::TextureFormat,
+        root_surface_view: Option<&wgpu::TextureView>,
     ) -> Result<GpuRenderOutput, GpuError> {
         let mut stats = GpuFrameStats::default();
         let t_compile = Instant::now();
@@ -328,25 +515,44 @@ impl GpuRenderer {
         let device = self.ctx.device();
         let queue = self.ctx.queue();
 
-        // Ensure all 4 pipelines are compiled and cached.
+        let layer_format = wgpu::TextureFormat::Rgba8Unorm;
+        // Pre-warm pipelines for both root surface format and child layer format (`Rgba8Unorm`).
         let _ = self
             .pipeline_cache
-            .get_or_create(device, PipelineKind::Rect, target_format);
+            .get_or_create(device, PipelineKind::Rect, root_format);
         let _ = self
             .pipeline_cache
-            .get_or_create(device, PipelineKind::Border, target_format);
+            .get_or_create(device, PipelineKind::Border, root_format);
         let _ = self
             .pipeline_cache
-            .get_or_create(device, PipelineKind::Glyph, target_format);
+            .get_or_create(device, PipelineKind::Glyph, root_format);
         let _ = self
             .pipeline_cache
-            .get_or_create(device, PipelineKind::Layer, target_format);
+            .get_or_create(device, PipelineKind::Layer, root_format);
+        if root_format != layer_format {
+            let _ = self
+                .pipeline_cache
+                .get_or_create(device, PipelineKind::Rect, layer_format);
+            let _ = self
+                .pipeline_cache
+                .get_or_create(device, PipelineKind::Border, layer_format);
+            let _ = self
+                .pipeline_cache
+                .get_or_create(device, PipelineKind::Glyph, layer_format);
+            let _ = self
+                .pipeline_cache
+                .get_or_create(device, PipelineKind::Layer, layer_format);
+        }
         let _ = self.pipeline_cache.nearest_sampler(device);
 
-        // Acquire per-frame render targets (root pass + child compositing layers).
-        let mut pass_targets = Vec::with_capacity(compiled.passes.len());
+        // Acquire per-frame render targets (root pass skips pool when rendering straight to swapchain).
+        let mut pass_targets: Vec<Option<usize>> = Vec::with_capacity(compiled.passes.len());
         for (i, pass) in compiled.passes.iter().enumerate() {
-            let label = if i == 0 {
+            if i == compiled.root_pass && root_surface_view.is_some() {
+                pass_targets.push(None);
+                continue;
+            }
+            let label = if i == compiled.root_pass {
                 "helix-gpu-root-target"
             } else {
                 "helix-gpu-layer-target"
@@ -359,7 +565,7 @@ impl GpuRenderer {
                 frame_id,
                 label,
             )?;
-            pass_targets.push(tidx);
+            pass_targets.push(Some(tidx));
         }
 
         // Upload rounded clip table once per frame.
@@ -494,37 +700,57 @@ impl GpuRenderer {
 
         // Build bind groups & encode render passes in bottom-up execution order.
         let t_encode = Instant::now();
-        let rect_bundle =
+        let rect_bundle_root =
             self.pipeline_cache
-                .get_or_create(device, PipelineKind::Rect, target_format);
-        let rect_global_bgl = rect_bundle.global_layout.clone();
-        let rect_pipe = rect_bundle.pipeline.clone();
+                .get_or_create(device, PipelineKind::Rect, root_format);
+        let rect_global_bgl = rect_bundle_root.global_layout.clone();
+        let rect_pipe_root = rect_bundle_root.pipeline.clone();
+        let rect_pipe_layer = self
+            .pipeline_cache
+            .get_or_create(device, PipelineKind::Rect, layer_format)
+            .pipeline
+            .clone();
 
-        let border_bundle =
+        let border_bundle_root =
             self.pipeline_cache
-                .get_or_create(device, PipelineKind::Border, target_format);
-        let border_global_bgl = border_bundle.global_layout.clone();
-        let border_pipe = border_bundle.pipeline.clone();
+                .get_or_create(device, PipelineKind::Border, root_format);
+        let border_global_bgl = border_bundle_root.global_layout.clone();
+        let border_pipe_root = border_bundle_root.pipeline.clone();
+        let border_pipe_layer = self
+            .pipeline_cache
+            .get_or_create(device, PipelineKind::Border, layer_format)
+            .pipeline
+            .clone();
 
-        let glyph_bundle =
+        let glyph_bundle_root =
             self.pipeline_cache
-                .get_or_create(device, PipelineKind::Glyph, target_format);
-        let glyph_global_bgl = glyph_bundle.global_layout.clone();
-        let glyph_res_bgl = glyph_bundle
+                .get_or_create(device, PipelineKind::Glyph, root_format);
+        let glyph_global_bgl = glyph_bundle_root.global_layout.clone();
+        let glyph_res_bgl = glyph_bundle_root
             .resource_layout
             .clone()
             .expect("glyph resource layout");
-        let glyph_pipe = glyph_bundle.pipeline.clone();
+        let glyph_pipe_root = glyph_bundle_root.pipeline.clone();
+        let glyph_pipe_layer = self
+            .pipeline_cache
+            .get_or_create(device, PipelineKind::Glyph, layer_format)
+            .pipeline
+            .clone();
 
-        let layer_bundle =
+        let layer_bundle_root =
             self.pipeline_cache
-                .get_or_create(device, PipelineKind::Layer, target_format);
-        let layer_global_bgl = layer_bundle.global_layout.clone();
-        let layer_res_bgl = layer_bundle
+                .get_or_create(device, PipelineKind::Layer, root_format);
+        let layer_global_bgl = layer_bundle_root.global_layout.clone();
+        let layer_res_bgl = layer_bundle_root
             .resource_layout
             .clone()
             .expect("layer resource layout");
-        let layer_pipe = layer_bundle.pipeline.clone();
+        let layer_pipe_root = layer_bundle_root.pipeline.clone();
+        let layer_pipe_layer = self
+            .pipeline_cache
+            .get_or_create(device, PipelineKind::Layer, layer_format)
+            .pipeline
+            .clone();
 
         let sampler = self.pipeline_cache.nearest_sampler(device).clone();
         let atlas_view = self.glyph_atlas.as_ref().expect("atlas live").view();
@@ -548,27 +774,31 @@ impl GpuRenderer {
         let quad_vert_buf = self.quad_vbuf.as_ref().expect("quad vbuf live");
         let quad_idx_buf = self.quad_ibuf.as_ref().expect("quad ibuf live");
 
-        // Optional hardware timestamp query setup (only when adapter supports it).
-        let ts_resources = self.ctx.timestamp_period_ns().map(|period_ns| {
-            let qs = device.create_query_set(&wgpu::QuerySetDescriptor {
-                label: Some("helix-gpu-ts-queries"),
-                ty: wgpu::QueryType::Timestamp,
-                count: 2,
-            });
-            let resolve_buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("helix-gpu-ts-resolve"),
-                size: 16,
-                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            });
-            let read_buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("helix-gpu-ts-read"),
-                size: 16,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            (period_ns, qs, resolve_buf, read_buf)
-        });
+        // Skip hardware timestamp readback stalls during direct swapchain presentation.
+        let ts_resources = if root_surface_view.is_some() {
+            None
+        } else {
+            self.ctx.timestamp_period_ns().map(|period_ns| {
+                let qs = device.create_query_set(&wgpu::QuerySetDescriptor {
+                    label: Some("helix-gpu-ts-queries"),
+                    ty: wgpu::QueryType::Timestamp,
+                    count: 2,
+                });
+                let resolve_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("helix-gpu-ts-resolve"),
+                    size: 16,
+                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                });
+                let read_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("helix-gpu-ts-read"),
+                    size: 16,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                (period_ns, qs, resolve_buf, read_buf)
+            })
+        };
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("helix-gpu-frame-encoder"),
@@ -578,7 +808,26 @@ impl GpuRenderer {
         let exec_len = compiled.execution_order.len();
         for (exec_pos, &pass_idx) in compiled.execution_order.iter().enumerate() {
             let pass = &compiled.passes[pass_idx];
-            let target_view = &self.target_pool.get_in_use(pass_targets[pass_idx]).view;
+            let is_root = pass_idx == compiled.root_pass;
+            let target_view = if is_root {
+                if let Some(sv) = root_surface_view {
+                    sv
+                } else {
+                    &self
+                        .target_pool
+                        .get_in_use(pass_targets[pass_idx].expect("root target pooled"))
+                        .view
+                }
+            } else {
+                &self
+                    .target_pool
+                    .get_in_use(pass_targets[pass_idx].expect("layer target pooled"))
+                    .view
+            };
+            let rect_pipe = if is_root { &rect_pipe_root } else { &rect_pipe_layer };
+            let border_pipe = if is_root { &border_pipe_root } else { &border_pipe_layer };
+            let glyph_pipe = if is_root { &glyph_pipe_root } else { &glyph_pipe_layer };
+            let layer_pipe = if is_root { &layer_pipe_root } else { &layer_pipe_layer };
             let vp_buf = &self.buffer_pool.get_in_use(vp_buf_indices[pass_idx]).buffer;
 
             let rect_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -692,7 +941,7 @@ impl GpuRenderer {
                             continue;
                         };
                         let rbuf = &self.buffer_pool.get_in_use(rb_idx).buffer;
-                        rpass.set_pipeline(&rect_pipe);
+                        rpass.set_pipeline(rect_pipe);
                         rpass.set_bind_group(0, &rect_bg, &[]);
                         rpass.set_scissor_rect(scissor.x, scissor.y, scissor.width, scissor.height);
                         rpass.set_vertex_buffer(1, rbuf.slice(..));
@@ -705,7 +954,7 @@ impl GpuRenderer {
                         start,
                         count,
                     } => {
-                        rpass.set_pipeline(&border_pipe);
+                        rpass.set_pipeline(border_pipe);
                         rpass.set_bind_group(0, &border_bg, &[]);
                         rpass.set_scissor_rect(scissor.x, scissor.y, scissor.width, scissor.height);
                         rpass.draw_indexed(0..6, 0, start..start + count);
@@ -721,7 +970,7 @@ impl GpuRenderer {
                             continue;
                         };
                         let gbuf = &self.buffer_pool.get_in_use(gb_idx).buffer;
-                        rpass.set_pipeline(&glyph_pipe);
+                        rpass.set_pipeline(glyph_pipe);
                         rpass.set_bind_group(0, &glyph_bg, &[]);
                         rpass.set_bind_group(1, &glyph_atlas_bg, &[]);
                         rpass.set_scissor_rect(scissor.x, scissor.y, scissor.width, scissor.height);
@@ -735,7 +984,10 @@ impl GpuRenderer {
                     } => {
                         let u_idx = layer_ubufs[layer_ubuf_cursor];
                         layer_ubuf_cursor += 1;
-                        let child_view = &self.target_pool.get_in_use(pass_targets[layer_idx]).view;
+                        let child_view = &self
+                            .target_pool
+                            .get_in_use(pass_targets[layer_idx].expect("child layer pooled"))
+                            .view;
                         let l_ubuf = &self.buffer_pool.get_in_use(u_idx).buffer;
                         let l_res_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                             label: Some("helix-gpu-layer-res-bg"),
@@ -755,7 +1007,7 @@ impl GpuRenderer {
                                 },
                             ],
                         });
-                        rpass.set_pipeline(&layer_pipe);
+                        rpass.set_pipeline(layer_pipe);
                         rpass.set_bind_group(0, &layer_g_bg, &[]);
                         rpass.set_bind_group(1, &l_res_bg, &[]);
                         rpass.set_scissor_rect(scissor.x, scissor.y, scissor.width, scissor.height);
@@ -775,31 +1027,38 @@ impl GpuRenderer {
 
         let t_submit = Instant::now();
         queue.submit([encoder.finish()]);
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        stats.submit_wait_ns = ns_since(t_submit);
+        let buffer = if root_surface_view.is_some() {
+            stats.submit_wait_ns = ns_since(t_submit);
+            PixelBuffer::new(1, 1, Color::TRANSPARENT, paint_limits)
+                .map_err(GpuError::PaintError)?
+        } else {
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            stats.submit_wait_ns = ns_since(t_submit);
 
-        if let Some((period_ns, _, _, ref read_buf)) = ts_resources {
-            stats.gpu_timestamp_ns = read_timestamp_delta_ns(device, read_buf, period_ns);
-        }
+            if let Some((period_ns, _, _, ref read_buf)) = ts_resources {
+                stats.gpu_timestamp_ns = read_timestamp_delta_ns(device, read_buf, period_ns);
+            }
 
-        // Read back root texture to straight-alpha PixelBuffer.
-        let root_tex = &self
-            .target_pool
-            .get_in_use(pass_targets[compiled.root_pass])
-            .texture;
-        let (buffer, rb_metrics) = readback_texture_to_pixel_buffer(
-            &self.ctx,
-            &mut self.buffer_pool,
-            &mut self.budget,
-            root_tex,
-            width,
-            height,
-            gpu_limits,
-            paint_limits,
-            frame_id,
-        )?;
-        stats.readback_ns = rb_metrics.readback_time_ns;
-        stats.staging_bytes = rb_metrics.staging_bytes;
+            // Read back root texture to straight-alpha PixelBuffer.
+            let root_tex = &self
+                .target_pool
+                .get_in_use(pass_targets[compiled.root_pass].expect("root target pooled"))
+                .texture;
+            let (buf, rb_metrics) = readback_texture_to_pixel_buffer(
+                &self.ctx,
+                &mut self.buffer_pool,
+                &mut self.budget,
+                root_tex,
+                width,
+                height,
+                gpu_limits,
+                paint_limits,
+                frame_id,
+            )?;
+            stats.readback_ns = rb_metrics.readback_time_ns;
+            stats.staging_bytes = rb_metrics.staging_bytes;
+            buf
+        };
 
         let acct = self.budget.accounting();
         stats.live_textures = acct.live_textures;
