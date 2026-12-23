@@ -1,0 +1,16 @@
+[package]
+name = "helix-security"
+description = "Origin/Site isolation, Secure Contexts, Blob URL origin registry, Private Network Access, Mixed Content, CORS, CSP Level 3, and renderer capabilities for Helix Engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+ring = "0.17"
+url = "2"
+
+[lints]
+workspace = true

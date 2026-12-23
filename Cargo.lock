@@ -928,6 +928,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "helix-security"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "ring",
+ "url",
+]
+
+[[package]]
 name = "helix-style"
 version = "0.1.0"
 dependencies = [
