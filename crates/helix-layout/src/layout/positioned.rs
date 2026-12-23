@@ -79,113 +79,118 @@ pub(crate) fn layout_out_of_flow_boxes(
     viewport_cb: ContainingBlock,
     root_frag: FragmentId,
 ) -> Result<(), HelixError> {
-    let pending = std::mem::take(ctx.out_of_flow);
-    for (box_id, static_parent_frag) in pending {
-        let Some(oof_box) = ctx.tree.get(box_id) else {
-            continue;
-        };
-        let style = oof_box.style.clone();
-        let is_fixed = style.position() == PositionValue::Fixed;
+    let mut processed = 0_usize;
+    while !ctx.out_of_flow.is_empty() {
+        let pending = std::mem::take(ctx.out_of_flow);
+        for (box_id, static_parent_frag) in pending {
+            processed += 1;
+            ctx.limits.check_layout_nodes(processed)?;
+            let Some(oof_box) = ctx.tree.get(box_id) else {
+                continue;
+            };
+            let style = oof_box.style.clone();
+            let is_fixed = style.position() == PositionValue::Fixed;
 
-        let (cb_frag, cb_rect) = if is_fixed {
-            (
-                root_frag,
-                Rect::new(
-                    0.0,
-                    0.0,
-                    viewport_cb.width.unwrap_or(0.0),
-                    viewport_cb.height.unwrap_or(0.0),
-                ),
-            )
-        } else {
-            find_positioned_containing_block(
+            let (cb_frag, cb_rect) = if is_fixed {
+                (
+                    root_frag,
+                    Rect::new(
+                        0.0,
+                        0.0,
+                        viewport_cb.width.unwrap_or(0.0),
+                        viewport_cb.height.unwrap_or(0.0),
+                    ),
+                )
+            } else {
+                find_positioned_containing_block(
+                    ctx.tree,
+                    fragments,
+                    static_parent_frag,
+                    root_frag,
+                    viewport_cb,
+                )
+            };
+
+            let pad = resolve_padding(&style, Some(cb_rect.size.width));
+            let brd = resolve_border(&style);
+            let edge_h = pad.horizontal_sum() + brd.horizontal_sum();
+            let edge_v = pad.vertical_sum() + brd.vertical_sum();
+
+            let insets = style.insets();
+            let top = resolve_inset(insets[0], cb_rect.size.height);
+            let right = resolve_inset(insets[1], cb_rect.size.width);
+            let bottom = resolve_inset(insets[2], cb_rect.size.height);
+            let left = resolve_inset(insets[3], cb_rect.size.width);
+
+            let ml = resolve_margin_value(style.reset.margin[3], Some(cb_rect.size.width));
+            let mr = resolve_margin_value(style.reset.margin[1], Some(cb_rect.size.width));
+            let mt = resolve_margin_value(style.reset.margin[0], Some(cb_rect.size.width));
+            let mb = resolve_margin_value(style.reset.margin[2], Some(cb_rect.size.width));
+
+            let intr = ctx.intrinsic_cache.compute_for_box(
                 ctx.tree,
-                fragments,
-                static_parent_frag,
-                root_frag,
-                viewport_cb,
-            )
-        };
+                box_id,
+                ctx.measurer,
+                ctx.limits,
+                ctx.stats,
+            )?;
 
-        let pad = resolve_padding(&style, Some(cb_rect.size.width));
-        let brd = resolve_border(&style);
-        let edge_h = pad.horizontal_sum() + brd.horizontal_sum();
-        let edge_v = pad.vertical_sum() + brd.vertical_sum();
-
-        let insets = style.insets();
-        let top = resolve_inset(insets[0], cb_rect.size.height);
-        let right = resolve_inset(insets[1], cb_rect.size.width);
-        let bottom = resolve_inset(insets[2], cb_rect.size.height);
-        let left = resolve_inset(insets[3], cb_rect.size.width);
-
-        let ml = resolve_margin_value(style.reset.margin[3], Some(cb_rect.size.width));
-        let mr = resolve_margin_value(style.reset.margin[1], Some(cb_rect.size.width));
-        let mt = resolve_margin_value(style.reset.margin[0], Some(cb_rect.size.width));
-        let mb = resolve_margin_value(style.reset.margin[2], Some(cb_rect.size.width));
-
-        let intr = ctx.intrinsic_cache.compute_for_box(
-            ctx.tree,
-            box_id,
-            ctx.measurer,
-            ctx.limits,
-            ctx.stats,
-        )?;
-
-        let spec_w = resolve_size_to_content(
-            style.reset.width,
-            Some(cb_rect.size.width),
-            style.reset.box_sizing,
-            edge_h,
-        );
-        let (x_pos, content_w, left_m, right_m) = solve_abs_axis(
-            cb_rect.size.width,
-            left,
-            right,
-            spec_w,
-            ml,
-            mr,
-            edge_h,
-            (intr.max_content - edge_h).max(0.0),
-            &style,
-            true,
-        );
-
-        let cb_for_box = ContainingBlock {
-            width: Some(content_w + edge_h),
-            height: Some(cb_rect.size.height),
-            origin: helix_core::Point::ZERO,
-        };
-        let res = layout_box(ctx, box_id, cb_for_box, fragments, 1)?;
-        let spec_h = resolve_size_to_content(
-            style.reset.height,
-            Some(cb_rect.size.height),
-            style.reset.box_sizing,
-            edge_v,
-        );
-        let (y_pos, content_h, top_m, bottom_m) = solve_abs_axis(
-            cb_rect.size.height,
-            top,
-            bottom,
-            spec_h,
-            mt,
-            mb,
-            edge_v,
-            res.geometry.content_size().height,
-            &style,
-            false,
-        );
-
-        if let Some(f) = fragments.get_mut(res.frag_id) {
-            f.geometry.content_rect = Rect::new(
-                cb_rect.origin.x + x_pos + left_m + brd.left + pad.left,
-                cb_rect.origin.y + y_pos + top_m + brd.top + pad.top,
-                content_w,
-                content_h,
+            let spec_w = resolve_size_to_content(
+                style.reset.width,
+                Some(cb_rect.size.width),
+                style.reset.box_sizing,
+                edge_h,
             );
-            f.geometry.margin = EdgeSizes::new(top_m, right_m, bottom_m, left_m);
-            f.scrollable_overflow = f.geometry.padding_rect();
+            let (x_pos, content_w, left_m, right_m) = solve_abs_axis(
+                cb_rect.size.width,
+                left,
+                right,
+                spec_w,
+                ml,
+                mr,
+                edge_h,
+                (intr.max_content - edge_h).max(0.0),
+                &style,
+                true,
+            );
+
+            let cb_for_box = ContainingBlock {
+                width: Some(content_w + edge_h),
+                height: Some(cb_rect.size.height),
+                origin: helix_core::Point::ZERO,
+            };
+            let res = layout_box(ctx, box_id, cb_for_box, fragments, 1)?;
+            let spec_h = resolve_size_to_content(
+                style.reset.height,
+                Some(cb_rect.size.height),
+                style.reset.box_sizing,
+                edge_v,
+            );
+            let (y_pos, content_h, top_m, bottom_m) = solve_abs_axis(
+                cb_rect.size.height,
+                top,
+                bottom,
+                spec_h,
+                mt,
+                mb,
+                edge_v,
+                res.geometry.content_size().height,
+                &style,
+                false,
+            );
+
+            if let Some(f) = fragments.get_mut(res.frag_id) {
+                f.geometry.content_rect = Rect::new(
+                    cb_rect.origin.x + x_pos + left_m + brd.left + pad.left,
+                    cb_rect.origin.y + y_pos + top_m + brd.top + pad.top,
+                    content_w,
+                    content_h,
+                );
+                f.geometry.margin = EdgeSizes::new(top_m, right_m, bottom_m, left_m);
+                f.scrollable_overflow = f.geometry.padding_rect();
+            }
+            fragments.append_child(cb_frag, res.frag_id);
         }
-        fragments.append_child(cb_frag, res.frag_id);
     }
     Ok(())
 }
