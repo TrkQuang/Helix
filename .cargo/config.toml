@@ -1,0 +1,3 @@
+[build]
+# Keep concurrent rustc processes low on 8 GB RAM hosts.
+jobs = 2
