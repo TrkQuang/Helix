@@ -1,0 +1,17 @@
+[package]
+name = "helix-style"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Independent CSS selector matching, Cascade Level 5, Custom Properties Level 1, and computed style engine for Helix Engine."
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-css = { path = "../helix-css" }
+helix-dom = { path = "../helix-dom" }
+helix-html = { path = "../helix-html" }
+
+[lints]
+workspace = true

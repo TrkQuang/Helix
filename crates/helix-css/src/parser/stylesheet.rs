@@ -273,8 +273,21 @@ fn consume_qualified_rule(
                         &mut declarations,
                     )?;
                 }
+                let trimmed_prelude = trim_whitespace(&prelude).to_vec();
+                let selector_list = crate::selectors::parse_selector_list(&trimmed_prelude, limits);
+                if selector_list.is_none() {
+                    diagnostics.record(Diagnostic {
+                        subsystem: Subsystem::Css,
+                        severity: Severity::Warning,
+                        code: "css.invalid-selector",
+                        message: "invalid selector list or selector depth limit exceeded"
+                            .to_owned(),
+                        span: Some(start),
+                    });
+                }
                 return Ok(Some(QualifiedRule {
-                    prelude: trim_whitespace(&prelude).to_vec(),
+                    prelude: trimmed_prelude,
+                    selector_list,
                     declarations,
                     span: Span::new(start.start, end),
                 }));
