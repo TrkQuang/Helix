@@ -14,6 +14,27 @@ use crate::limits::NetworkLimits;
 use crate::mime::MimeType;
 use crate::security::{validate_redirect, SchemePolicy};
 use crate::url_util::HelixUrl;
+use helix_core::SecurityOrigin;
+use helix_security::{
+    evaluate_cors_redirect, non_safelisted_request_headers, requires_cors_preflight,
+    validate_ip_access, validate_preflight_response, CorsMode, CredentialsMode, IpAddressSpace,
+    PreflightCache, PrivateNetworkPolicy,
+};
+
+/// Optional CORS and Private Network Access parameters enforced during HTTP fetch.
+#[derive(Clone, Debug)]
+pub struct CorsFetchParams {
+    /// Initiating document security origin.
+    pub doc_origin: SecurityOrigin,
+    /// Fetch CORS mode (`Cors`, `SameOrigin`, `NoCors`).
+    pub cors_mode: CorsMode,
+    /// Fetch credentials mode (`Omit`, `SameOrigin`, `Include`).
+    pub credentials: CredentialsMode,
+    /// Address space of the initiating document (for PNA DNS-rebinding checks).
+    pub doc_address_space: IpAddressSpace,
+    /// Private Network Access enforcement posture.
+    pub pna_policy: PrivateNetworkPolicy,
+}
 
 /// HTTP request method supported by Helix's HTTP/1.1 client.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -25,6 +46,14 @@ pub enum HttpMethod {
     Head,
     /// Submit request payload body (`fetch` POST subset).
     Post,
+    /// CORS preflight request.
+    Options,
+    /// Replace target resource (`fetch` PUT).
+    Put,
+    /// Delete target resource (`fetch` DELETE).
+    Delete,
+    /// Partially modify target resource (`fetch` PATCH).
+    Patch,
 }
 
 impl HttpMethod {
@@ -34,7 +63,16 @@ impl HttpMethod {
             Self::Get => "GET",
             Self::Head => "HEAD",
             Self::Post => "POST",
+            Self::Options => "OPTIONS",
+            Self::Put => "PUT",
+            Self::Delete => "DELETE",
+            Self::Patch => "PATCH",
         }
+    }
+
+    /// Returns `true` when this method may carry an HTTP request body.
+    pub const fn allows_body(self) -> bool {
+        matches!(self, Self::Post | Self::Put | Self::Patch)
     }
 }
 
@@ -247,12 +285,13 @@ pub fn http_fetch(
     )
 }
 
-/// Performs an HTTP/1.1 or HTTPS request (`GET`/`HEAD`/`POST`) with validated custom headers,
-/// optional body, and optional `Origin` header.
+/// Performs an HTTP/1.1 or HTTPS request (`GET`/`HEAD`/`POST`/`PUT`/`DELETE`/`PATCH`) with
+/// validated custom headers, optional body, optional `Origin` header, CORS `OPTIONS` preflight,
+/// cross-origin redirect tainting, and PNA IP checks.
 ///
 /// # Errors
 /// Returns [`NetworkError`] on forbidden headers, body limit breach, scheme rejection, TLS/IO error,
-/// timeout, cancel, or redirect violations.
+/// timeout, cancel, CORS/PNA rejection, or redirect violations.
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 pub fn http_fetch_with_options(
     start_url: &HelixUrl,
@@ -260,6 +299,42 @@ pub fn http_fetch_with_options(
     req_headers: &[HttpHeader],
     req_body: Option<&[u8]>,
     origin_header: Option<&str>,
+    max_body_bytes: usize,
+    limits: NetworkLimits,
+    policy: &SchemePolicy,
+    tls_config: &Arc<ClientConfig>,
+    token: &CancellationToken,
+) -> Result<HttpResponse, NetworkError> {
+    http_fetch_with_cors(
+        start_url,
+        method,
+        req_headers,
+        req_body,
+        origin_header,
+        None,
+        None,
+        max_body_bytes,
+        limits,
+        policy,
+        tls_config,
+        token,
+    )
+}
+
+/// Full CORS- and PNA-aware HTTP/1.1 or HTTPS fetch entrypoint.
+///
+/// # Errors
+/// Returns [`NetworkError`] on forbidden headers, PNA denial, CORS preflight failure, redirect
+/// tainting/userinfo rejection, TLS/IO errors, timeouts, cancellation, or limit breaches.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub fn http_fetch_with_cors(
+    start_url: &HelixUrl,
+    method: HttpMethod,
+    req_headers: &[HttpHeader],
+    req_body: Option<&[u8]>,
+    origin_header: Option<&str>,
+    cors: Option<&CorsFetchParams>,
+    preflight_cache: Option<&std::sync::Mutex<PreflightCache>>,
     max_body_bytes: usize,
     limits: NetworkLimits,
     policy: &SchemePolicy,
@@ -291,7 +366,14 @@ pub fn http_fetch_with_options(
     let mut current_url = start_url.clone();
     let mut cur_method = method;
     let mut cur_body = req_body;
+    let mut cur_origin = origin_header.map(ToOwned::to_owned);
+    let mut tainted = false;
     let mut redirects = 0_usize;
+    let mut tmp_origin_gen = helix_core::OriginGenerator::new();
+
+    let (doc_space, pna_policy) = cors.map_or((None, PrivateNetworkPolicy::Enforce), |c| {
+        (Some(c.doc_address_space), c.pna_policy)
+    });
 
     loop {
         check_cancel_and_deadline(token, deadline)?;
@@ -302,12 +384,112 @@ pub fn http_fetch_with_options(
             ));
         }
 
+        if let Some(cors_cfg) = cors {
+            if let Ok(parsed_cur) = url::Url::parse(current_url.as_str()) {
+                if !parsed_cur.username().is_empty() || parsed_cur.password().is_some() {
+                    return Err(NetworkError::SecurityBlocked(String::from(
+                        "CORS request URL with embedded userinfo is forbidden",
+                    )));
+                }
+            }
+            let target_origin = current_url.origin(&mut tmp_origin_gen);
+            let same_origin = cors_cfg.doc_origin.is_same_origin(&target_origin);
+            if !same_origin {
+                if cors_cfg.cors_mode == CorsMode::SameOrigin {
+                    return Err(NetworkError::SecurityBlocked(String::from(
+                        "same-origin mode blocked cross-origin request",
+                    )));
+                }
+                let origin_to_send = if tainted {
+                    String::from("null")
+                } else {
+                    cors_cfg.doc_origin.serialize()
+                };
+                cur_origin = Some(origin_to_send.clone());
+
+                let pair_headers: Vec<(String, String)> = req_headers
+                    .iter()
+                    .map(|h| (h.name.clone(), h.value.clone()))
+                    .collect();
+                if cors_cfg.cors_mode == CorsMode::Cors
+                    && requires_cors_preflight(cur_method.as_str(), &pair_headers)
+                {
+                    let req_hdr_names = non_safelisted_request_headers(&pair_headers);
+                    let cached = preflight_cache.is_some_and(|m| {
+                        m.lock().is_ok_and(|mut c| {
+                            c.is_authorized(
+                                &origin_to_send,
+                                current_url.as_str(),
+                                cur_method.as_str(),
+                                &req_hdr_names,
+                                cors_cfg.credentials,
+                            )
+                        })
+                    });
+                    if !cached {
+                        let mut pf_headers = vec![HttpHeader {
+                            name: String::from("access-control-request-method"),
+                            value: cur_method.as_str().to_owned(),
+                        }];
+                        if !req_hdr_names.is_empty() {
+                            pf_headers.push(HttpHeader {
+                                name: String::from("access-control-request-headers"),
+                                value: req_hdr_names.join(", "),
+                            });
+                        }
+                        let pf_resp = fetch_single_hop(
+                            &current_url,
+                            HttpMethod::Options,
+                            &pf_headers,
+                            None,
+                            Some(&origin_to_send),
+                            doc_space,
+                            pna_policy,
+                            limits.max_header_bytes,
+                            limits,
+                            tls_config,
+                            token,
+                            deadline,
+                        )?;
+                        let pf_pairs: Vec<(String, String)> = pf_resp
+                            .headers
+                            .iter()
+                            .map(|h| (h.name.clone(), h.value.clone()))
+                            .collect();
+                        let max_age = validate_preflight_response(
+                            &cors_cfg.doc_origin,
+                            cur_method.as_str(),
+                            &req_hdr_names,
+                            cors_cfg.credentials,
+                            pf_resp.status,
+                            &pf_pairs,
+                        )
+                        .map_err(|e| NetworkError::SecurityBlocked(e.to_string()))?;
+                        if let Some(m) = preflight_cache {
+                            if let Ok(mut c) = m.lock() {
+                                c.insert(
+                                    &origin_to_send,
+                                    current_url.as_str(),
+                                    cur_method.as_str(),
+                                    &req_hdr_names,
+                                    cors_cfg.credentials,
+                                    max_age,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         let single = fetch_single_hop(
             &current_url,
             cur_method,
             req_headers,
             cur_body,
-            origin_header,
+            cur_origin.as_deref(),
+            doc_space,
+            pna_policy,
             max_body_bytes,
             limits,
             tls_config,
@@ -321,6 +503,27 @@ pub fn http_fetch_with_options(
                 limits.check_redirects(redirects)?;
                 let next_url = current_url.resolve_relative(loc)?;
                 validate_redirect(&current_url, &next_url, policy)?;
+                if let Some(cors_cfg) = cors {
+                    let prev_origin = current_url.origin(&mut tmp_origin_gen);
+                    let parsed_next = url::Url::parse(next_url.as_str())
+                        .map_err(|e| NetworkError::InvalidUrl(e.to_string()))?;
+                    let resp_pairs: Vec<(String, String)> = single
+                        .headers
+                        .iter()
+                        .map(|h| (h.name.clone(), h.value.clone()))
+                        .collect();
+                    let redir = evaluate_cors_redirect(
+                        &cors_cfg.doc_origin,
+                        &prev_origin,
+                        tainted,
+                        &parsed_next,
+                        &resp_pairs,
+                        cors_cfg.credentials,
+                    )
+                    .map_err(|e| NetworkError::SecurityBlocked(e.to_string()))?;
+                    tainted = redir.tainted;
+                    cur_origin = Some(redir.next_origin_header);
+                }
                 if single.status == 303
                     || (matches!(single.status, 301 | 302) && cur_method == HttpMethod::Post)
                 {
@@ -346,6 +549,8 @@ fn fetch_single_hop(
     req_headers: &[HttpHeader],
     req_body: Option<&[u8]>,
     origin_header: Option<&str>,
+    doc_space: Option<IpAddressSpace>,
+    pna_policy: PrivateNetworkPolicy,
     max_body_bytes: usize,
     limits: NetworkLimits,
     tls_config: &Arc<ClientConfig>,
@@ -359,7 +564,15 @@ fn fetch_single_hop(
         .port_or_known_default()
         .ok_or_else(|| NetworkError::InvalidUrl(format!("missing port in '{url}'")))?;
 
-    let tcp = connect_with_timeout(host, port, limits.connect_timeout, deadline, token)?;
+    let tcp = connect_with_timeout(
+        host,
+        port,
+        limits.connect_timeout,
+        deadline,
+        token,
+        doc_space,
+        pna_policy,
+    )?;
     let _ = tcp.set_read_timeout(Some(limits.read_timeout.min(Duration::from_millis(500))));
     let _ = tcp.set_write_timeout(Some(limits.read_timeout));
 
@@ -380,7 +593,7 @@ fn fetch_single_hop(
         let _ = write!(head, "{}: {}\r\n", h.name, h.value);
     }
     let body_bytes = req_body.unwrap_or(&[]);
-    if method == HttpMethod::Post {
+    if method.allows_body() {
         use std::fmt::Write;
         let _ = write!(head, "Content-Length: {}\r\n", body_bytes.len());
     }
@@ -395,7 +608,7 @@ fn fetch_single_hop(
         tls_stream
             .write_all(head.as_bytes())
             .map_err(|e| map_tls_io_err(&e))?;
-        if method == HttpMethod::Post && !body_bytes.is_empty() {
+        if method.allows_body() && !body_bytes.is_empty() {
             tls_stream
                 .write_all(body_bytes)
                 .map_err(|e| map_tls_io_err(&e))?;
@@ -416,7 +629,7 @@ fn fetch_single_hop(
         stream
             .write_all(head.as_bytes())
             .map_err(|e| NetworkError::ConnectionFailed(e.to_string()))?;
-        if method == HttpMethod::Post && !body_bytes.is_empty() {
+        if method.allows_body() && !body_bytes.is_empty() {
             stream
                 .write_all(body_bytes)
                 .map_err(|e| NetworkError::ConnectionFailed(e.to_string()))?;
@@ -443,6 +656,8 @@ fn connect_with_timeout(
     connect_timeout: Duration,
     deadline: Instant,
     token: &CancellationToken,
+    doc_space: Option<IpAddressSpace>,
+    pna_policy: PrivateNetworkPolicy,
 ) -> Result<TcpStream, NetworkError> {
     check_cancel_and_deadline(token, deadline)?;
     let addrs = (host, port)
@@ -451,6 +666,10 @@ fn connect_with_timeout(
     let mut last_err = None;
     for addr in addrs {
         check_cancel_and_deadline(token, deadline)?;
+        if let Some(space) = doc_space {
+            validate_ip_access(space, addr.ip(), pna_policy)
+                .map_err(|e| NetworkError::SecurityBlocked(e.to_string()))?;
+        }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(NetworkError::Timeout(String::from(

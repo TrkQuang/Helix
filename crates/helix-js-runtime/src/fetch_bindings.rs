@@ -9,6 +9,7 @@ use helix_js_bindings::{arg_at, require_args, to_dom_string, DomExceptionName};
 use helix_network::{
     is_forbidden_request_header, CancellationSource, HelixUrl, HttpHeader, HttpMethod,
 };
+use helix_security::CredentialsMode;
 
 use crate::dom_host::SharedDomHost;
 
@@ -19,11 +20,13 @@ pub struct PendingJsFetch {
     pub fetch_id: u64,
     /// Resolved target URL.
     pub url: HelixUrl,
-    /// Validated HTTP method (`GET` or `POST`).
+    /// Validated HTTP method (`GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `PATCH`).
     pub method: HttpMethod,
+    /// Fetch credentials mode (`Omit`, `SameOrigin`, `Include`).
+    pub credentials: CredentialsMode,
     /// Validated non-forbidden request headers.
     pub headers: Vec<HttpHeader>,
-    /// Optional request body bytes (`POST`).
+    /// Optional request body bytes (`POST`/`PUT`/`PATCH`).
     pub body: Option<Vec<u8>>,
     /// Serialized document origin header (sent for CORS evaluation).
     pub origin_header: Option<String>,
@@ -110,12 +113,23 @@ pub fn build_fetch_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallba
                 let method_str = to_dom_string(arg_at(args, 1))?.to_ascii_uppercase();
                 let method = match method_str.as_str() {
                     "GET" => HttpMethod::Get,
+                    "HEAD" => HttpMethod::Head,
                     "POST" => HttpMethod::Post,
+                    "PUT" => HttpMethod::Put,
+                    "DELETE" => HttpMethod::Delete,
+                    "PATCH" => HttpMethod::Patch,
                     other => {
-                        return Err(DomExceptionName::TypeError.into_js_error(format!(
-                            "fetch method '{other}' is unsupported (Phase 10 supports GET/POST)"
-                        )))
+                        return Err(DomExceptionName::TypeError
+                            .into_js_error(format!("fetch method '{other}' is unsupported")))
                     }
+                };
+                let credentials = match args.get(4) {
+                    Some(JsValue::String(s)) => match s.as_str() {
+                        "omit" => CredentialsMode::Omit,
+                        "include" => CredentialsMode::Include,
+                        _ => CredentialsMode::SameOrigin,
+                    },
+                    _ => CredentialsMode::SameOrigin,
                 };
                 let mut headers = Vec::new();
                 if let Some(JsValue::Array(pairs)) = args.get(2) {
@@ -180,6 +194,7 @@ pub fn build_fetch_bridge_fns(host: &SharedDomHost) -> Vec<(String, JsHostCallba
                     fetch_id: id,
                     url: resolved,
                     method,
+                    credentials,
                     headers,
                     body,
                     origin_header,

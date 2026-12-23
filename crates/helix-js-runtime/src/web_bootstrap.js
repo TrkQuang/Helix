@@ -774,9 +774,16 @@ class AbortController {
   }
 }
 
+function normalizeHeaderValue(v) {
+  return String(v).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
+}
+
 class Headers {
   constructor(init) {
     this._map = new Map();
+    if (init === null || typeof init === "number" || typeof init === "boolean" || typeof init === "string") {
+      throw new TypeError("Failed to construct 'Headers': The provided value is not of type '(sequence<sequence<ByteString>> or record<ByteString, ByteString>)'");
+    }
     if (init instanceof Headers) {
       for (const [k, v] of init.entries()) this.append(k, v);
     } else if (Array.isArray(init)) {
@@ -787,17 +794,19 @@ class Headers {
   }
   append(name, value) {
     const k = String(name).toLowerCase();
-    const v = String(value);
+    const v = normalizeHeaderValue(value);
     if (this._map.has(k)) this._map.set(k, this._map.get(k) + ", " + v);
     else this._map.set(k, v);
   }
-  set(name, value) { this._map.set(String(name).toLowerCase(), String(value)); }
+  set(name, value) { this._map.set(String(name).toLowerCase(), normalizeHeaderValue(value)); }
   get(name) {
     const k = String(name).toLowerCase();
     return this._map.has(k) ? this._map.get(k) : null;
   }
   has(name) { return this._map.has(String(name).toLowerCase()); }
   delete(name) { this._map.delete(String(name).toLowerCase()); }
+  keys() { return this._map.keys(); }
+  values() { return this._map.values(); }
   entries() { return this._map.entries(); }
   forEach(cb, thisArg) {
     for (const [k, v] of this._map) cb.call(thisArg, v, k, this);
@@ -812,12 +821,14 @@ class Request {
       this.method = (init.method || input.method || "GET").toUpperCase();
       this.headers = new Headers(init.headers || input.headers);
       this.body = init.body !== undefined ? init.body : input.body;
+      this.credentials = init.credentials || input.credentials || "same-origin";
       this.signal = init.signal || input.signal || null;
     } else {
       this.url = String(input);
       this.method = (init.method || "GET").toUpperCase();
       this.headers = new Headers(init.headers);
       this.body = init.body !== undefined ? init.body : null;
+      this.credentials = init.credentials || "same-origin";
       this.signal = init.signal || null;
     }
   }
@@ -905,7 +916,7 @@ function fetch(input, init = {}) {
   const headerPairs = Array.from(req.headers.entries());
   let fetchId;
   try {
-    fetchId = BRIDGE.fetchStart(req.url, req.method, headerPairs, req.body);
+    fetchId = BRIDGE.fetchStart(req.url, req.method, headerPairs, req.body, req.credentials);
   } catch (err) {
     return Promise.reject(err);
   }
@@ -985,6 +996,24 @@ Object.assign(globalThis, {
   document: docObj,
 });
 
+const __origEval = globalThis.eval;
+const __origFunction = globalThis.Function;
+let __cspEvalAllowed = true;
+
+function setCspEvalAllowed(allowed) {
+  __cspEvalAllowed = Boolean(allowed);
+  if (__cspEvalAllowed) {
+    globalThis.eval = __origEval;
+    globalThis.Function = __origFunction;
+  } else {
+    const blocked = function () {
+      throw new EvalError("Refused to evaluate a string as JavaScript because 'unsafe-eval' is not an allowed source of script in the following Content Security Policy directive.");
+    };
+    globalThis.eval = blocked;
+    globalThis.Function = blocked;
+  }
+}
+
 return {
   wrapDesc,
   dispatchNativeEvent,
@@ -992,6 +1021,7 @@ return {
   deliverMutations,
   resolveFetch,
   rejectFetch,
+  setCspEvalAllowed,
   clearCache() {
     wrapperCache.clear();
   },

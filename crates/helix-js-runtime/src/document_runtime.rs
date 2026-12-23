@@ -485,6 +485,16 @@ impl DocumentJsRuntime {
         self.dom_host.as_ref()
     }
 
+    /// Enables or blocks `eval()` and `new Function()` per the document's active CSP policy.
+    pub fn set_csp_eval_allowed(&mut self, allowed: bool) {
+        if self.disposed {
+            return;
+        }
+        let _ = self
+            .realm
+            .invoke_hook("setCspEvalAllowed", &[JsValue::Bool(allowed)]);
+    }
+
     /// Opens or closes the HTML parser insertion point for `document.write()` / `writeln()`.
     pub fn set_parser_insertion_open(&self, open: bool) {
         if let Some(ref host) = self.dom_host {

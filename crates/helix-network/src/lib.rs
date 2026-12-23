@@ -19,7 +19,8 @@ pub mod url_util;
 pub use cancel::{CancellationSource, CancellationToken};
 pub use error::NetworkError;
 pub use http::{
-    decode_chunked_body, http_fetch_with_options, HttpHeader, HttpMethod, HttpResponse,
+    decode_chunked_body, http_fetch_with_cors, http_fetch_with_options, CorsFetchParams,
+    HttpHeader, HttpMethod, HttpResponse,
 };
 pub use limits::NetworkLimits;
 pub use loader::{
