@@ -28,6 +28,11 @@
   - Parley 0.14 + Swash 0.2 text shaping & fallback: `crates/helix-paint/tests/text_shaping.rs`.
   - Independent analytical pixel-diff & 16 vendored WPT paint fixtures (`tests/fixtures/wpt-paint/`): `crates/helix-paint/tests/pixel_diff_conformance.rs`.
   - Security limits (all 10 `PaintLimits`), NaN/Inf/overflow & 200-case HTML+CSS→PNG fuzz: `crates/helix-paint/tests/fuzz_and_limits.rs`.
+- **Phase 7 (`helix-gpu`)**:
+  - Unit tests in `crates/helix-gpu/src/` (18 tests: adapter scoring, `block_on`, limits/alignment, budget, buffer pool, shelf packer, byte layouts, surface states, batch coalescing, scissor clipping).
+  - Hardware GPU integration & fallback contract: `crates/helix-gpu/tests/gpu_integration.rs`.
+  - CPU vs GPU parity suite (11 test functions / 12 measured scenes incl. Phase 6 showcase): `crates/helix-gpu/tests/cpu_gpu_parity.rs`.
+  - Security limits (all 13 `GpuLimits`), invalid dimensions & 200-case malformed `DisplayList` fuzz: `crates/helix-gpu/tests/fuzz_and_limits.rs`.
 
 Run all workspace tests with:
 

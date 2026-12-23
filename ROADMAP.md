@@ -11,7 +11,7 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | 4 | CSS Parser & Styling | `helix-css`, `helix-style` | **Completed (Baseline)** |
 | 5 | Layout Engine | `helix-layout` | **Completed (Baseline)** |
 | 6 | Software Rendering Pipeline | `helix-paint` | **Completed (Baseline)** |
-| 7 | GPU Acceleration | `helix-gpu` | Planned |
+| 7 | GPU Acceleration | `helix-gpu` | **Completed (Baseline)** |
 | 8 | JavaScript VM | `helix-js` | Planned |
 | 9 | DOM–JavaScript Integration | `helix-js`, `helix-dom`, `helix-events` | Planned |
 | 10 | Networking & Fetch | `helix-network`, `helix-fetch`, `helix-storage` | Planned |
@@ -89,12 +89,14 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
   - Release benchmarks in `PERFORMANCE.md`: `stage_stacking_tree` **1.15 µs**, `stage_display_list_build` **2.86 µs**, `1_small_page` **6.52 ms (18.4 Mpx/s)**, `6_large_surface_720p` **57.50 ms (16.0 Mpx/s)**.
   - Full report: [docs/phase-6/PHASE-6-REPORT.md](docs/phase-6/PHASE-6-REPORT.md).
 
-## Phase 7 — GPU Acceleration (`Planned`)
-- **Target Crate**: `helix-gpu`
-- **Scope**: `wgpu` backend consuming the same `helix-paint` display list, texture/glyph atlas, batched quads, clip stacks, compositor layer caching, frame pacing.
-- **Acceptance Criteria**:
-  - GPU output matches software rasterizer within documented pixel tolerance.
-  - Sustained frame time measurements recorded in `PERFORMANCE.md` across benchmark scenes.
+## Phase 7 — GPU Acceleration (`Completed — Baseline with Documented Gaps`)
+- **Target Crate**: `helix-gpu` (`wgpu 31.0.1`, `#![forbid(unsafe_code)]`, zero DOM dependency, zero extra runtime crates)
+- **Scope**: Adapter discovery & scoring (`Auto` prefers integrated GPU; `HighPerformance`/`LowPower`/`SoftwareFallback`), device/queue lifecycle & recovery, `GpuMemoryBudget`, `BufferPool`, `OffscreenTargetPool`, `PipelineCache`, 4 WGSL pipelines (`rect`, `border` storage-buffered 9 styles, `glyph`, `layer`), scissor-first clipping + 32-slot rounded clip uniform table, `R8Unorm` shelf-packed `GlyphAtlas` (reusing `ParleyTextShaper`), 256-B aligned readback & un-premultiply, explicit CPU/GPU/Auto fallback (`PaintBackendEngine`), CLI (`gpu-info`, `render --backend cpu|gpu|auto --adapter ...`, 14/14 `self-check`).
+- **Measured Acceptance Evidence (`2026-12-23`, AMD Ryzen 5 4600H + AMD Radeon iGPU + NVIDIA GTX 1650)**:
+  - Real hardware parity (`crates/helix-gpu/tests/cpu_gpu_parity.rs`): **11/11 test functions (12 scenes) PASS** — exact `0` diff on solid colors/sharp rects/clips/fixed text; `max_diff=1` on Parley text/alpha/layers; `13 / 256,000` (`0.0051%`) on full Phase 6 showcase (`docs/phase-7/helix_phase7_gpu_showcase.png`). Details in [docs/testing/gpu-conformance.md](docs/testing/gpu-conformance.md).
+  - Fuzzing & limits: all 13 `GpuLimits` verified; 200 randomized malformed `DisplayList` fuzz cases + invalid dimensions pass with zero panics.
+  - Release benchmarks in `PERFORMANCE.md`: `720p` **4.83 ms** (10.6× vs CPU), `1080p` **10.11 ms** (13.6× vs CPU), `1440p` **12.57 ms** (17.9× vs CPU), 24-deep clipping **1.17 ms** (57.8× vs CPU), 1,200 rects **2.09 ms** (1 draw call), 99.58% pipeline cache hit rate, 99.57% glyph atlas hit rate.
+  - Full report: [docs/phase-7/PHASE-7-REPORT.md](docs/phase-7/PHASE-7-REPORT.md).
 
 ## Phase 8 — JavaScript VM (`Planned`)
 - **Target Crate**: `helix-js`
