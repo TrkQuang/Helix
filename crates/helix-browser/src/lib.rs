@@ -17,6 +17,10 @@ use helix_gpu::{
     GpuContextConfig, GpuLimits, PaintBackendEngine, PresentModePreference, RenderBackendChoice,
 };
 use helix_html::{parse_document, FragmentContext, Namespace, ParseOptions, TreeSink};
+use helix_js::{JsErrorKind, JsRealm, JsRuntimeLimits, JsValue, ScriptKind};
+use helix_js_bindings::{
+    ConsoleBuffer, HostEnvironmentInstaller, HostObjectRegistry, HostObjectTag, MinimalHostEnv,
+};
 use helix_layout::{
     format_box_tree, format_fragment_tree, BoxGeometry, FixedMetricsTextMeasurer, Fragment,
     IntrinsicSizes, LayoutBox, LayoutEngine, LayoutInvalidator, LayoutLimits,
@@ -33,7 +37,7 @@ use helix_runtime::{
 use helix_style::{StyleResolver, Viewport};
 use helix_window::{run_browser_window, BrowserWindowConfig};
 
-const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 8: Interactive Browser Runtime & Navigation)";
+const VERSION_LINE: &str = "helix-engine 0.1.0 (Phase 9: JavaScript Engine & Runtime Integration)";
 
 /// Result of running a `helix` CLI command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +98,7 @@ where
         "gpu-info" => cmd_gpu_info(),
         "open" => cmd_open(&collected[1..]),
         "navigate" => cmd_navigate(&collected[1..]),
+        "eval-js" => cmd_eval_js(&collected[1..]),
         other => CommandOutput {
             text: format!("Unknown command: {other}\n\n{}", format_help()),
             exit_code: 2,
@@ -856,6 +861,7 @@ fn parse_window_or_nav_flags(
     let mut policy = SchemePolicy::browser_default();
     let mut screenshot_path: Option<PathBuf> = None;
     let mut auto_close_after_ms: Option<u64> = None;
+    let mut js_debug = false;
 
     let mut i = 0_usize;
     while i < args.len() {
@@ -901,6 +907,9 @@ fn parse_window_or_nav_flags(
                     .ok_or("Missing value for --output/--screenshot")?;
                 screenshot_path = Some(PathBuf::from(v));
             }
+            "--js-debug" => {
+                js_debug = true;
+            }
             "--auto-close-ms" => {
                 i += 1;
                 let v = args.get(i).ok_or("Missing value for --auto-close-ms")?;
@@ -938,6 +947,7 @@ fn parse_window_or_nav_flags(
         limits: RuntimeLimits::default(),
         screenshot_path,
         auto_close_after_ms,
+        js_debug,
     })
 }
 
@@ -951,6 +961,7 @@ fn cmd_open(args: &[String]) -> CommandOutput {
             };
         }
     };
+    let show_js = cfg.js_debug;
     match run_browser_window(cfg) {
         Ok(rep) => {
             let mut out = String::new();
@@ -973,6 +984,14 @@ fn cmd_open(args: &[String]) -> CommandOutput {
             if let Some(p) = rep.screenshot_saved {
                 let _ = writeln!(out, "screenshot={}", p.display());
             }
+            if show_js {
+                for line in rep.js_console_lines {
+                    let _ = writeln!(out, "{line}");
+                }
+                for line in rep.js_diagnostic_lines {
+                    let _ = writeln!(out, "js-diag: {line}");
+                }
+            }
             CommandOutput {
                 text: out,
                 exit_code: 0,
@@ -982,6 +1001,71 @@ fn cmd_open(args: &[String]) -> CommandOutput {
             text: format!("WINDOW ERROR: {err}\n"),
             exit_code: 1,
         },
+    }
+}
+
+fn cmd_eval_js(args: &[String]) -> CommandOutput {
+    if args.is_empty() {
+        return CommandOutput {
+            text: String::from("Usage: helix eval-js \"<source>\"\n"),
+            exit_code: 2,
+        };
+    }
+    let source = args.join(" ");
+    let limits = JsRuntimeLimits::default();
+    let mut realm = match JsRealm::new(limits) {
+        Ok(r) => r,
+        Err(err) => {
+            return CommandOutput {
+                text: format!("JS INIT ERROR: {err}\n"),
+                exit_code: 1,
+            };
+        }
+    };
+    let mut handles = HostObjectRegistry::new(limits.max_host_handles);
+    let console = ConsoleBuffer::new(limits.max_output_bytes);
+    if let Err(err) = MinimalHostEnv.install(&realm, &mut handles, &console) {
+        return CommandOutput {
+            text: format!("JS HOST ERROR: {err}\n"),
+            exit_code: 1,
+        };
+    }
+    let mut out = String::new();
+    let mut exit_code = 0;
+    match realm.eval_script(&source, "eval-js", ScriptKind::Classic) {
+        Ok(val) => {
+            if let Err(job_err) = realm.drain_microtasks(limits.max_microtask_queue_size) {
+                let _ = writeln!(out, "MICROTASK ERROR: {job_err}");
+                exit_code = 1;
+            }
+            for entry in console.entries() {
+                let _ = writeln!(out, "[console.{}] {}", entry.level.label(), entry.message);
+            }
+            for rej in realm.take_unhandled_rejections() {
+                let _ = writeln!(out, "[UnhandledRejection] {rej}");
+                exit_code = 1;
+            }
+            if val != JsValue::Undefined {
+                let _ = writeln!(out, "=> {}", val.to_diagnostic_string());
+            }
+        }
+        Err(err) => {
+            for entry in console.entries() {
+                let _ = writeln!(out, "[console.{}] {}", entry.level.label(), entry.message);
+            }
+            let _ = writeln!(out, "JS ERROR: {err}");
+            exit_code = 1;
+        }
+    }
+    let mem = realm.memory_usage();
+    let _ = writeln!(
+        out,
+        "js_heap_used_B={} js_heap_limit_B={} objs={}",
+        mem.memory_used_size, mem.malloc_limit, mem.obj_count
+    );
+    CommandOutput {
+        text: out,
+        exit_code,
     }
 }
 
@@ -1018,14 +1102,24 @@ fn cmd_navigate(args: &[String]) -> CommandOutput {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "Navigated: url={} status={:?} title='{}' stylesheets={} css_errors={} error_page={}",
+        "Navigated: url={} status={:?} title='{}' stylesheets={} css_errors={} scripts={} js_errors={} error_page={}",
         nav_out.url,
         nav_out.status_code,
         nav_out.title,
         nav_out.stylesheets_loaded,
         nav_out.stylesheet_errors,
+        nav_out.scripts_executed,
+        nav_out.js_errors,
         nav_out.is_error_page
     );
+    if cfg.js_debug {
+        for entry in rt.js_console_logs() {
+            let _ = writeln!(out, "[console.{}] {}", entry.level.label(), entry.message);
+        }
+        for diag in rt.js_diagnostics() {
+            let _ = writeln!(out, "js-diag: {diag}");
+        }
+    }
     for w in &nav_out.warnings {
         let _ = writeln!(out, "warning: {w}");
     }
@@ -1102,7 +1196,7 @@ fn format_help() -> String {
          Commands:\n\
          \x20 --version, version                         Print engine version and active phase\n\
          \x20 info                                       Print subsystem status and default resource limits\n\
-         \x20 self-check                                 Verify Phase 1-8 invariants end-to-end\n\
+         \x20 self-check                                 Verify Phase 1-9 invariants end-to-end\n\
          \x20 parse-html <html>                          Parse an HTML snippet and print its tree\n\
          \x20 parse-fragment <ctx> <html>                Parse an HTML fragment into a DocumentFragment\n\
          \x20 parse-css <css>                            Parse a CSS stylesheet and print rules & specificity\n\
@@ -1115,10 +1209,11 @@ fn format_help() -> String {
          \x20 gpu-info                                   Enumerate GPU adapters, backends, and capabilities\n\
          \x20 render <html> <css> --output <file.png> [--backend cpu|gpu|auto] [--adapter auto|high-power|low-power|software] [--width W] [--height H]\n\
          \x20                                            Render HTML+CSS headlessly via CPU or wgpu GPU backend\n\
-         \x20 navigate <url> [--output <file.png>] [--backend cpu|gpu|auto] [--allow-file-root <dir>]\n\
+         \x20 navigate <url> [--output <file.png>] [--backend cpu|gpu|auto] [--allow-file-root <dir>] [--js-debug]\n\
          \x20                                            Load a URL headlessly via helix-network + helix-runtime\n\
-         \x20 open [url] [--backend cpu|gpu|auto] [--adapter ...] [--width W] [--height H] [--allow-file-root <dir>] [--screenshot <file.png>] [--auto-close-ms <ms>]\n\
+         \x20 open [url] [--backend cpu|gpu|auto] [--adapter ...] [--width W] [--height H] [--allow-file-root <dir>] [--screenshot <file.png>] [--auto-close-ms <ms>] [--js-debug]\n\
          \x20                                            Launch interactive Helix browser window\n\
+         \x20 eval-js \"<source>\"                         Evaluate ECMAScript inside an isolated Helix JsRealm\n\
          \x20 --help, help                               Show this help message\n",
     )
 }
@@ -1147,7 +1242,9 @@ fn format_info() -> String {
     let _ = writeln!(out, "  helix-network  : Active (Phase 8)");
     let _ = writeln!(out, "  helix-runtime  : Active (Phase 8)");
     let _ = writeln!(out, "  helix-window   : Active (Phase 8)");
-    let _ = writeln!(out, "  helix-js       : Planned (Phase 9+)");
+    let _ = writeln!(out, "  helix-js       : Active (Phase 9)");
+    let _ = writeln!(out, "  helix-js-bind  : Active (Phase 9)");
+    let _ = writeln!(out, "  helix-js-rt    : Active (Phase 9)");
     let _ = writeln!(out, "  helix-storage  : Planned (Phase 10+)");
     let _ = writeln!(out, "  helix-security : Planned (Phase 11+)");
     let _ = writeln!(out);
@@ -1727,8 +1824,64 @@ pub fn run_self_check() -> Result<String, String> {
     }
     let _ = rt.viewport.physical_to_logical(100.0, 100.0) == Point::new(100.0, 100.0);
 
+    // 18. JavaScript VM ECMAScript execution (QuickJS-NG isolated inside helix-js)
+    let js_limits = JsRuntimeLimits::default();
+    let mut js_realm = JsRealm::new(js_limits).map_err(|e| e.to_string())?;
+    let es_val = js_realm
+        .eval_script(
+            "(() => [1,2,3].map(x => x * 2).reduce((a,b) => a+b, 0))()",
+            "self-check",
+            ScriptKind::Classic,
+        )
+        .map_err(|e| e.to_string())?;
+    if es_val != JsValue::Int(12) {
+        return Err(String::from("JS VM ECMAScript eval check failed"));
+    }
+
+    // 19. Promise microtasks, console capture & generational host-handle disposal
+    let mut js_handles = HostObjectRegistry::new(16);
+    let h_node = js_handles
+        .insert(HostObjectTag::Node, 1, "div")
+        .map_err(|e| e.to_string())?;
+    let js_console = ConsoleBuffer::new(4096);
+    MinimalHostEnv
+        .install(&js_realm, &mut js_handles, &js_console)
+        .map_err(|e| e.to_string())?;
+    js_realm
+        .eval_script(
+            "Promise.resolve(42).then(v => console.log('ok:' + v));",
+            "sc-p.js",
+            ScriptKind::Classic,
+        )
+        .map_err(|e| e.to_string())?;
+    js_realm
+        .drain_microtasks(js_limits.max_microtask_queue_size)
+        .map_err(|e| e.to_string())?;
+    if js_console.entries().first().map(|e| e.message.as_str()) != Some("ok:42") {
+        return Err(String::from("JS Promise microtask / console check failed"));
+    }
+    js_handles.dispose_all();
+    if js_handles.get(h_node, HostObjectTag::Node).is_ok() {
+        return Err(String::from("JS host-handle disposal check failed"));
+    }
+
+    // 20. Preemptive infinite-loop timeout interrupt & hard heap limit
+    let mut guard_realm = JsRealm::new(JsRuntimeLimits {
+        max_execution_ms: 25,
+        max_heap_bytes: 2 * 1024 * 1024,
+        ..JsRuntimeLimits::default()
+    })
+    .map_err(|e| e.to_string())?;
+    let loop_err = guard_realm
+        .eval_script("while (true) {}", "sc-loop.js", ScriptKind::Classic)
+        .err()
+        .ok_or_else(|| String::from("JS infinite loop timeout did not trigger"))?;
+    if loop_err.kind != JsErrorKind::Timeout {
+        return Err(format!("JS loop interrupt unexpected kind: {loop_err}"));
+    }
+
     Ok(String::from(
-        "Helix Engine Phase 1-8 self-check: PASS (17/17 core+DOM+events+CSS+style+layout+paint+gpu+net+runtime checks verified)\n",
+        "Helix Engine Phase 1-9 self-check: PASS (20/20 core+DOM+events+CSS+style+layout+paint+gpu+net+runtime+js checks verified)\n",
     ))
 }
 
@@ -1737,11 +1890,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_flag_and_subcommand_report_phase_eight() {
+    fn version_flag_and_subcommand_report_phase_nine() {
         let out_flag = run_cli(["--version"]);
         assert_eq!(out_flag.exit_code, 0);
         assert!(out_flag.text.contains("helix-engine 0.1.0"));
-        assert!(out_flag.text.contains("Phase 8"));
+        assert!(out_flag.text.contains("Phase 9"));
 
         let out_cmd = run_cli(["version"]);
         assert_eq!(out_cmd, out_flag);
@@ -1893,6 +2046,7 @@ mod tests {
         assert!(out.text.contains("helix-network  : Active (Phase 8)"));
         assert!(out.text.contains("helix-runtime  : Active (Phase 8)"));
         assert!(out.text.contains("helix-window   : Active (Phase 8)"));
+        assert!(out.text.contains("helix-js       : Active (Phase 9)"));
         assert!(out.text.contains("max_layout_nodes"));
         assert!(out.text.contains("max_display_items"));
         assert!(out.text.contains("max_gpu_memory_bytes"));

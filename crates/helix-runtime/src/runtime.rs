@@ -8,6 +8,12 @@ use helix_core::{Color, OriginGenerator, Point, Rect, Size};
 use helix_css::Stylesheet;
 use helix_dom::{Document, NodeId};
 use helix_events::{Event, EventInit};
+use helix_js::JsValue;
+use helix_js_bindings::ConsoleEntry;
+use helix_js_runtime::{
+    discover_scripts, DiscoveredScript, DocumentJsRuntime, JsDiagnostic, JsDiagnosticKind,
+    ScriptExecutionMode,
+};
 use helix_layout::{LayoutEngine, LayoutOutput};
 use helix_network::{
     FetchEvent, FetchRequest, HelixUrl, HttpMethod, NetworkError, ResourceKind, ResourceLoader,
@@ -50,6 +56,10 @@ pub struct NavigationOutcome {
     pub stylesheets_loaded: usize,
     /// Number of external stylesheets that failed to load (non-fatal).
     pub stylesheet_errors: usize,
+    /// Number of classic JavaScript scripts executed on the main thread.
+    pub scripts_executed: usize,
+    /// Number of JS diagnostics (syntax/runtime/network/limit/unsupported) recorded.
+    pub js_errors: usize,
     /// True if rendering an internal Helix error page.
     pub is_error_page: bool,
     /// Non-fatal warnings recorded during load/style/layout.
@@ -79,6 +89,14 @@ struct PendingStylesheet {
     css_text: Option<String>,
 }
 
+struct PendingScript {
+    order: usize,
+    mode: ScriptExecutionMode,
+    url: HelixUrl,
+    source: Option<String>,
+    error: Option<String>,
+}
+
 struct ActiveDocumentData {
     doc: Document,
     html_url: HelixUrl,
@@ -90,7 +108,23 @@ struct ActiveDocumentData {
     css_total: usize,
     css_received: usize,
     css_errors: usize,
+    js_runtime: Option<DocumentJsRuntime>,
+    ordered_scripts: Vec<DiscoveredScript>,
+    pending_scripts: HashMap<u64, PendingScript>,
+    fetched_scripts: HashMap<usize, Result<String, String>>,
+    scripts_total: usize,
+    scripts_received: usize,
+    scripts_executed: usize,
+    scripts_ran: bool,
     warnings: Vec<String>,
+}
+
+impl Drop for ActiveDocumentData {
+    fn drop(&mut self) {
+        if let Some(ref mut js) = self.js_runtime {
+            js.dispose();
+        }
+    }
 }
 
 struct TabState {
@@ -246,6 +280,36 @@ impl BrowserRuntime {
     /// Returns accumulated non-fatal warnings from the active document load.
     pub fn warnings(&self) -> &[String] {
         &self.last_warnings
+    }
+
+    /// Returns console log entries captured from the active document's JS runtime.
+    pub fn js_console_logs(&self) -> Vec<ConsoleEntry> {
+        self.doc_data
+            .as_ref()
+            .and_then(|d| d.js_runtime.as_ref())
+            .map_or_else(Vec::new, DocumentJsRuntime::console_entries)
+    }
+
+    /// Returns categorized JS diagnostics captured from the active document's JS runtime.
+    pub fn js_diagnostics(&self) -> &[JsDiagnostic] {
+        self.doc_data
+            .as_ref()
+            .and_then(|d| d.js_runtime.as_ref())
+            .map_or(&[], DocumentJsRuntime::diagnostics)
+    }
+
+    /// Evaluates classic JavaScript in the active document's isolated realm on the main thread.
+    ///
+    /// # Errors
+    /// Returns [`JsDiagnostic`] if no active JS runtime exists or execution fails.
+    pub fn eval_js(&mut self, source: &str) -> Result<JsValue, JsDiagnostic> {
+        let Some(js) = self.doc_data.as_mut().and_then(|d| d.js_runtime.as_mut()) else {
+            return Err(JsDiagnostic::new(
+                JsDiagnosticKind::Cancelled,
+                "no active document JavaScript runtime",
+            ));
+        };
+        js.eval_script(source, "eval")
     }
 
     /// Returns frame scheduling and timing diagnostics.
@@ -463,9 +527,19 @@ impl BrowserRuntime {
             .session
             .as_ref()
             .ok_or(RuntimeError::NoActiveDocument)?;
-        let (loaded, errs, warns) = self.doc_data.as_ref().map_or((0, 0, Vec::new()), |d| {
-            (d.stylesheet_sources.len(), d.css_errors, d.warnings.clone())
-        });
+        let (loaded, errs, scripts_exec, js_errs, warns) =
+            self.doc_data
+                .as_ref()
+                .map_or((0, 0, 0, 0, Vec::new()), |d| {
+                    let je = d.js_runtime.as_ref().map_or(0, |j| j.diagnostics().len());
+                    (
+                        d.stylesheet_sources.len(),
+                        d.css_errors,
+                        d.scripts_executed,
+                        je,
+                        d.warnings.clone(),
+                    )
+                });
         Ok(NavigationOutcome {
             nav_id: sess.nav_id,
             url: sess.url.clone(),
@@ -473,6 +547,8 @@ impl BrowserRuntime {
             title: sess.title.clone(),
             stylesheets_loaded: loaded,
             stylesheet_errors: errs,
+            scripts_executed: scripts_exec,
+            js_errors: js_errs,
             is_error_page: sess.is_error_page,
             warnings: warns,
         })
@@ -502,12 +578,17 @@ impl BrowserRuntime {
         Some(self.start_navigation_url(&url, false))
     }
 
-    /// Cancels any active navigation in flight.
+    /// Cancels any active navigation in flight and signals its JS realm to stop immediately.
     pub fn stop(&mut self) {
         if let Some(ref mut sess) = self.session {
             if sess.state.is_loading() {
                 sess.cancel();
                 self.chrome.is_loading = false;
+                if let Some(ref mut data) = self.doc_data {
+                    if let Some(ref js) = data.js_runtime {
+                        js.cancel_handle().cancel();
+                    }
+                }
                 self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
             }
         }
@@ -1023,6 +1104,11 @@ impl BrowserRuntime {
         if let Some(ref mut prev) = self.session {
             prev.cancel();
         }
+        if let Some(ref mut old_data) = self.doc_data {
+            if let Some(ref mut js) = old_data.js_runtime {
+                js.dispose();
+            }
+        }
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
             tab.is_new_tab = false;
             url.as_str().clone_into(&mut tab.url);
@@ -1084,6 +1170,7 @@ impl BrowserRuntime {
         match ev.kind {
             ResourceKind::Document => self.handle_document_response(ev),
             ResourceKind::Stylesheet => self.handle_stylesheet_response(ev),
+            ResourceKind::Script => self.handle_script_response(ev),
             _ => {}
         }
     }
@@ -1191,13 +1278,13 @@ impl BrowserRuntime {
             if sess.nav_id == nav_id {
                 sess.document_id = Some(doc_id);
                 sess.url = url.clone();
-                sess.origin = origin;
+                sess.origin = origin.clone();
                 sess.status_code = status_code;
                 sess.title.clone_from(&title);
                 sess.is_error_page = is_error_page;
             }
         } else {
-            let mut s = DocumentSession::new(nav_id, url.clone(), origin);
+            let mut s = DocumentSession::new(nav_id, url.clone(), origin.clone());
             s.document_id = Some(doc_id);
             s.title.clone_from(&title);
             s.is_error_page = is_error_page;
@@ -1260,7 +1347,83 @@ impl BrowserRuntime {
             }
         }
 
+        let mut pending_scripts = HashMap::new();
+        let mut js_runtime = None;
+        let mut ordered_scripts = Vec::new();
+        let mut fetched_scripts: HashMap<usize, Result<String, String>> = HashMap::new();
+        if !is_error_page {
+            let (discovered, js_disc_diags) =
+                discover_scripts(&doc, &url, self.limits.js.max_scripts_per_document);
+            if let Some(tok) = self.session.as_ref().map(DocumentSession::cancel_token) {
+                match DocumentJsRuntime::new(
+                    nav_id.0,
+                    Some(doc_id),
+                    origin.clone(),
+                    tok.clone(),
+                    self.limits.js,
+                ) {
+                    Ok(mut rt_js) => {
+                        for d in js_disc_diags {
+                            rt_js.push_diagnostic(d);
+                        }
+                        for sc in &discovered {
+                            if let Some(ref script_url) = sc.src_url {
+                                if sc.mode == ScriptExecutionMode::Module {
+                                    continue;
+                                }
+                                if let Err(err) = helix_network::validate_subresource_url(
+                                    &url,
+                                    script_url,
+                                    self.loader.policy(),
+                                ) {
+                                    let msg = format!("blocked script '{script_url}': {err}");
+                                    warnings.push(msg.clone());
+                                    rt_js.record_network_error(script_url.as_str(), msg);
+                                    fetched_scripts
+                                        .insert(sc.order, Err(String::from("blocked by policy")));
+                                    continue;
+                                }
+                                let req_id = self.alloc_req_id();
+                                pending_scripts.insert(
+                                    req_id,
+                                    PendingScript {
+                                        order: sc.order,
+                                        mode: sc.mode,
+                                        url: script_url.clone(),
+                                        source: None,
+                                        error: None,
+                                    },
+                                );
+                                let req = FetchRequest {
+                                    nav_id: nav_id.0,
+                                    request_id: req_id,
+                                    url: script_url.clone(),
+                                    method: HttpMethod::Get,
+                                    kind: ResourceKind::Script,
+                                    cancel: tok.clone(),
+                                };
+                                if let Err(err) = self.loader.spawn_fetch(req) {
+                                    let msg =
+                                        format!("failed scheduling script '{script_url}': {err}");
+                                    warnings.push(msg.clone());
+                                    rt_js.record_network_error(script_url.as_str(), msg);
+                                    pending_scripts.remove(&req_id);
+                                    fetched_scripts.insert(sc.order, Err(err.to_string()));
+                                }
+                            }
+                        }
+                        ordered_scripts = discovered;
+                        js_runtime = Some(rt_js);
+                    }
+                    Err(err) => {
+                        warnings.push(format!("JS runtime init failed: {err}"));
+                    }
+                }
+            }
+        }
+
         let css_total = pending_css.len();
+        let scripts_total = pending_scripts.len();
         self.doc_data = Some(ActiveDocumentData {
             doc,
             html_url: url,
@@ -1272,21 +1435,19 @@ impl BrowserRuntime {
             css_total,
             css_received: 0,
             css_errors: 0,
+            js_runtime,
+            ordered_scripts,
+            pending_scripts,
+            fetched_scripts,
+            scripts_total,
+            scripts_received: 0,
+            scripts_executed: 0,
+            scripts_ran: false,
             warnings,
         });
 
-        if css_total == 0 {
-            self.chrome.is_loading = false;
-            if let Some(ref mut sess) = self.session {
-                if sess
-                    .state
-                    .can_transition_to(&DocumentLifecycleState::Styling)
-                {
-                    let _ = sess.transition(DocumentLifecycleState::Styling);
-                }
-            }
-            self.scheduler
-                .invalidate(FrameUpdateKind::FullStyleAndLayout);
+        if css_total == 0 && scripts_total == 0 {
+            self.finalize_document_resources();
         } else {
             self.chrome.is_loading = true;
             if let Some(ref mut sess) = self.session {
@@ -1302,58 +1463,174 @@ impl BrowserRuntime {
     }
 
     fn handle_stylesheet_response(&mut self, ev: FetchEvent) {
-        let Some(ref mut data) = self.doc_data else {
-            return;
+        let ready = {
+            let Some(ref mut data) = self.doc_data else {
+                return;
+            };
+            let Some(slot) = data.pending_css.get_mut(&ev.request_id) else {
+                return;
+            };
+            match ev.result {
+                Ok(resp) if resp.status < 400 => {
+                    slot.css_text = Some(resp.text_lossy());
+                }
+                Ok(resp) => {
+                    data.css_errors += 1;
+                    data.warnings.push(format!(
+                        "stylesheet '{}' returned HTTP {}",
+                        slot.url, resp.status
+                    ));
+                }
+                Err(NetworkError::Cancelled) => {}
+                Err(err) => {
+                    data.css_errors += 1;
+                    data.warnings
+                        .push(format!("stylesheet '{}' failed: {err}", slot.url));
+                }
+            }
+            data.css_received += 1;
+            data.css_received >= data.css_total && data.scripts_received >= data.scripts_total
         };
-        let Some(slot) = data.pending_css.get_mut(&ev.request_id) else {
-            return;
-        };
-        match ev.result {
-            Ok(resp) if resp.status < 400 => {
-                slot.css_text = Some(resp.text_lossy());
-            }
-            Ok(resp) => {
-                data.css_errors += 1;
-                data.warnings.push(format!(
-                    "stylesheet '{}' returned HTTP {}",
-                    slot.url, resp.status
-                ));
-            }
-            Err(NetworkError::Cancelled) => {}
-            Err(err) => {
-                data.css_errors += 1;
-                data.warnings
-                    .push(format!("stylesheet '{}' failed: {err}", slot.url));
-            }
+        if ready {
+            self.finalize_document_resources();
         }
-        data.css_received += 1;
-        if data.css_received >= data.css_total {
-            let mut ordered: Vec<PendingStylesheet> =
+    }
+
+    fn handle_script_response(&mut self, ev: FetchEvent) {
+        let ready = {
+            let Some(ref mut data) = self.doc_data else {
+                return;
+            };
+            let Some(mut slot) = data.pending_scripts.remove(&ev.request_id) else {
+                return;
+            };
+            match ev.result {
+                Ok(resp) if resp.status < 400 => {
+                    let is_js_mime = resp
+                        .content_type
+                        .as_ref()
+                        .is_none_or(|m| m.is_javascript() || m.essence == "text/plain");
+                    if is_js_mime {
+                        slot.source = Some(resp.text_lossy());
+                        data.fetched_scripts
+                            .insert(slot.order, Ok(slot.source.clone().unwrap_or_default()));
+                    } else {
+                        let msg = format!(
+                            "script '{}' rejected unexpected MIME type '{}'",
+                            slot.url,
+                            resp.content_type
+                                .as_ref()
+                                .map_or("unknown", |m| m.essence.as_str())
+                        );
+                        slot.error = Some(msg.clone());
+                        if let Some(ref mut js) = data.js_runtime {
+                            js.record_network_error(slot.url.as_str(), msg);
+                        }
+                        data.fetched_scripts
+                            .insert(slot.order, Err(String::from("bad mime")));
+                    }
+                }
+                Ok(resp) => {
+                    let msg = format!("script '{}' returned HTTP {}", slot.url, resp.status);
+                    slot.error = Some(msg.clone());
+                    if let Some(ref mut js) = data.js_runtime {
+                        js.record_network_error(slot.url.as_str(), msg);
+                    }
+                    data.fetched_scripts
+                        .insert(slot.order, Err(format!("HTTP {}", resp.status)));
+                }
+                Err(NetworkError::Cancelled) => {}
+                Err(err) => {
+                    let msg = format!("script '{}' failed: {err}", slot.url);
+                    slot.error = Some(msg.clone());
+                    if let Some(ref mut js) = data.js_runtime {
+                        js.record_network_error(slot.url.as_str(), msg);
+                    }
+                    data.fetched_scripts
+                        .insert(slot.order, Err(err.to_string()));
+                }
+            }
+            if data.scripts_ran && slot.mode == ScriptExecutionMode::ClassicAsync {
+                if let (Some(ref src), Some(ref mut js)) = (&slot.source, &mut data.js_runtime) {
+                    if js.execute_external_classic(src, slot.url.as_str()).is_ok() {
+                        data.scripts_executed += 1;
+                    }
+                }
+            }
+            data.scripts_received += 1;
+            data.css_received >= data.css_total && data.scripts_received >= data.scripts_total
+        };
+        if ready {
+            self.finalize_document_resources();
+        }
+    }
+
+    fn finalize_document_resources(&mut self) {
+        if let Some(ref mut data) = self.doc_data {
+            let mut ordered_css: Vec<PendingStylesheet> =
                 data.pending_css.drain().map(|(_, v)| v).collect();
-            ordered.sort_by_key(|p| p.order);
-            for item in ordered {
+            ordered_css.sort_by_key(|p| p.order);
+            for item in ordered_css {
                 if let Some(css_text) = item.css_text {
                     data.stylesheet_sources.push(css_text);
                 }
             }
-            self.chrome.is_loading = false;
-            if let Some(ref mut sess) = self.session {
-                if sess
-                    .state
-                    .can_transition_to(&DocumentLifecycleState::Parsing)
-                {
-                    let _ = sess.transition(DocumentLifecycleState::Parsing);
-                }
-                if sess
-                    .state
-                    .can_transition_to(&DocumentLifecycleState::Styling)
-                {
-                    let _ = sess.transition(DocumentLifecycleState::Styling);
+            if !data.scripts_ran {
+                data.scripts_ran = true;
+                if let Some(ref mut js) = data.js_runtime {
+                    // 1. Classic inline & external scripts (plus async arrived) in document order.
+                    for sc in &data.ordered_scripts {
+                        match sc.mode {
+                            ScriptExecutionMode::ClassicInline => {
+                                if js.execute_inline_classic(sc).is_ok() {
+                                    data.scripts_executed += 1;
+                                }
+                            }
+                            ScriptExecutionMode::ClassicExternal
+                            | ScriptExecutionMode::ClassicAsync => {
+                                if let Some(Ok(src)) = data.fetched_scripts.get(&sc.order) {
+                                    if js.execute_external_classic(src, &sc.label).is_ok() {
+                                        data.scripts_executed += 1;
+                                    }
+                                }
+                            }
+                            ScriptExecutionMode::Module => {
+                                js.handle_module_script(sc);
+                            }
+                            ScriptExecutionMode::ClassicDefer => {}
+                        }
+                    }
+                    // 2. Deferred classic scripts execute strictly after classic blocking scripts.
+                    for sc in &data.ordered_scripts {
+                        if sc.mode == ScriptExecutionMode::ClassicDefer {
+                            if let Some(Ok(src)) = data.fetched_scripts.get(&sc.order) {
+                                if js.execute_external_classic(src, &sc.label).is_ok() {
+                                    data.scripts_executed += 1;
+                                }
+                            }
+                        }
+                    }
+                    let _ = js.perform_microtask_checkpoint();
                 }
             }
-            self.scheduler
-                .invalidate(FrameUpdateKind::FullStyleAndLayout);
         }
+        self.chrome.is_loading = false;
+        if let Some(ref mut sess) = self.session {
+            if sess
+                .state
+                .can_transition_to(&DocumentLifecycleState::Parsing)
+            {
+                let _ = sess.transition(DocumentLifecycleState::Parsing);
+            }
+            if sess
+                .state
+                .can_transition_to(&DocumentLifecycleState::Styling)
+            {
+                let _ = sess.transition(DocumentLifecycleState::Styling);
+            }
+        }
+        self.scheduler
+            .invalidate(FrameUpdateKind::FullStyleAndLayout);
     }
 
     fn show_error_page(

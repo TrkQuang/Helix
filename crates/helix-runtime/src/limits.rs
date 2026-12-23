@@ -2,6 +2,7 @@
 
 use helix_core::{HelixError, ResourceLimits};
 use helix_css::CssLimits;
+use helix_js::JsRuntimeLimits;
 use helix_layout::LayoutLimits;
 use helix_network::NetworkLimits;
 use helix_paint::PaintLimits;
@@ -19,6 +20,8 @@ pub struct RuntimeLimits {
     pub paint: PaintLimits,
     /// Networking, TLS, redirect, and concurrency limits.
     pub network: NetworkLimits,
+    /// JavaScript VM execution, heap, stack, script, and microtask limits.
+    pub js: JsRuntimeLimits,
     /// Maximum entries kept in [`crate::SessionHistory`].
     pub max_navigation_history: usize,
     /// Maximum external `<link rel="stylesheet">` fetches per document.
@@ -39,6 +42,7 @@ impl Default for RuntimeLimits {
             layout: LayoutLimits::default(),
             paint: PaintLimits::default(),
             network: NetworkLimits::default(),
+            js: JsRuntimeLimits::default(),
             max_navigation_history: 100,
             max_stylesheets_per_document: 32,
             max_pending_ui_events: 512,

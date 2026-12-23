@@ -52,6 +52,8 @@ pub struct BrowserWindowConfig {
     pub screenshot_path: Option<PathBuf>,
     /// Optional timeout in milliseconds after which the window exits cleanly.
     pub auto_close_after_ms: Option<u64>,
+    /// Print JavaScript console logs and diagnostics to stderr (`--js-debug`).
+    pub js_debug: bool,
 }
 
 impl Default for BrowserWindowConfig {
@@ -67,6 +69,7 @@ impl Default for BrowserWindowConfig {
             limits: RuntimeLimits::default(),
             screenshot_path: None,
             auto_close_after_ms: None,
+            js_debug: false,
         }
     }
 }
@@ -94,6 +97,10 @@ pub struct WindowRunReport {
     pub final_title: String,
     /// Screenshot path written, if any.
     pub screenshot_saved: Option<PathBuf>,
+    /// JavaScript console lines captured during the session.
+    pub js_console_lines: Vec<String>,
+    /// JavaScript diagnostics captured during the session.
+    pub js_diagnostic_lines: Vec<String>,
 }
 
 struct HelixWindowApp {
@@ -552,6 +559,18 @@ pub fn run_browser_window(config: BrowserWindowConfig) -> Result<WindowRunReport
             .map_or_else(String::new, |s| s.url.to_string()),
         final_title: app.last_title,
         screenshot_saved: app.screenshot_saved,
+        js_console_lines: app
+            .runtime
+            .js_console_logs()
+            .into_iter()
+            .map(|e| format!("[console.{}] {}", e.level.label(), e.message))
+            .collect(),
+        js_diagnostic_lines: app
+            .runtime
+            .js_diagnostics()
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
     };
     Ok(report)
 }
