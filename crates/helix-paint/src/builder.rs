@@ -1,6 +1,8 @@
 //! Builds an immutable [`DisplayList`] from `(&BoxTree, &FragmentTree)` following
 //! CSS 2.2 Appendix E painting order, clipping, opacity layers, and `visibility`.
 
+use std::collections::HashMap;
+
 use helix_core::{Color, HelixError, Point, Rect, Size};
 use helix_css::{BorderStyleValue, VisibilityValue};
 use helix_layout::{BoxTree, FragmentId, FragmentKind, FragmentTree, LayoutOutput};
@@ -10,7 +12,8 @@ use crate::display_list::{
 };
 use crate::limits::{PaintLimits, PaintStats};
 use crate::stacking::{
-    build_stacking_tree, fragment_clip_region, resolve_border_radii, PaintRef, StackingContext,
+    build_stacking_tree_with_scrolls, fragment_clip_region, resolve_border_radii, PaintRef,
+    StackingContext,
 };
 
 /// Result of constructing a [`DisplayList`] together with build telemetry.
@@ -23,29 +26,20 @@ pub struct DisplayListOutput {
 }
 
 /// Configurable display-list builder consuming `helix-layout` outputs with zero DOM dependency.
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct DisplayListBuilder {
     viewport: Size,
     limits: PaintLimits,
+    scroll_offsets: HashMap<FragmentId, Point>,
 }
 
 impl DisplayListBuilder {
     /// Creates a builder targeting `viewport` with default [`PaintLimits`].
-    pub const fn new(viewport: Size) -> Self {
+    pub fn new(viewport: Size) -> Self {
         Self {
             viewport,
-            limits: PaintLimits {
-                max_display_items: 500_000,
-                max_stacking_depth: 128,
-                max_clip_depth: 64,
-                max_transform_depth: 64,
-                max_image_width: 8_192,
-                max_image_height: 8_192,
-                max_pixels: 16_777_216,
-                max_pixel_buffer_bytes: 64 * 1024 * 1024,
-                max_temporary_bytes: 32 * 1024 * 1024,
-                max_raster_ops: 100_000_000,
-            },
+            limits: PaintLimits::default(),
+            scroll_offsets: HashMap::new(),
         }
     }
 
@@ -53,6 +47,13 @@ impl DisplayListBuilder {
     #[must_use]
     pub const fn with_limits(mut self, limits: PaintLimits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    /// Applies per-fragment container scroll offsets without mutating layout geometry.
+    #[must_use]
+    pub fn with_scroll_offsets(mut self, scroll_offsets: HashMap<FragmentId, Point>) -> Self {
+        self.scroll_offsets = scroll_offsets;
         self
     }
 
@@ -80,7 +81,12 @@ impl DisplayListBuilder {
         let mut items = Vec::new();
         let mut clip_stack: Vec<Rect> = Vec::new();
 
-        let root_ctx = build_stacking_tree(box_tree, frag_tree, self.limits)?;
+        let root_ctx = build_stacking_tree_with_scrolls(
+            box_tree,
+            frag_tree,
+            self.limits,
+            &self.scroll_offsets,
+        )?;
         let Some(root_ctx) = root_ctx else {
             return Ok(DisplayListOutput {
                 display_list: DisplayList::new(items, self.viewport, 0),
@@ -112,6 +118,7 @@ impl DisplayListBuilder {
             items: &mut items,
             clip_stack: &mut clip_stack,
             propagated_bg_frag,
+            scroll_offsets: &self.scroll_offsets,
         };
         emitter.emit_stacking_context(&root_ctx)?;
 
@@ -154,6 +161,7 @@ struct Emitter<'a> {
     items: &'a mut Vec<DisplayItem>,
     clip_stack: &'a mut Vec<Rect>,
     propagated_bg_frag: Option<FragmentId>,
+    scroll_offsets: &'a HashMap<FragmentId, Point>,
 }
 
 impl Emitter<'_> {
@@ -318,9 +326,14 @@ impl Emitter<'_> {
         if let Some(c) = own_clip {
             self.push_clip(c)?;
         }
+        let scroll = self
+            .scroll_offsets
+            .get(&frag_id)
+            .copied()
+            .unwrap_or(Point::ZERO);
         let child_origin = Point::new(
-            parent_origin.x + frag.geometry.content_rect.origin.x,
-            parent_origin.y + frag.geometry.content_rect.origin.y,
+            parent_origin.x + frag.geometry.content_rect.origin.x - scroll.x,
+            parent_origin.y + frag.geometry.content_rect.origin.y - scroll.y,
         );
         for child_id in self.frag_tree.children(frag_id) {
             let Some(child) = self.frag_tree.get(child_id) else {

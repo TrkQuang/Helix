@@ -24,5 +24,7 @@ pub use raster::{
     rounded_rect_coverage, rounded_rect_sdf, src_over, src_over_coverage, ClipStack, PixelBuffer,
     SoftwareRasterizer, TransformStack,
 };
-pub use stacking::{build_stacking_tree, PaintRef, StackingContext};
+pub use stacking::{
+    build_stacking_tree, build_stacking_tree_with_scrolls, PaintRef, StackingContext,
+};
 pub use text::{FixedMetricsBitmapShaper, ParleyTextShaper, ShapedGlyphBitmap, TextShaper};

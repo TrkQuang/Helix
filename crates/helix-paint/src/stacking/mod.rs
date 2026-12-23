@@ -4,6 +4,8 @@ pub mod context;
 
 pub use context::{PaintRef, StackingContext};
 
+use std::collections::HashMap;
+
 use helix_core::{HelixError, Point, Rect};
 use helix_css::{OverflowValue, PositionValue};
 use helix_layout::{BoxKind, BoxTree, FragmentId, FragmentKind, FragmentTree};
@@ -112,6 +114,22 @@ pub fn build_stacking_tree(
     frag_tree: &FragmentTree,
     limits: PaintLimits,
 ) -> Result<Option<StackingContext>, HelixError> {
+    build_stacking_tree_with_scrolls(box_tree, frag_tree, limits, &HashMap::new())
+}
+
+/// Builds a [`StackingContext`] tree applying per-fragment container scroll offsets.
+///
+/// Each fragment's own `clip_rect` stays fixed in parent space while its children are
+/// translated by `-scroll_offset`, enabling zero-relayout scrolling.
+///
+/// # Errors
+/// Returns [`HelixError::LimitExceeded`] if `max_stacking_depth` is exceeded.
+pub fn build_stacking_tree_with_scrolls<S: std::hash::BuildHasher>(
+    box_tree: &BoxTree,
+    frag_tree: &FragmentTree,
+    limits: PaintLimits,
+    scroll_offsets: &HashMap<FragmentId, Point, S>,
+) -> Result<Option<StackingContext>, HelixError> {
     let Some(root_frag) = frag_tree.root() else {
         return Ok(None);
     };
@@ -137,9 +155,16 @@ pub fn build_stacking_tree(
     if let Some(clip) = fragment_clip_region(box_tree, frag_tree, root_frag, Point::ZERO) {
         root_clips.push(clip);
     }
-    let root_content_origin = frag_tree
-        .get(root_frag)
-        .map_or(Point::ZERO, |f| f.geometry.content_rect.origin);
+    let root_scroll = scroll_offsets
+        .get(&root_frag)
+        .copied()
+        .unwrap_or(Point::ZERO);
+    let root_content_origin = frag_tree.get(root_frag).map_or(Point::ZERO, |f| {
+        Point::new(
+            f.geometry.content_rect.origin.x - root_scroll.x,
+            f.geometry.content_rect.origin.y - root_scroll.y,
+        )
+    });
 
     collect_children(
         box_tree,
@@ -151,6 +176,7 @@ pub fn build_stacking_tree(
         1,
         limits,
         &mut order_counter,
+        scroll_offsets,
     )?;
     root_ctx.sort_children();
     Ok(Some(root_ctx))
@@ -174,7 +200,7 @@ fn abs_bounds_with_overflow(
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn collect_children(
+fn collect_children<S: std::hash::BuildHasher>(
     box_tree: &BoxTree,
     frag_tree: &FragmentTree,
     parent_frag: FragmentId,
@@ -184,6 +210,7 @@ fn collect_children(
     stacking_depth: usize,
     limits: PaintLimits,
     order_counter: &mut usize,
+    scroll_offsets: &HashMap<FragmentId, Point, S>,
 ) -> Result<(), HelixError> {
     for child_id in frag_tree.children(parent_frag) {
         let Some(child) = frag_tree.get(child_id) else {
@@ -192,9 +219,13 @@ fn collect_children(
         let tree_order = *order_counter;
         *order_counter += 1;
 
+        let child_scroll = scroll_offsets
+            .get(&child_id)
+            .copied()
+            .unwrap_or(Point::ZERO);
         let child_content_origin = Point::new(
-            parent_content_origin.x + child.geometry.content_rect.origin.x,
-            parent_content_origin.y + child.geometry.content_rect.origin.y,
+            parent_content_origin.x + child.geometry.content_rect.origin.x - child_scroll.x,
+            parent_content_origin.y + child.geometry.content_rect.origin.y - child_scroll.y,
         );
 
         let mut next_clips = active_clips;
@@ -229,6 +260,7 @@ fn collect_children(
                 stacking_depth + 1,
                 limits,
                 order_counter,
+                scroll_offsets,
             )?;
             if z < 0 {
                 owner_ctx.negative_contexts.push(child_ctx);
@@ -264,6 +296,7 @@ fn collect_children(
                 stacking_depth,
                 limits,
                 order_counter,
+                scroll_offsets,
             )?;
             continue;
         }
@@ -290,6 +323,7 @@ fn collect_children(
                     stacking_depth,
                     limits,
                     order_counter,
+                    scroll_offsets,
                 )?;
             }
             FragmentKind::Box | FragmentKind::Anonymous => {
@@ -325,6 +359,7 @@ fn collect_children(
                     stacking_depth,
                     limits,
                     order_counter,
+                    scroll_offsets,
                 )?;
             }
         }
@@ -333,7 +368,7 @@ fn collect_children(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn hoist_stacking_descendants(
+fn hoist_stacking_descendants<S: std::hash::BuildHasher>(
     box_tree: &BoxTree,
     frag_tree: &FragmentTree,
     parent_frag: FragmentId,
@@ -343,6 +378,7 @@ fn hoist_stacking_descendants(
     stacking_depth: usize,
     limits: PaintLimits,
     order_counter: &mut usize,
+    scroll_offsets: &HashMap<FragmentId, Point, S>,
 ) -> Result<(), HelixError> {
     for child_id in frag_tree.children(parent_frag) {
         let Some(child) = frag_tree.get(child_id) else {
@@ -351,9 +387,13 @@ fn hoist_stacking_descendants(
         let tree_order = *order_counter;
         *order_counter += 1;
 
+        let child_scroll = scroll_offsets
+            .get(&child_id)
+            .copied()
+            .unwrap_or(Point::ZERO);
         let child_content_origin = Point::new(
-            parent_content_origin.x + child.geometry.content_rect.origin.x,
-            parent_content_origin.y + child.geometry.content_rect.origin.y,
+            parent_content_origin.x + child.geometry.content_rect.origin.x - child_scroll.x,
+            parent_content_origin.y + child.geometry.content_rect.origin.y - child_scroll.y,
         );
         let mut next_clips = active_clips;
         let extended_clips;
@@ -385,6 +425,7 @@ fn hoist_stacking_descendants(
                 stacking_depth + 1,
                 limits,
                 order_counter,
+                scroll_offsets,
             )?;
             if z < 0 {
                 owner_ctx.negative_contexts.push(child_ctx);
@@ -402,6 +443,7 @@ fn hoist_stacking_descendants(
                 stacking_depth,
                 limits,
                 order_counter,
+                scroll_offsets,
             )?;
         }
     }

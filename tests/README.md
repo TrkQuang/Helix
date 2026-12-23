@@ -29,10 +29,15 @@
   - Independent analytical pixel-diff & 16 vendored WPT paint fixtures (`tests/fixtures/wpt-paint/`): `crates/helix-paint/tests/pixel_diff_conformance.rs`.
   - Security limits (all 10 `PaintLimits`), NaN/Inf/overflow & 200-case HTML+CSS→PNG fuzz: `crates/helix-paint/tests/fuzz_and_limits.rs`.
 - **Phase 7 (`helix-gpu`)**:
-  - Unit tests in `crates/helix-gpu/src/` (18 tests: adapter scoring, `block_on`, limits/alignment, budget, buffer pool, shelf packer, byte layouts, surface states, batch coalescing, scissor clipping).
+  - Unit tests in `crates/helix-gpu/src/` (20 tests: adapter scoring, `block_on`, limits/alignment, budget, buffer pool, shelf packer, byte layouts, surface states/format preference, batch coalescing, scissor clipping, `BeginLayer` parent transform composition).
   - Hardware GPU integration & fallback contract: `crates/helix-gpu/tests/gpu_integration.rs`.
   - CPU vs GPU parity suite (11 test functions / 12 measured scenes incl. Phase 6 showcase): `crates/helix-gpu/tests/cpu_gpu_parity.rs`.
   - Security limits (all 13 `GpuLimits`), invalid dimensions & 200-case malformed `DisplayList` fuzz: `crates/helix-gpu/tests/fuzz_and_limits.rs`.
+- **Phase 8 (`helix-network`, `helix-runtime`, `helix-window`, `helix-browser`)**:
+  - `helix-network`: 12 unit tests + `tests/local_http_tls.rs` (4 integration tests incl. local `rustls`+`rcgen` HTTPS CA/hostname verification) + `tests/fuzz_and_limits.rs` (2 tests: 600 fuzz inputs + all `NetworkLimits`).
+  - `helix-runtime`: 9 unit tests + `tests/runtime_navigation.rs` (2 integration tests: multi-CSS, 404 resilience, `<a href>` click, nested overflow + `CompositeOnly` zero-relayout scroll, stale cancel) + `tests/fuzz_and_limits.rs` (3 tests: hostile URL error pages, input/resize/scroll fuzz, `RuntimeLimits`).
+  - `helix-window`: 2 unit tests (`input_map`, `rgba8_to_xrgb32`).
+  - `helix-browser`: 10 unit tests + 7 CLI integration tests (incl. 17/17 `self-check` and `navigate`).
 
 Run all workspace tests with:
 

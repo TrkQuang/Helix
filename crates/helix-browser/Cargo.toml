@@ -19,8 +19,11 @@ helix-events = { path = "../helix-events" }
 helix-gpu = { path = "../helix-gpu" }
 helix-html = { path = "../helix-html" }
 helix-layout = { path = "../helix-layout" }
+helix-network = { path = "../helix-network" }
 helix-paint = { path = "../helix-paint" }
+helix-runtime = { path = "../helix-runtime" }
 helix-style = { path = "../helix-style" }
+helix-window = { path = "../helix-window" }
 
 [lints]
 workspace = true

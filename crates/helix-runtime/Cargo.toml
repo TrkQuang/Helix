@@ -1,0 +1,22 @@
+[package]
+name = "helix-runtime"
+description = "Interactive browser runtime, navigation lifecycle, hit testing, scrolling, frame scheduling, and isolated Chrome UI for Helix Engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-css = { path = "../helix-css" }
+helix-dom = { path = "../helix-dom" }
+helix-events = { path = "../helix-events" }
+helix-html = { path = "../helix-html" }
+helix-layout = { path = "../helix-layout" }
+helix-network = { path = "../helix-network" }
+helix-paint = { path = "../helix-paint" }
+helix-style = { path = "../helix-style" }
+
+[lints]
+workspace = true

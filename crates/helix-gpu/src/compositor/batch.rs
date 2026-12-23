@@ -570,9 +570,11 @@ where
                     ops: Vec::new(),
                 });
                 let prev_clip = std::mem::replace(&mut clip_stack, GpuClipStack::new(lw, lh));
+                let prev_parent_tx = tx_stack.current();
                 let prev_tx = std::mem::replace(&mut tx_stack, GpuTransformStack::new());
                 tx_stack.push(
-                    Transform2D::translate(-(clamped.x as f32), -(clamped.y as f32)),
+                    Transform2D::translate(-(clamped.x as f32), -(clamped.y as f32))
+                        .then(prev_parent_tx),
                     gpu_limits,
                 )?;
                 layers.push(ActiveLayer {
@@ -979,5 +981,69 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn begin_layer_composes_parent_scroll_and_scale_transform() {
+        let items = vec![
+            DisplayItem {
+                command: PaintCommand::PushTransform(Transform2D {
+                    scale_x: 2.0,
+                    scale_y: 2.0,
+                    translate_x: 10.0,
+                    translate_y: 20.0,
+                }),
+                bounds: Rect::ZERO,
+            },
+            DisplayItem {
+                command: PaintCommand::BeginLayer {
+                    bounds: Rect::new(5.0, 5.0, 20.0, 10.0),
+                    opacity: 0.5,
+                },
+                bounds: Rect::new(5.0, 5.0, 20.0, 10.0),
+            },
+            DisplayItem {
+                command: PaintCommand::FillRect {
+                    rect: Rect::new(7.0, 6.0, 10.0, 5.0),
+                    color: Color::rgb(255, 0, 0),
+                },
+                bounds: Rect::new(7.0, 6.0, 10.0, 5.0),
+            },
+            DisplayItem {
+                command: PaintCommand::EndLayer,
+                bounds: Rect::ZERO,
+            },
+            DisplayItem {
+                command: PaintCommand::PopTransform,
+                bounds: Rect::ZERO,
+            },
+        ];
+        let dl = DisplayList::from_items(items, Size::new(200.0, 200.0), 1);
+        let compiled = compile_display_list(
+            &dl,
+            200,
+            200,
+            Color::WHITE,
+            &FixedMetricsBitmapShaper::default(),
+            PaintLimits::default(),
+            GpuLimits::default(),
+            |_| Ok(None),
+        )
+        .unwrap();
+        assert_eq!(compiled.layer_count, 1);
+        assert_eq!(compiled.passes.len(), 2);
+        // Layer canvas bounds: x=10+2*5=20, y=20+2*5=30, w=40, h=20
+        assert_eq!(compiled.passes[1].width, 40);
+        assert_eq!(compiled.passes[1].height, 20);
+        // Rect inside layer: canvas (24, 32, 20, 10) minus layer origin (20, 30) = (4, 2, 20, 10)
+        let bytes = compiled.rect_bytes.as_bytes();
+        let rx = f32::from_le_bytes(bytes[0..4].try_into().unwrap());
+        let ry = f32::from_le_bytes(bytes[4..8].try_into().unwrap());
+        let rw = f32::from_le_bytes(bytes[8..12].try_into().unwrap());
+        let rh = f32::from_le_bytes(bytes[12..16].try_into().unwrap());
+        assert!((rx - 4.0).abs() < 1e-4, "rx={rx}");
+        assert!((ry - 2.0).abs() < 1e-4, "ry={ry}");
+        assert!((rw - 20.0).abs() < 1e-4, "rw={rw}");
+        assert!((rh - 10.0).abs() < 1e-4, "rh={rh}");
     }
 }

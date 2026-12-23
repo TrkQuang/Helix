@@ -1,0 +1,20 @@
+[package]
+name = "helix-window"
+description = "OS windowing (winit), event loop, wgpu swapchain presentation, and softbuffer CPU fallback for Helix Engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-gpu = { path = "../helix-gpu" }
+helix-network = { path = "../helix-network" }
+helix-paint = { path = "../helix-paint" }
+helix-runtime = { path = "../helix-runtime" }
+softbuffer = "0.4"
+winit = "0.30"
+
+[lints]
+workspace = true

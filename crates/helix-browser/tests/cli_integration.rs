@@ -63,3 +63,22 @@ fn cli_parse_fragment_outputs_tree() {
     assert!(stdout.contains("<p>"));
     assert!(stdout.contains("context=div"));
 }
+
+#[test]
+fn cli_navigate_about_blank_and_blocks_unsafe_scheme() {
+    let blank = helix_bin()
+        .args(["navigate", "about:blank"])
+        .output()
+        .unwrap();
+    assert!(blank.status.success());
+    let stdout = String::from_utf8_lossy(&blank.stdout);
+    assert!(stdout.contains("error_page=false"));
+
+    let blocked = helix_bin()
+        .args(["navigate", "javascript:alert(1)"])
+        .output()
+        .unwrap();
+    assert!(blocked.status.success());
+    let b_out = String::from_utf8_lossy(&blocked.stdout);
+    assert!(b_out.contains("error_page=true"));
+}

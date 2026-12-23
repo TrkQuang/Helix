@@ -219,9 +219,11 @@ impl SoftwareRasterizer {
                     let oy = clamped.1 as i32;
                     let prev_buf = std::mem::replace(&mut active_buf, layer_buf);
                     let prev_clip = std::mem::replace(&mut clip_stack, ClipStack::new(lw, lh));
+                    let prev_parent_tx = transform_stack.current();
                     let prev_tx = std::mem::take(&mut transform_stack);
                     transform_stack.push(
-                        crate::display_list::Transform2D::translate(-ox as f32, -oy as f32),
+                        crate::display_list::Transform2D::translate(-ox as f32, -oy as f32)
+                            .then(prev_parent_tx),
                         limits,
                     )?;
                     layers.push(LayerFrame {

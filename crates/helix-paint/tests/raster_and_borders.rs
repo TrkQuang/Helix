@@ -166,3 +166,64 @@ fn png_encode_decode_round_trip_is_lossless() {
     let diff = compare_buffers(&decoded, &buf, 0);
     assert!(diff.exact_match, "diff={diff:?}");
 }
+
+#[test]
+fn begin_layer_preserves_parent_scroll_and_scale_transform() {
+    use helix_core::{Rect, Size};
+    use helix_paint::{DisplayItem, DisplayList, PaintCommand, Transform2D};
+
+    let items = vec![
+        DisplayItem {
+            command: PaintCommand::PushTransform(Transform2D {
+                scale_x: 2.0,
+                scale_y: 2.0,
+                translate_x: 10.0,
+                translate_y: 20.0,
+            }),
+            bounds: Rect::ZERO,
+        },
+        DisplayItem {
+            command: PaintCommand::BeginLayer {
+                bounds: Rect::new(5.0, 5.0, 20.0, 10.0),
+                opacity: 0.5,
+            },
+            bounds: Rect::new(5.0, 5.0, 20.0, 10.0),
+        },
+        DisplayItem {
+            command: PaintCommand::FillRect {
+                rect: Rect::new(7.0, 6.0, 10.0, 5.0),
+                color: Color::rgb(255, 0, 0),
+            },
+            bounds: Rect::new(7.0, 6.0, 10.0, 5.0),
+        },
+        DisplayItem {
+            command: PaintCommand::EndLayer,
+            bounds: Rect::ZERO,
+        },
+        DisplayItem {
+            command: PaintCommand::PopTransform,
+            bounds: Rect::ZERO,
+        },
+    ];
+    let dl = DisplayList::from_items(items, Size::new(100.0, 100.0), 1);
+    let (buf, _) = SoftwareRasterizer::new()
+        .rasterize(
+            &dl,
+            100,
+            100,
+            Color::WHITE,
+            &FixedMetricsBitmapShaper::default(),
+            PaintLimits::default(),
+        )
+        .unwrap();
+    // Canvas rect should be at (10+2*7=24, 20+2*6=32, 20, 10) -> [24..44, 32..42]
+    let inside = buf.get_pixel(30, 36).unwrap();
+    assert!(
+        inside.r > 240 && inside.g < 140 && inside.b < 140,
+        "inside={inside:?}"
+    );
+    // Outside layer (including untransformed coords (7,6)) must remain white
+    assert_eq!(buf.get_pixel(10, 10), Some(Color::WHITE));
+    assert_eq!(buf.get_pixel(22, 36), Some(Color::WHITE));
+    assert_eq!(buf.get_pixel(46, 36), Some(Color::WHITE));
+}

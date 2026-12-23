@@ -1,0 +1,456 @@
+//! `winit 0.30` interactive browser application running under `ControlFlow::Wait`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use helix_gpu::{ActiveBackend, AdapterPreference, PresentModePreference, RenderBackendChoice};
+use helix_network::SchemePolicy;
+use helix_paint::encode_png;
+use helix_runtime::{BrowserRuntime, InputEvent, RuntimeLimits};
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::window::{Window, WindowId};
+
+use crate::input_map::{map_key, map_modifiers, map_mouse_button, map_scroll_delta};
+use crate::presenter::{PresentOutcome, WindowPresenter};
+
+/// Custom user events waking the `ControlFlow::Wait` event loop.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum WakeEvent {
+    /// Background network worker pushed one or more `FetchEvent`s.
+    NetworkReady,
+    /// Optional automated smoke-test timer fired.
+    AutoClose,
+}
+
+/// Configuration for launching an interactive Helix browser window.
+#[derive(Clone, Debug)]
+pub struct BrowserWindowConfig {
+    /// Initial URL loaded on startup (e.g. `"about:blank"` or `"http://127.0.0.1:8080/"`).
+    pub initial_url: String,
+    /// Requested rendering backend (`Auto`, `Gpu`, or `Cpu`).
+    pub backend: RenderBackendChoice,
+    /// Adapter preference when using GPU backend.
+    pub adapter: AdapterPreference,
+    /// Swapchain pacing mode when using GPU backend.
+    pub present_mode: PresentModePreference,
+    /// Initial logical window width.
+    pub width: u32,
+    /// Initial logical window height.
+    pub height: u32,
+    /// Security scheme and `file://` sandbox policy.
+    pub policy: SchemePolicy,
+    /// Aggregated runtime/network/paint resource limits.
+    pub limits: RuntimeLimits,
+    /// Optional PNG path where the first loaded frame is captured.
+    pub screenshot_path: Option<PathBuf>,
+    /// Optional timeout in milliseconds after which the window exits cleanly.
+    pub auto_close_after_ms: Option<u64>,
+}
+
+impl Default for BrowserWindowConfig {
+    fn default() -> Self {
+        Self {
+            initial_url: String::from("about:blank"),
+            backend: RenderBackendChoice::Auto,
+            adapter: AdapterPreference::Auto,
+            present_mode: PresentModePreference::Vsync,
+            width: 1024,
+            height: 700,
+            policy: SchemePolicy::browser_default(),
+            limits: RuntimeLimits::default(),
+            screenshot_path: None,
+            auto_close_after_ms: None,
+        }
+    }
+}
+
+/// Telemetry returned when the interactive browser window exits cleanly.
+#[derive(Clone, Debug)]
+pub struct WindowRunReport {
+    /// Backend that actually presented frames (`Gpu` or `Cpu`).
+    pub active_backend: Option<ActiveBackend>,
+    /// GPU adapter name if running on GPU backend.
+    pub adapter_name: Option<String>,
+    /// Surface format label if available.
+    pub surface_format: Option<String>,
+    /// Fallback reason if `Auto` fell back from GPU to CPU.
+    pub fallback_reason: Option<String>,
+    /// Total frames presented.
+    pub frames_presented: u64,
+    /// Total window initialization time in milliseconds.
+    pub init_ms: f64,
+    /// Time from launch to first presented frame in milliseconds.
+    pub time_to_first_frame_ms: Option<f64>,
+    /// Final active URL.
+    pub final_url: String,
+    /// Final window title.
+    pub final_title: String,
+    /// Screenshot path written, if any.
+    pub screenshot_saved: Option<PathBuf>,
+}
+
+struct HelixWindowApp {
+    config: BrowserWindowConfig,
+    runtime: BrowserRuntime,
+    /// Declared BEFORE `window` so GPU/softbuffer surfaces ALWAYS drop before `Arc<Window>`.
+    presenter: Option<WindowPresenter>,
+    window: Option<Arc<Window>>,
+    proxy: EventLoopProxy<WakeEvent>,
+    launch_start: Instant,
+    init_ms: f64,
+    first_frame_ms: Option<f64>,
+    frames_presented: u64,
+    last_title: String,
+    fallback_reason: Option<String>,
+    screenshot_saved: Option<PathBuf>,
+    last_frame: Option<helix_runtime::CompositeFrame>,
+    modifiers: winit::keyboard::ModifiersState,
+    cursor_phys: (f64, f64),
+    init_error: Option<String>,
+    timer_spawned: bool,
+}
+
+impl HelixWindowApp {
+    fn save_screenshot_if_ready(&mut self, force: bool) {
+        let Some(path) = self.config.screenshot_path.clone() else {
+            return;
+        };
+        if self.screenshot_saved.is_some() {
+            return;
+        }
+        let is_loading = self.runtime.chrome.is_loading;
+        if !force && is_loading {
+            return;
+        }
+        let (Some(ref mut presenter), Some(ref frame)) = (&mut self.presenter, &self.last_frame)
+        else {
+            return;
+        };
+        if let Ok(buf) = presenter.render_screenshot(
+            frame,
+            self.runtime.text_shaper(),
+            self.runtime.limits().paint,
+        ) {
+            if let Ok(png) = encode_png(&buf) {
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if std::fs::write(&path, png).is_ok() {
+                    self.screenshot_saved = Some(path);
+                }
+            }
+        }
+    }
+
+    fn spawn_auto_close_if_needed(&mut self) {
+        if self.timer_spawned {
+            return;
+        }
+        if let Some(ms) = self.config.auto_close_after_ms {
+            self.timer_spawned = true;
+            let p = self.proxy.clone();
+            let _ = thread::Builder::new()
+                .name(String::from("helix-autoclose"))
+                .spawn(move || {
+                    thread::sleep(Duration::from_millis(ms));
+                    let _ = p.send_event(WakeEvent::AutoClose);
+                });
+        }
+    }
+}
+
+impl ApplicationHandler<WakeEvent> for HelixWindowApp {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title("Helix Browser")
+            .with_inner_size(LogicalSize::new(self.config.width, self.config.height));
+        let window = match event_loop.create_window(attrs) {
+            Ok(w) => Arc::new(w),
+            Err(err) => {
+                self.init_error = Some(format!("window creation failed: {err}"));
+                event_loop.exit();
+                return;
+            }
+        };
+        let size = window.inner_size();
+        let scale = window.scale_factor();
+        self.runtime.set_scale_factor(scale);
+        self.runtime.resize(size.width, size.height);
+
+        match WindowPresenter::create(
+            self.config.backend,
+            self.config.adapter,
+            self.config.present_mode,
+            &window,
+            size.width,
+            size.height,
+        ) {
+            Ok((presenter, fallback)) => {
+                self.fallback_reason = fallback;
+                self.presenter = Some(presenter);
+            }
+            Err(err) => {
+                self.init_error = Some(err);
+                event_loop.exit();
+                return;
+            }
+        }
+
+        self.init_ms = self.launch_start.elapsed().as_secs_f64() * 1000.0;
+        let _ = self.runtime.navigate(&self.config.initial_url);
+        window.request_redraw();
+        self.window = Some(window);
+        self.spawn_auto_close_if_needed();
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: WakeEvent) {
+        match event {
+            WakeEvent::NetworkReady => {
+                self.runtime.poll_events();
+                if self.runtime.scheduler.needs_redraw() {
+                    if let Some(ref w) = self.window {
+                        w.request_redraw();
+                    }
+                }
+            }
+            WakeEvent::AutoClose => {
+                self.runtime.poll_events();
+                if let Some(frame) = self.runtime.prepare_composite_frame() {
+                    self.last_frame = Some(frame);
+                }
+                self.save_screenshot_if_ready(true);
+                event_loop.exit();
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        match event {
+            WindowEvent::CloseRequested => {
+                event_loop.exit();
+            }
+            WindowEvent::Resized(new_size) => {
+                self.runtime.resize(new_size.width, new_size.height);
+                if let Some(ref mut p) = self.presenter {
+                    let _ = p.resize(new_size.width, new_size.height);
+                }
+                if let Some(ref w) = self.window {
+                    w.request_redraw();
+                }
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.runtime.set_scale_factor(scale_factor);
+                if let Some(ref w) = self.window {
+                    let s = w.inner_size();
+                    self.runtime.resize(s.width, s.height);
+                    if let Some(ref mut p) = self.presenter {
+                        let _ = p.resize(s.width, s.height);
+                    }
+                    w.request_redraw();
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor_phys = (position.x, position.y);
+                self.runtime.handle_input(&InputEvent::PointerMove {
+                    x: position.x,
+                    y: position.y,
+                });
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.runtime.handle_input(&InputEvent::PointerLeave);
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let mapped = map_mouse_button(button);
+                let ev = match state {
+                    ElementState::Pressed => InputEvent::PointerDown {
+                        button: mapped,
+                        x: self.cursor_phys.0,
+                        y: self.cursor_phys.1,
+                    },
+                    ElementState::Released => InputEvent::PointerUp {
+                        button: mapped,
+                        x: self.cursor_phys.0,
+                        y: self.cursor_phys.1,
+                    },
+                };
+                self.runtime.handle_input(&ev);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                self.runtime
+                    .handle_input(&InputEvent::Wheel(map_scroll_delta(delta)));
+            }
+            WindowEvent::ModifiersChanged(mods) => {
+                self.modifiers = mods.state();
+                self.runtime
+                    .handle_input(&InputEvent::ModifiersChanged(map_modifiers(self.modifiers)));
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                let mods = map_modifiers(self.modifiers);
+                let key = map_key(&event.logical_key);
+                match event.state {
+                    ElementState::Pressed => {
+                        let text = event.text.as_ref().map(ToString::to_string);
+                        self.runtime.handle_input(&InputEvent::KeyDown {
+                            key,
+                            text,
+                            modifiers: mods,
+                        });
+                    }
+                    ElementState::Released => {
+                        self.runtime.handle_input(&InputEvent::KeyUp {
+                            key,
+                            modifiers: mods,
+                        });
+                    }
+                }
+            }
+            WindowEvent::Focused(focused) => {
+                self.runtime
+                    .handle_input(&InputEvent::FocusChanged(focused));
+            }
+            WindowEvent::RedrawRequested => {
+                self.runtime.poll_events();
+                if let Some(frame) = self.runtime.prepare_composite_frame() {
+                    if frame.window_title != self.last_title {
+                        self.last_title.clone_from(&frame.window_title);
+                        if let Some(ref w) = self.window {
+                            w.set_title(&self.last_title);
+                        }
+                    }
+                    if let Some(ref mut p) = self.presenter {
+                        match p.present(
+                            &frame,
+                            self.runtime.text_shaper(),
+                            self.runtime.limits().paint,
+                        ) {
+                            Ok(PresentOutcome::Presented) => {
+                                self.frames_presented += 1;
+                                if self.first_frame_ms.is_none() {
+                                    self.first_frame_ms =
+                                        Some(self.launch_start.elapsed().as_secs_f64() * 1000.0);
+                                }
+                            }
+                            Ok(PresentOutcome::NeedsRedraw) => {
+                                self.frames_presented += 1;
+                                if let Some(ref w) = self.window {
+                                    w.request_redraw();
+                                }
+                            }
+                            Ok(PresentOutcome::Skipped) => {}
+                            Err(err) => {
+                                self.init_error = Some(format!("present error: {err}"));
+                                event_loop.exit();
+                                return;
+                            }
+                        }
+                    }
+                    self.last_frame = Some(frame);
+                    self.save_screenshot_if_ready(false);
+                }
+            }
+            _ => {}
+        }
+
+        if self.runtime.scheduler.needs_redraw() {
+            if let Some(ref w) = self.window {
+                w.request_redraw();
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        event_loop.set_control_flow(ControlFlow::Wait);
+    }
+}
+
+/// Launches the interactive Helix browser window and blocks until the user closes it
+/// (or `config.auto_close_after_ms` triggers).
+///
+/// # Errors
+/// Returns a descriptive error string if event-loop, window, GPU, or runtime setup fails.
+pub fn run_browser_window(config: BrowserWindowConfig) -> Result<WindowRunReport, String> {
+    let launch_start = Instant::now();
+    let event_loop = EventLoop::<WakeEvent>::with_user_event()
+        .build()
+        .map_err(|e| format!("event loop creation failed: {e}"))?;
+    let proxy = event_loop.create_proxy();
+    let wake_proxy = proxy.clone();
+    let wake = Arc::new(move || {
+        let _ = wake_proxy.send_event(WakeEvent::NetworkReady);
+    });
+
+    let runtime = BrowserRuntime::new(
+        config.limits,
+        config.policy.clone(),
+        Some(wake),
+        config.width,
+        config.height,
+        1.0,
+    )
+    .map_err(|e| format!("runtime init failed: {e}"))?;
+
+    let mut app = HelixWindowApp {
+        config,
+        runtime,
+        presenter: None,
+        window: None,
+        proxy,
+        launch_start,
+        init_ms: 0.0,
+        first_frame_ms: None,
+        frames_presented: 0,
+        last_title: String::new(),
+        fallback_reason: None,
+        screenshot_saved: None,
+        last_frame: None,
+        modifiers: winit::keyboard::ModifiersState::empty(),
+        cursor_phys: (0.0, 0.0),
+        init_error: None,
+        timer_spawned: false,
+    };
+
+    event_loop
+        .run_app(&mut app)
+        .map_err(|e| format!("event loop exited with error: {e}"))?;
+
+    if let Some(err) = app.init_error {
+        return Err(err);
+    }
+
+    let report = WindowRunReport {
+        active_backend: app.presenter.as_ref().map(WindowPresenter::active_backend),
+        adapter_name: app
+            .presenter
+            .as_ref()
+            .and_then(WindowPresenter::adapter_name),
+        surface_format: app
+            .presenter
+            .as_ref()
+            .and_then(WindowPresenter::surface_format_label),
+        fallback_reason: app.fallback_reason,
+        frames_presented: app.frames_presented,
+        init_ms: app.init_ms,
+        time_to_first_frame_ms: app.first_frame_ms,
+        final_url: app
+            .runtime
+            .session()
+            .map_or_else(String::new, |s| s.url.to_string()),
+        final_title: app.last_title,
+        screenshot_saved: app.screenshot_saved,
+    };
+    Ok(report)
+}

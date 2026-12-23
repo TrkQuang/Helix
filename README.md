@@ -28,7 +28,8 @@ Helix Engine is an independent, standards-oriented, modular browser engine writt
 | **Phase 5** | `helix-layout` (BoxTree, FragmentTree, BFC, IFC, Intrinsic Sizing, Flexbox Level 1, Positioning, Overflow, Incremental Layout) | Complete (Baseline) |
 | **Phase 6** | `helix-paint` (DisplayList, CSS 2.2 Stacking Contexts, CPU Software Rasterizer, Borders/`border-radius`, Parley/Swash Text Shaping, Headless PNG) | Complete (Baseline) |
 | **Phase 7** | `helix-gpu` (`wgpu 31` backend, adapter selection/recovery, resource pools/budget, 4 WGSL pipelines, glyph atlas, headless readback, CPU fallback) | Complete (Baseline) |
-| **Phase 8–13** | JS VM, DOM–JS, Fetch, Security, WPT, Perf | Planned |
+| **Phase 8** | `helix-network`, `helix-runtime`, `helix-window`, `SurfaceManager`, `open`/`navigate` CLI (interactive `winit` browser, HTTP/1.1 + `rustls` TLS, scrolling, hit testing, Chrome UI) | Complete (Baseline) |
+| **Phase 9–13** | JS VM, DOM–JS, HTTP/2/3 & Storage, Security/Multi-process, WPT, Perf | Planned |
 
 See [ROADMAP.md](ROADMAP.md) for measurable acceptance criteria across all 14 phases.
 
@@ -53,8 +54,11 @@ HelixEngine/
 │   ├── helix-style/              # Matching, Bloom filter, Cascade 5, Variables 1 & StyleResolver
 │   ├── helix-layout/             # Independent BoxTree, FragmentTree, BFC, IFC, Flexbox 1 & Positioning
 │   ├── helix-paint/              # DisplayList, stacking contexts, CPU rasterizer, Parley/Swash & PNG export
-│   ├── helix-gpu/                # wgpu 31 GPU backend, resource pools, WGSL pipelines, glyph atlas & readback
-│   └── helix-browser/            # CLI shell (`self-check`, `parse-*`, `inspect-*`, `compute-style`, `layout`, `gpu-info`, `render`)
+│   ├── helix-gpu/                # wgpu 31 GPU backend, resource pools, WGSL pipelines, glyph atlas, readback & SurfaceManager
+│   ├── helix-network/            # URL, security policies, HTTP/1.1 + rustls TLS & bounded ResourceLoader
+│   ├── helix-runtime/            # Lifecycle, history, hit testing, scrolling, scheduler & isolated Chrome UI
+│   ├── helix-window/             # winit 0.30 event loop, wgpu swapchain & softbuffer CPU fallback presenter
+│   └── helix-browser/            # CLI shell (`open`, `navigate`, `self-check`, `parse-*`, `inspect-*`, `compute-style`, `layout`, `gpu-info`, `render`)
 ├── benchmarks/                   # Benchmark documentation & harness notes
 ├── examples/                     # Future runnable examples
 ├── tests/                        # Workspace & future conformance suite notes
@@ -106,6 +110,10 @@ cargo run --release --example style_bench -p helix-style
 cargo run --release --example layout_bench -p helix-layout
 cargo run --release --example paint_bench -p helix-paint
 cargo run --release --example gpu_bench -p helix-gpu
+cargo run --release --example runtime_bench -p helix-runtime
+cargo run --release --example window_bench -p helix-window
+cargo run --bin helix -- open https://example.com --backend auto
+cargo run --bin helix -- navigate about:blank
 ```
 
 ## Documentation Index
@@ -128,6 +136,11 @@ cargo run --release --example gpu_bench -p helix-gpu
 - [docs/architecture/paint-architecture.md](docs/architecture/paint-architecture.md) — Backend-agnostic DisplayList & rasterizer design
 - [docs/testing/paint-conformance.md](docs/testing/paint-conformance.md) — Independent pixel-diff & WPT Paint conformance (16 vendored files)
 - [docs/phase-7/PHASE-7-REPORT.md](docs/phase-7/PHASE-7-REPORT.md) — Phase 7 GPU acceleration & compositing report
+- [docs/phase-8/PHASE-8-REPORT.md](docs/phase-8/PHASE-8-REPORT.md) — Phase 8 interactive browser runtime & navigation report
+- [docs/research/runtime-analysis.md](docs/research/runtime-analysis.md) — Phase 8 runtime, windowing, viewport & scheduling analysis
+- [docs/research/navigation-analysis.md](docs/research/navigation-analysis.md) — Phase 8 URL, HTTP/1.1, TLS, history & security analysis
+- [docs/architecture/runtime-architecture.md](docs/architecture/runtime-architecture.md) — `helix-network` / `helix-runtime` / `helix-window` architecture
+- [docs/testing/runtime-conformance.md](docs/testing/runtime-conformance.md) — Phase 8 security, integration, smoke-test & conformance report
 - [docs/research/gpu-engine-analysis.md](docs/research/gpu-engine-analysis.md) — Phase 7 `wgpu 31` evaluation, alpha parity proof & sync/readback cost analysis
 - [docs/architecture/gpu-architecture.md](docs/architecture/gpu-architecture.md) — `helix-gpu` architecture, batching pipelines & resource pools
 - [docs/testing/gpu-conformance.md](docs/testing/gpu-conformance.md) — Real hardware CPU/GPU parity, 13 `GpuLimits` & fuzz results

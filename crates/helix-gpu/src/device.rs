@@ -60,7 +60,39 @@ impl GpuContext {
     pub fn new(config: GpuContextConfig) -> Result<Self, GpuError> {
         let mut diagnostics = GpuDiagnostics::default();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let (adapter, adapter_info) = pick_adapter(&instance, config, &mut diagnostics)?;
+        let (adapter, adapter_info) = pick_adapter(&instance, config, None, &mut diagnostics)?;
+        let (device, queue, device_lost, lost_reason, last_error, timestamp_period_ns) =
+            create_device(&adapter, &adapter_info, config, &mut diagnostics)?;
+
+        Ok(Self {
+            instance,
+            adapter,
+            device,
+            queue,
+            adapter_info,
+            config,
+            device_lost,
+            lost_reason,
+            last_error,
+            timestamp_period_ns,
+            diagnostics,
+        })
+    }
+
+    /// Initializes a GPU context from an existing `instance`, filtering adapters to those
+    /// supporting presentation onto `surface`.
+    ///
+    /// # Errors
+    /// Returns [`GpuError::NoSuitableAdapter`] or [`GpuError::DeviceRequestFailed`] if no
+    /// surface-compatible adapter can initialize a logical device.
+    pub fn from_instance_for_surface(
+        instance: wgpu::Instance,
+        config: GpuContextConfig,
+        surface: &wgpu::Surface<'_>,
+    ) -> Result<Self, GpuError> {
+        let mut diagnostics = GpuDiagnostics::default();
+        let (adapter, adapter_info) =
+            pick_adapter(&instance, config, Some(surface), &mut diagnostics)?;
         let (device, queue, device_lost, lost_reason, last_error, timestamp_period_ns) =
             create_device(&adapter, &adapter_info, config, &mut diagnostics)?;
 
@@ -151,10 +183,22 @@ impl GpuContext {
     /// # Errors
     /// Returns [`GpuError`] if no suitable adapter can be re-acquired or device creation fails.
     pub fn recover(&mut self) -> Result<(), GpuError> {
+        self.recover_for_surface(None)
+    }
+
+    /// Re-creates the adapter, logical device, and queue, optionally requiring compatibility
+    /// with `surface`.
+    ///
+    /// # Errors
+    /// Returns [`GpuError`] if no suitable adapter can be re-acquired or device creation fails.
+    pub fn recover_for_surface(
+        &mut self,
+        surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<(), GpuError> {
         self.diagnostics
             .warn("gpu.recover", "attempting GPU device recovery");
         let (adapter, adapter_info) =
-            pick_adapter(&self.instance, self.config, &mut self.diagnostics)?;
+            pick_adapter(&self.instance, self.config, surface, &mut self.diagnostics)?;
         let (device, queue, device_lost, lost_reason, last_error, timestamp_period_ns) =
             create_device(&adapter, &adapter_info, self.config, &mut self.diagnostics)?;
         self.adapter = adapter;
@@ -174,15 +218,25 @@ impl GpuContext {
 fn pick_adapter(
     instance: &wgpu::Instance,
     config: GpuContextConfig,
+    surface: Option<&wgpu::Surface<'_>>,
     diagnostics: &mut GpuDiagnostics,
 ) -> Result<(wgpu::Adapter, AdapterInfoSummary), GpuError> {
-    let raw_adapters = block_on(instance.enumerate_adapters(config.backend_preference.to_wgpu()));
+    let raw_adapters: Vec<wgpu::Adapter> =
+        block_on(instance.enumerate_adapters(config.backend_preference.to_wgpu()))
+            .into_iter()
+            .filter(|a| surface.is_none_or(|s| a.is_surface_supported(s)))
+            .collect();
     if raw_adapters.is_empty() {
         return Err(GpuError::NoSuitableAdapter {
             preference: config.adapter_preference,
             detail: format!(
-                "no GPU adapters discovered for backend {:?}",
-                config.backend_preference
+                "no GPU adapters discovered for backend {:?}{}",
+                config.backend_preference,
+                if surface.is_some() {
+                    " supporting window surface"
+                } else {
+                    ""
+                }
             ),
         });
     }

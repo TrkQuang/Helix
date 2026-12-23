@@ -356,3 +356,78 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: Maximizes GPU batching efficiency, guarantees compatibility with WebGPU minimum vertex attribute limits across DX12/Vulkan/Metal, avoids unnecessary offscreen allocations, and reuses `ParleyTextShaper` identically to Phase 6.
 - **Trade-offs**: Rounded clip depth within a single frame is capped by the 32-slot uniform table (falling back to safe flush/limit check when exceeded); very large glyphs exceeding atlas dimensions are skipped with diagnostics rather than panicking.
 - **Testing Requirements**: Batch coalescing unit tests, glyph atlas shelf packing/hit/reset tests, oversized glyph safety test, and multi-frame leak/reuse tests.
+
+---
+
+## ADR-0024: Phase 8 Crate Decomposition (`helix-network`, `helix-runtime`, `helix-window`)
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Turning Helix from a headless rendering pipeline into an interactive windowed browser requires networking, TLS, navigation lifecycle, input handling, scrolling, Chrome UI, OS windowing, and swapchain presentation. Placing all of this inside `helix-browser` would create a monolithic crate and leak `wgpu`/`winit` dependencies across headless tests.
+- **Selected Approach**: Introduce three strictly separated workspace crates:
+  1. `crates/helix-network`: URL handling, security policies, HTTP/1.1 + `rustls` TLS client, bounded worker pool (`helix-core` only).
+  2. `crates/helix-runtime`: document lifecycle, session history, CSS link loader, viewport/DPI math, paint-order hit testing, scrolling, `FrameScheduler`, isolated Browser Chrome UI (zero `wgpu`, zero `winit`).
+  3. `crates/helix-window`: `winit 0.30` event loop, `wgpu 31` `SurfaceManager` presentation, and `softbuffer 0.4` CPU fallback.
+  `helix-browser` remains a thin CLI/app entrypoint.
+- **Reasons**: Keeps every layer independently testable without a display server or GPU, preserves Phase 1–7 boundaries, and enforces `#![forbid(unsafe_code)]` across all new crates.
+- **Trade-offs**: Adds three workspace crates and small adapter traits (`WakeEvent` callback, `InputEvent` mapping).
+- **Testing Requirements**: Unit/integration tests run headlessly in `helix-network` and `helix-runtime`; windowing/presentation tests live in `helix-window`.
+
+---
+
+## ADR-0025: Bounded Worker-Pool HTTP/1.1 Client with `rustls` (`ring`), `webpki-roots`, and `url`
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Phase 8 needs non-blocking HTTP/HTTPS navigation and external CSS loading with real TLS certificate verification on `x86_64-pc-windows-gnu` (WinLibs MinGW) without pulling in an oversized async runtime (`tokio`/`hyper`) or disabling certificate checks.
+- **Available Approaches**:
+  1. `tokio` + `hyper` + `aws-lc-rs` (heavy compile graph; `aws-lc-rs` is historically fragile on Windows GNU toolchains).
+  2. Pure `std::net::TcpStream` HTTP/1.1 client + `rustls = "0.23"` (`default-features = false, features = ["ring", "std", "tls12"]`) + `rustls-pki-types = "1"` + `webpki-roots = "1"` + `url = "2"` executed on a bounded `std::thread` worker pool.
+- **Selected Approach**: Option 2, with `rcgen = "0.14"` (`ring`) as a dev-dependency for local HTTPS certificate-verification tests.
+- **Reasons**: All crates are dual-licensed `MIT`/`Apache-2.0`/`ISC`, avoid OpenSSL C dependencies, avoid `tokio` runtime overhead on an 8 GB RAM host, enforce strict TLS 1.2/1.3 cert/hostname verification via Mozilla root CAs, and support cooperative cancellation plus bounded concurrency/memory.
+- **Trade-offs**: HTTP/2, HTTP/3, keep-alive pooling, and gzip/brotli decompression are deferred to a later networking phase (Phase 10+).
+- **Testing Requirements**: Local HTTP server tests (HTML/CSS, chunked, redirects, loops, 404/500, timeout, cancellation, concurrency), local `rustls`+`rcgen` HTTPS tests (valid CA pass, untrusted self-signed reject, wrong hostname reject), and 500+ malformed URL/HTTP fuzz cases.
+
+---
+
+## ADR-0026: `winit 0.30` (`ControlFlow::Wait`), Non-sRGB `wgpu 31` Surface & `softbuffer 0.4` Fallback
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Interactive presentation requires low idle CPU usage, accurate color output without double-gamma bugs, zero-readback GPU frame presentation, and an independent CPU window fallback when no GPU is available or `--backend cpu` is selected.
+- **Selected Approach**:
+  1. Use `winit = "0.30"` (`ApplicationHandler<WakeEvent>`) running under `ControlFlow::Wait` with `EventLoopProxy` wakeup from background network workers.
+  2. Extend `helix-gpu` with `SurfaceManager` (preferring non-sRGB `Bgra8Unorm`/`Rgba8Unorm` to match existing WGSL sRGB outputs) and `GpuRenderer::present_display_list` (root pass renders directly into `SurfaceTexture` while child opacity layers render into pooled `Rgba8Unorm` textures).
+  3. Implement CPU window fallback using `softbuffer = "0.4"` fed directly by `helix-paint::SoftwareRasterizer` (zero `wgpu` dependency).
+  4. Never silently fall back when `--backend gpu` is explicitly requested; fall back only in `--backend auto`.
+- **Reasons**: Avoids busy-loop CPU burn, eliminates GPU→CPU readback stall during live browsing, fixes `0×0` minimize crashes, and guarantees safe drop order (`presenter` declared before `window`).
+- **Trade-offs**: On non-sRGB swapchains, blending happens in sRGB-encoded space (matching the Phase 6 CPU rasterizer and Phase 7 offscreen parity baseline).
+- **Testing Requirements**: Surface format selection unit tests, `0×0` resize guard tests, mixed-format pipeline cache tests, real window GPU presentation smoke test + screenshot, and idle CPU measurement.
+
+---
+
+## ADR-0027: Paint-Order Hit Testing, Zero-Relayout Scrolling, `FrameScheduler` & `BeginLayer` Transform Fix
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Scrolling must not re-run full style/layout passes on every wheel event; hit testing must agree with CSS 2.2 Appendix E paint order and clipping; and opacity layers (`BeginLayer`) previously discarded `prev_tx` transforms when pushed, which would misalign scrolled or DPI-scaled layers.
+- **Selected Approach**:
+  1. Add `build_stacking_tree_with_scrolls` in `helix-paint` and `DisplayListBuilder::with_scroll_offsets` to offset container contents while keeping overflow clips fixed.
+  2. Fix `BeginLayer` in both `helix-paint/src/raster/rasterizer.rs` and `helix-gpu/src/compositor/batch.rs` to compose `Transform2D::translate(-ox, -oy).then(prev_tx.current())`.
+  3. Implement `hit_test_document` walking `build_stacking_tree_with_scrolls` in reverse paint order with rectangular and rounded-rect SDF clip checks.
+  4. Implement `FrameScheduler` coalescing `None < CompositeOnly < PaintOnly < LayoutAndPaint < FullStyleAndLayout`.
+- **Reasons**: Ensures pixel-accurate hit testing and scrolled opacity-layer compositing with minimal CPU work per scroll/hover frame.
+- **Trade-offs**: Scroll updates still rebuild the `DisplayList` (fast CPU pass); GPU-only scroll layer transform caching is a future optimization.
+- **Testing Requirements**: Unit tests for `BeginLayer` under scroll/scale transforms in both `helix-paint` and `helix-gpu`, reverse paint-order hit-testing tests (z-index, rounded clip, nested overflow, `visibility: hidden`), and zero-relayout scroll verification.
+
+---
+
+## ADR-0028: Isolated Browser Chrome UI & Defense-in-Depth Security Limits
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Browser navigation controls (address bar, Back/Forward, Reload/Stop, error display) must remain responsive and tamper-proof even when web content fails to load, overflows its viewport, or contains hostile HTML/CSS.
+- **Selected Approach**: Render Browser Chrome directly from `BrowserChromeState` (independent of website `Document`/`DOM`) above a hard `PushClip` boundary separating Web Content (`y >= chrome_height`). Enforce explicit `NetworkLimits` and `RuntimeLimits` across every fetch, redirect, stylesheet, history stack, and UI event queue. Restrict `file://` via `FileAccessPolicy` (`Disabled` by default, canonicalized `AllowedRoots` when explicitly opted in) and forbid remote `http(s)` pages from loading or redirecting to `file://` or unsafe schemes.
+- **Reasons**: Prevents URL spoofing/UI overwrite via document CSS/overflow, prevents path traversal and redirect loops, and enforces strict resource budgets.
+- **Trade-offs**: Browser Chrome styling is minimalist/fixed-layout (no tabs, bookmarks, or native OS controls in Phase 8). Full Same-Origin Policy process isolation awaits Phase 11+.
+- **Testing Requirements**: Chrome/Content clip isolation tests, address-bar editing & shortcut tests, `file://` path-traversal rejection, remote-to-`file://` redirect rejection, and HTML-escaped error page tests.

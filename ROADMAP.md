@@ -12,9 +12,9 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | 5 | Layout Engine | `helix-layout` | **Completed (Baseline)** |
 | 6 | Software Rendering Pipeline | `helix-paint` | **Completed (Baseline)** |
 | 7 | GPU Acceleration | `helix-gpu` | **Completed (Baseline)** |
-| 8 | JavaScript VM | `helix-js` | Planned |
-| 9 | DOM–JavaScript Integration | `helix-js`, `helix-dom`, `helix-events` | Planned |
-| 10 | Networking & Fetch | `helix-network`, `helix-fetch`, `helix-storage` | Planned |
+| 8 | Interactive Browser Runtime & Navigation | `helix-network`, `helix-runtime`, `helix-window`, `helix-gpu`, `helix-browser` | **Completed (Baseline)** |
+| 9 | JavaScript VM & DOM–JS Integration | `helix-js`, `helix-dom`, `helix-events` | Planned |
+| 10 | Networking (HTTP/2/3, Fetch, Storage) | `helix-network`, `helix-fetch`, `helix-storage` | Planned |
 | 11 | Security & Process Architecture | `helix-security`, IPC boundary | Planned |
 | 12 | Web Compatibility | All subsystems | Planned |
 | 13 | Performance Optimization | All subsystems | Planned |
@@ -98,7 +98,17 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
   - Release benchmarks in `PERFORMANCE.md`: `720p` **4.83 ms** (10.6× vs CPU), `1080p` **10.11 ms** (13.6× vs CPU), `1440p` **12.57 ms** (17.9× vs CPU), 24-deep clipping **1.17 ms** (57.8× vs CPU), 1,200 rects **2.09 ms** (1 draw call), 99.58% pipeline cache hit rate, 99.57% glyph atlas hit rate.
   - Full report: [docs/phase-7/PHASE-7-REPORT.md](docs/phase-7/PHASE-7-REPORT.md).
 
-## Phase 8 — JavaScript VM (`Planned`)
+## Phase 8 — Interactive Browser Runtime & Navigation (`Completed — Baseline with Documented Gaps`)
+- **Crates**: `helix-network`, `helix-runtime`, `helix-window`, extended `helix-gpu` & `helix-browser` (all `#![forbid(unsafe_code)]`)
+- **Scope**: `winit 0.30.13` (`ControlFlow::Wait`), `wgpu 31` `SurfaceManager` direct swapchain presentation, pure-CPU `softbuffer 0.4.8` fallback, URL/scheme/`file://` sandbox, HTTP/1.1 + `rustls`/`ring`/`webpki-roots` TLS 1.2/1.3, bounded worker pool, document lifecycle machine, stale-navigation cancellation, session history, `<link rel="stylesheet">`, DPI viewport, paint-order hit testing, zero-relayout scrolling (`CompositeOnly` / `PaintOnly`), `FrameScheduler`, isolated Browser Chrome UI, `open`/`navigate` CLI, 17/17 `self-check`.
+- **Measured Acceptance Evidence (`2026-12-23`)**:
+  - `helix-network`: **18/18 passed** (incl. local `rustls`+`rcgen` CA & hostname rejection + 600 fuzz inputs); live `https://example.com` smoke test returned HTTP 200 OK.
+  - `helix-runtime`: **14/14 passed** (incl. stale cancel, nested overflow scroll, `CompositeOnly` zero-relayout scroll, hostile URL error pages, input/resize fuzz).
+  - `helix-window` + `helix-browser`: **19/19 passed**; live `1536×1050` (`1.5×` DPI) window screenshot captured and visually verified at [docs/phase-8/helix_phase8_browser_window.png](docs/phase-8/helix_phase8_browser_window.png).
+  - Release benchmarks in `PERFORMANCE.md`: `18.16 ms` steady-state direct GPU present vs `131.14 ms` CPU `softbuffer` (7.2× faster), **0** idle frames in `ControlFlow::Wait`.
+  - Full report: [docs/phase-8/PHASE-8-REPORT.md](docs/phase-8/PHASE-8-REPORT.md).
+
+## Phase 9 — JavaScript VM & DOM–JS Integration (`Planned`)
 - **Target Crate**: `helix-js`
 - **Scope**: Independent Rust ECMAScript runtime: lexer, parser, AST, bytecode compiler, stack/register interpreter, execution contexts, realms, lexical/variable environments, closures, objects/prototypes, core built-ins, promises, job queue (microtasks), garbage collector.
 - **Acceptance Criteria**:
