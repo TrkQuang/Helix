@@ -18,6 +18,8 @@ pub struct BrowserViewport {
     pub scale_factor: f32,
     /// Logical CSS height reserved at the top for isolated Browser Chrome UI.
     pub chrome_height: f32,
+    /// Logical CSS width reserved on the right for the docked Browser Sidebar.
+    pub content_right_inset: f32,
     /// Root document scroll offset in logical CSS pixels.
     pub document_scroll: Point,
     /// Total laid-out document scrollable extent in logical CSS pixels.
@@ -45,6 +47,7 @@ impl BrowserViewport {
             physical_height,
             scale_factor: sanitize_scale(scale_factor),
             chrome_height: chrome_height.max(0.0),
+            content_right_inset: 0.0,
             document_scroll: Point::ZERO,
             content_size: Size::ZERO,
             container_scrolls: HashMap::new(),
@@ -72,11 +75,13 @@ impl BrowserViewport {
         )
     }
 
-    /// Web content viewport rectangle in logical window coordinates (below Browser Chrome).
+    /// Web content viewport rectangle in logical window coordinates (below Browser Chrome
+    /// and left of any open Browser Sidebar).
     pub fn content_viewport_rect(&self) -> Rect {
         let win = self.logical_window_size();
         let ch = self.chrome_height.min(win.height);
-        Rect::new(0.0, ch, win.width.max(1.0), (win.height - ch).max(1.0))
+        let avail_w = (win.width - self.content_right_inset.max(0.0)).max(1.0);
+        Rect::new(0.0, ch, avail_w, (win.height - ch).max(1.0))
     }
 
     /// Web content viewport size in logical CSS pixels passed to Style & Layout.

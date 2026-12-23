@@ -37,7 +37,12 @@
   - `helix-network`: 12 unit tests + `tests/local_http_tls.rs` (4 integration tests incl. local `rustls`+`rcgen` HTTPS CA/hostname verification) + `tests/fuzz_and_limits.rs` (2 tests: 600 fuzz inputs + all `NetworkLimits`).
   - `helix-runtime`: 9 unit tests + `tests/runtime_navigation.rs` (2 integration tests: multi-CSS, 404 resilience, `<a href>` click, nested overflow + `CompositeOnly` zero-relayout scroll, stale cancel) + `tests/fuzz_and_limits.rs` (3 tests: hostile URL error pages, input/resize/scroll fuzz, `RuntimeLimits`).
   - `helix-window`: 2 unit tests (`input_map`, `rgba8_to_xrgb32`).
-  - `helix-browser`: 10 unit tests + 7 CLI integration tests (incl. 17/17 `self-check` and `navigate`).
+  - `helix-browser`: 10 unit tests + 7 CLI integration tests (incl. 20/20 `self-check` and `navigate`).
+- **Phase 9 (`helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-runtime`)**:
+  - `helix-js`: `tests/ecmascript_core.rs` (5 tests) + `tests/test262_conformance.rs` (45 unmodified vendored TC39 Test262 files in `tests/fixtures/test262/` — 42 pass / 0 fail / 3 skip).
+  - `helix-js-bindings`: `tests/bindings_and_console.rs` (4 tests: conversions, host calls/exceptions, generational handle limits/disposal, cycle-safe `console`).
+  - `helix-js-runtime`: `tests/runtime_lifecycle.rs` (3 tests) + `tests/fuzz_and_security.rs` (3 tests: all 10 `JsRuntimeLimits`, infinite loops/Promise spin/OOM/stack overflow, 220 fuzz cases, 50× context recycle, cross-thread cancel).
+  - `helix-runtime`: `tests/js_integration.rs` (2 tests: classic/defer order, module boundary, 404/remote→`file://` script blocks, 10× repeated navigation isolation, stale cancel).
 
 Run all workspace tests with:
 

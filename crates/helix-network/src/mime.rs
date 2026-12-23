@@ -44,6 +44,7 @@ impl MimeType {
         let essence = match ext.as_deref() {
             Some("html" | "htm" | "xhtml") => "text/html",
             Some("css") => "text/css",
+            Some("js" | "mjs" | "cjs") => "text/javascript",
             Some("txt" | "md" | "log") => "text/plain",
             Some("json") => "application/json",
             Some("png") => "image/png",
@@ -65,6 +66,27 @@ impl MimeType {
     /// Returns `true` for CSS stylesheets.
     pub fn is_css(&self) -> bool {
         self.essence == "text/css"
+    }
+
+    /// Returns `true` for JavaScript MIME types per WHATWG MIME Sniffing §4.3.
+    pub fn is_javascript(&self) -> bool {
+        matches!(
+            self.essence.as_str(),
+            "text/javascript"
+                | "application/javascript"
+                | "application/x-javascript"
+                | "text/ecmascript"
+                | "application/ecmascript"
+                | "text/jscript"
+                | "text/javascript1.0"
+                | "text/javascript1.1"
+                | "text/javascript1.2"
+                | "text/javascript1.3"
+                | "text/javascript1.4"
+                | "text/javascript1.5"
+                | "text/x-ecmascript"
+                | "text/x-javascript"
+        )
     }
 
     /// Returns `true` for plain text responses.
@@ -97,6 +119,11 @@ mod tests {
     fn infers_mime_from_extension() {
         assert!(MimeType::from_extension(Path::new("index.HTML")).is_html());
         assert!(MimeType::from_extension(Path::new("style.css")).is_css());
+        assert!(MimeType::from_extension(Path::new("app.js")).is_javascript());
+        assert!(MimeType::from_extension(Path::new("mod.mjs")).is_javascript());
+        assert!(MimeType::parse("application/javascript; charset=utf-8")
+            .unwrap()
+            .is_javascript());
         assert!(MimeType::from_extension(Path::new("readme.txt")).is_plain_text());
         assert_eq!(
             MimeType::from_extension(Path::new("blob.bin")).essence,

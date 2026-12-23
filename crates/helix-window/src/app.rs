@@ -8,12 +8,14 @@ use std::time::{Duration, Instant};
 use helix_gpu::{ActiveBackend, AdapterPreference, PresentModePreference, RenderBackendChoice};
 use helix_network::SchemePolicy;
 use helix_paint::encode_png;
-use helix_runtime::{BrowserRuntime, InputEvent, RuntimeLimits};
+use helix_runtime::{
+    BrowserRuntime, CursorHint, InputEvent, ResizeEdge, RuntimeLimits, WindowCommand,
+};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorIcon, ResizeDirection, Window, WindowId};
 
 use crate::input_map::{map_key, map_modifiers, map_mouse_button, map_scroll_delta};
 use crate::presenter::{PresentOutcome, WindowPresenter};
@@ -50,21 +52,24 @@ pub struct BrowserWindowConfig {
     pub screenshot_path: Option<PathBuf>,
     /// Optional timeout in milliseconds after which the window exits cleanly.
     pub auto_close_after_ms: Option<u64>,
+    /// Print JavaScript console logs and diagnostics to stderr (`--js-debug`).
+    pub js_debug: bool,
 }
 
 impl Default for BrowserWindowConfig {
     fn default() -> Self {
         Self {
-            initial_url: String::from("about:blank"),
+            initial_url: String::from("helix://newtab"),
             backend: RenderBackendChoice::Auto,
             adapter: AdapterPreference::Auto,
             present_mode: PresentModePreference::Vsync,
-            width: 1024,
-            height: 700,
+            width: 1280,
+            height: 760,
             policy: SchemePolicy::browser_default(),
             limits: RuntimeLimits::default(),
             screenshot_path: None,
             auto_close_after_ms: None,
+            js_debug: false,
         }
     }
 }
@@ -92,6 +97,10 @@ pub struct WindowRunReport {
     pub final_title: String,
     /// Screenshot path written, if any.
     pub screenshot_saved: Option<PathBuf>,
+    /// JavaScript console lines captured during the session.
+    pub js_console_lines: Vec<String>,
+    /// JavaScript diagnostics captured during the session.
+    pub js_diagnostic_lines: Vec<String>,
 }
 
 struct HelixWindowApp {
@@ -111,11 +120,97 @@ struct HelixWindowApp {
     last_frame: Option<helix_runtime::CompositeFrame>,
     modifiers: winit::keyboard::ModifiersState,
     cursor_phys: (f64, f64),
+    last_cursor_hint: CursorHint,
     init_error: Option<String>,
     timer_spawned: bool,
 }
 
 impl HelixWindowApp {
+    fn edge_at_cursor(&self) -> Option<ResizeEdge> {
+        let win = self.window.as_ref()?;
+        if win.is_maximized() {
+            return None;
+        }
+        let size = win.inner_size();
+        let width = f64::from(size.width);
+        let height = f64::from(size.height);
+        let (px, py) = self.cursor_phys;
+        let border = 6.0 * win.scale_factor();
+        let left = px <= border;
+        let right = px >= width - border;
+        let top = py <= border;
+        let bottom = py >= height - border;
+        match (left, right, top, bottom) {
+            (true, _, true, _) => Some(ResizeEdge::NorthWest),
+            (_, true, true, _) => Some(ResizeEdge::NorthEast),
+            (true, _, _, true) => Some(ResizeEdge::SouthWest),
+            (_, true, _, true) => Some(ResizeEdge::SouthEast),
+            (true, _, _, _) => Some(ResizeEdge::West),
+            (_, true, _, _) => Some(ResizeEdge::East),
+            (_, _, true, _) => Some(ResizeEdge::North),
+            (_, _, _, true) => Some(ResizeEdge::South),
+            _ => None,
+        }
+    }
+
+    fn apply_window_command(&mut self, event_loop: &ActiveEventLoop, cmd: WindowCommand) {
+        let Some(ref win) = self.window else {
+            return;
+        };
+        match cmd {
+            WindowCommand::Minimize => win.set_minimized(true),
+            WindowCommand::ToggleMaximize => {
+                let next = !win.is_maximized();
+                win.set_maximized(next);
+                self.runtime.chrome.is_maximized = next;
+                self.runtime
+                    .scheduler
+                    .invalidate(helix_runtime::FrameUpdateKind::CompositeOnly);
+            }
+            WindowCommand::Close => event_loop.exit(),
+            WindowCommand::StartDrag => {
+                let _ = win.drag_window();
+            }
+            WindowCommand::StartResize(edge) => {
+                let dir = match edge {
+                    ResizeEdge::North => ResizeDirection::North,
+                    ResizeEdge::South => ResizeDirection::South,
+                    ResizeEdge::West => ResizeDirection::West,
+                    ResizeEdge::East => ResizeDirection::East,
+                    ResizeEdge::NorthWest => ResizeDirection::NorthWest,
+                    ResizeEdge::NorthEast => ResizeDirection::NorthEast,
+                    ResizeEdge::SouthWest => ResizeDirection::SouthWest,
+                    ResizeEdge::SouthEast => ResizeDirection::SouthEast,
+                };
+                let _ = win.drag_resize_window(dir);
+            }
+        }
+    }
+
+    fn sync_cursor_icon(&mut self) {
+        let hint = match self.edge_at_cursor() {
+            Some(ResizeEdge::North | ResizeEdge::South) => CursorHint::ResizeNS,
+            Some(ResizeEdge::West | ResizeEdge::East) => CursorHint::ResizeEW,
+            Some(ResizeEdge::NorthEast | ResizeEdge::SouthWest) => CursorHint::ResizeNESW,
+            Some(ResizeEdge::NorthWest | ResizeEdge::SouthEast) => CursorHint::ResizeNWSE,
+            None => self.runtime.cursor_hint(),
+        };
+        if hint != self.last_cursor_hint {
+            self.last_cursor_hint = hint;
+            if let Some(ref win) = self.window {
+                let icon = match hint {
+                    CursorHint::Default => CursorIcon::Default,
+                    CursorHint::Pointer => CursorIcon::Pointer,
+                    CursorHint::Text => CursorIcon::Text,
+                    CursorHint::ResizeNS => CursorIcon::NsResize,
+                    CursorHint::ResizeEW => CursorIcon::EwResize,
+                    CursorHint::ResizeNESW => CursorIcon::NeswResize,
+                    CursorHint::ResizeNWSE => CursorIcon::NwseResize,
+                };
+                win.set_cursor(icon);
+            }
+        }
+    }
     fn save_screenshot_if_ready(&mut self, force: bool) {
         let Some(path) = self.config.screenshot_path.clone() else {
             return;
@@ -170,6 +265,7 @@ impl ApplicationHandler<WakeEvent> for HelixWindowApp {
             return;
         }
         let attrs = Window::default_attributes()
+            .with_decorations(false)
             .with_title("Helix Browser")
             .with_inner_size(LogicalSize::new(self.config.width, self.config.height));
         let window = match event_loop.create_window(attrs) {
@@ -269,12 +365,19 @@ impl ApplicationHandler<WakeEvent> for HelixWindowApp {
                     x: position.x,
                     y: position.y,
                 });
+                self.sync_cursor_icon();
             }
             WindowEvent::CursorLeft { .. } => {
                 self.runtime.handle_input(&InputEvent::PointerLeave);
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let mapped = map_mouse_button(button);
+                if state == ElementState::Pressed && mapped == helix_runtime::MouseButton::Left {
+                    if let Some(edge) = self.edge_at_cursor() {
+                        self.apply_window_command(event_loop, WindowCommand::StartResize(edge));
+                        return;
+                    }
+                }
                 let ev = match state {
                     ElementState::Pressed => InputEvent::PointerDown {
                         button: mapped,
@@ -365,6 +468,10 @@ impl ApplicationHandler<WakeEvent> for HelixWindowApp {
             _ => {}
         }
 
+        if let Some(cmd) = self.runtime.take_window_command() {
+            self.apply_window_command(event_loop, cmd);
+        }
+
         if self.runtime.scheduler.needs_redraw() {
             if let Some(ref w) = self.window {
                 w.request_redraw();
@@ -419,6 +526,7 @@ pub fn run_browser_window(config: BrowserWindowConfig) -> Result<WindowRunReport
         last_frame: None,
         modifiers: winit::keyboard::ModifiersState::empty(),
         cursor_phys: (0.0, 0.0),
+        last_cursor_hint: CursorHint::Default,
         init_error: None,
         timer_spawned: false,
     };
@@ -451,6 +559,18 @@ pub fn run_browser_window(config: BrowserWindowConfig) -> Result<WindowRunReport
             .map_or_else(String::new, |s| s.url.to_string()),
         final_title: app.last_title,
         screenshot_saved: app.screenshot_saved,
+        js_console_lines: app
+            .runtime
+            .js_console_logs()
+            .into_iter()
+            .map(|e| format!("[console.{}] {}", e.level.label(), e.message))
+            .collect(),
+        js_diagnostic_lines: app
+            .runtime
+            .js_diagnostics()
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
     };
     Ok(report)
 }

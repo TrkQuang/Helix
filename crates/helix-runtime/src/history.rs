@@ -114,6 +114,11 @@ impl SessionHistory {
         }
     }
 
+    /// Returns all stored entries in chronological order (oldest first).
+    pub fn entries(&self) -> &[HistoryEntry] {
+        &self.entries
+    }
+
     /// Number of stored entries.
     pub fn len(&self) -> usize {
         self.entries.len()

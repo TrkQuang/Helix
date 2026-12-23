@@ -1,0 +1,19 @@
+[package]
+name = "helix-js-runtime"
+description = "Per-document JavaScript runtime lifecycle, HTML script discovery, Promise microtask scheduling, and diagnostics for Helix Engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-dom = { path = "../helix-dom" }
+helix-html = { path = "../helix-html" }
+helix-js = { path = "../helix-js" }
+helix-js-bindings = { path = "../helix-js-bindings" }
+helix-network = { path = "../helix-network" }
+
+[lints]
+workspace = true

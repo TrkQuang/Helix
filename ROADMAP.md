@@ -13,7 +13,7 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | 6 | Software Rendering Pipeline | `helix-paint` | **Completed (Baseline)** |
 | 7 | GPU Acceleration | `helix-gpu` | **Completed (Baseline)** |
 | 8 | Interactive Browser Runtime & Navigation | `helix-network`, `helix-runtime`, `helix-window`, `helix-gpu`, `helix-browser` | **Completed (Baseline)** |
-| 9 | JavaScript VM & DOM–JS Integration | `helix-js`, `helix-dom`, `helix-events` | Planned |
+| 9 | JavaScript Engine & Runtime Integration | `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-runtime`, `helix-browser` | **Completed (Baseline)** |
 | 10 | Networking (HTTP/2/3, Fetch, Storage) | `helix-network`, `helix-fetch`, `helix-storage` | Planned |
 | 11 | Security & Process Architecture | `helix-security`, IPC boundary | Planned |
 | 12 | Web Compatibility | All subsystems | Planned |
@@ -108,16 +108,18 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
   - Release benchmarks in `PERFORMANCE.md`: `18.16 ms` steady-state direct GPU present vs `131.14 ms` CPU `softbuffer` (7.2× faster), **0** idle frames in `ControlFlow::Wait`.
   - Full report: [docs/phase-8/PHASE-8-REPORT.md](docs/phase-8/PHASE-8-REPORT.md).
 
-## Phase 9 — JavaScript VM & DOM–JS Integration (`Planned`)
-- **Target Crate**: `helix-js`
-- **Scope**: Independent Rust ECMAScript runtime: lexer, parser, AST, bytecode compiler, stack/register interpreter, execution contexts, realms, lexical/variable environments, closures, objects/prototypes, core built-ins, promises, job queue (microtasks), garbage collector.
-- **Acceptance Criteria**:
-  - Executes ES core language semantics reliably without host leaks or stack overflows.
-  - Tracked Test262 conformance percentage across language, built-ins, and promises (no unsupported compliance claims).
+## Phase 9 — JavaScript Engine & Runtime Integration (`Completed — Baseline with Documented Gaps`)
+- **Crates**: `helix-js`, `helix-js-bindings`, `helix-js-runtime` (all `#![forbid(unsafe_code)]`; `rquickjs 0.15.0` QuickJS-NG isolated strictly in `helix-js`)
+- **Scope**: Engine-agnostic `JsRealm`, hard heap/stack caps + dual preemptive timeout & `AtomicBool` interrupt handler, Rust↔JS conversions, generational `Arena` host handles, `HostEnvironmentInstaller` hook, cycle-safe bounded `console`, HTML `<script>` discovery/mode (`ClassicInline`, `ClassicExternal`, `ClassicDefer`, `ClassicAsync`, `Module` boundary), `MicrotaskScheduler`, `DocumentJsRuntime` bound 1-to-1 to `DocumentSession`, CLI (`eval-js`, `--js-debug`, 20/20 `self-check`).
+- **Measured Acceptance Evidence (`2026-12-23`)**:
+  - Official TC39 Test262 subset (`tests/fixtures/test262/`, 45 unmodified files at `3bdf15a6e251c469fea90cc613486b84272785a7`): **42 pass / 0 fail / 3 skip** (caught & fixed `EvalOptions::strict = false` for classic scripts).
+  - Fuzz & limits: all 10 `JsRuntimeLimits`, infinite loops, unbounded Promise spin, OOM, stack overflow, cross-thread cancel, 220 malformed fuzz cases, 50× context recycle, and 10× repeated navigation isolation pass cleanly.
+  - Release benchmarks: `engine_init = 239.44 µs`, `idle_js_heap = 99,212 B`, `microtask_drain_2k = 0.46 ms`, `repeated_nav_20x_heap_delta = 0 B`.
+  - Full report: [docs/phase-9/PHASE-9-REPORT.md](docs/phase-9/PHASE-9-REPORT.md).
 
-## Phase 9 — DOM–JavaScript Integration (`Planned`)
-- **Target Crates**: `helix-js`, `helix-dom`, `helix-events`
-- **Scope**: Event loop integration (macrotasks + microtasks), `<script>` execution order, WebIDL-aligned binding layer (`document`, `Element`, `Node`, `EventTarget`, `console`, timers), DOM/GC cycle collection.
+## Phase 10 — DOM–JavaScript Bindings & Web APIs (`Planned`)
+- **Target Crates**: `helix-js-bindings`, `helix-dom`, `helix-events`, `helix-fetch`, `helix-storage`
+- **Scope**: WebIDL-aligned `window`, `document`, `Node`, `Element`, `EventTarget`, timers, `fetch`, `document.write()` parser re-entrancy, and ES module loader.
 - **Acceptance Criteria**:
   - Interactive HTML+CSS+JS pages mutate DOM, dispatch events, trigger incremental restyle/relayout/repaint.
   - GC stress tests prove cyclic DOM+JS closures are reclaimed without leaking memory.

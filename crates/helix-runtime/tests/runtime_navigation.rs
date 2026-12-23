@@ -114,10 +114,14 @@ fn loads_html_multiple_css_clicks_link_and_scrolls_without_relayout() {
     // Zero idle work when nothing is dirty.
     assert!(rt.prepare_composite_frame().is_none());
 
-    // Hover & scroll inside #scrollbox (starts at y=44 chrome + 40 link = 84).
+    // Hover & scroll inside #scrollbox (starts at y=chrome_height + 40 link).
+    let chrome_y = f64::from(rt.viewport.chrome_height);
     let layouts_before = rt.layout_passes;
     let styles_before = rt.style_passes;
-    rt.handle_input(&InputEvent::PointerMove { x: 50.0, y: 100.0 });
+    rt.handle_input(&InputEvent::PointerMove {
+        x: 50.0,
+        y: chrome_y + 56.0,
+    });
     rt.handle_input(&InputEvent::Wheel(ScrollDelta { dx: 0.0, dy: 60.0 }));
     let frame = rt.prepare_composite_frame().expect("scroll frame");
     assert!(
@@ -157,16 +161,16 @@ fn loads_html_multiple_css_clicks_link_and_scrolls_without_relayout() {
     assert_eq!(rt.viewport.document_scroll, Point::ZERO);
     let _ = rt.prepare_composite_frame();
 
-    // Click <a href="/page2"> at (50, 44+20=64).
+    // Click <a href="/page2"> at (50, chrome_height+20).
     rt.handle_input(&InputEvent::PointerDown {
         button: MouseButton::Left,
         x: 50.0,
-        y: 64.0,
+        y: chrome_y + 20.0,
     });
     rt.handle_input(&InputEvent::PointerUp {
         button: MouseButton::Left,
         x: 50.0,
-        y: 64.0,
+        y: chrome_y + 20.0,
     });
     // Drain async navigation to /page2.
     let deadline = std::time::Instant::now() + Duration::from_secs(3);
@@ -233,4 +237,116 @@ fn stale_navigation_response_never_overwrites_newer_document() {
     rt.poll_events();
     assert_eq!(rt.session().unwrap().title, "FAST");
     assert!(rt.stale_events_dropped >= 1 || rt.session().unwrap().title == "FAST");
+}
+
+#[test]
+fn multi_tab_bookmarks_sidebar_shortcuts_and_window_commands_work() {
+    use helix_runtime::{
+        ActiveOverlay, ChromeAction, SidebarTab, WindowCommand, BOOKMARKS_BAR_HEIGHT,
+        DEFAULT_CHROME_HEIGHT, NEW_TAB_URL, SIDEBAR_WIDTH,
+    };
+
+    let mut rt = BrowserRuntime::new(
+        RuntimeLimits::default(),
+        SchemePolicy::browser_default(),
+        None,
+        1280,
+        720,
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(rt.tab_count(), 1);
+    assert!(rt.chrome.is_new_tab);
+    assert_eq!(rt.viewport.chrome_height, DEFAULT_CHROME_HEIGHT);
+
+    // Ctrl+T opens a second tab.
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    rt.handle_input(&InputEvent::KeyDown {
+        key: KeyCode::Character(String::from("t")),
+        text: None,
+        modifiers: ctrl,
+    });
+    assert_eq!(rt.tab_count(), 2);
+    assert_eq!(rt.active_tab_index(), 1);
+
+    // Ctrl+L focuses & selects; typing replaces cleanly.
+    rt.handle_input(&InputEvent::KeyDown {
+        key: KeyCode::Character(String::from("l")),
+        text: None,
+        modifiers: ctrl,
+    });
+    assert!(rt.chrome.address_focused);
+    rt.handle_input(&InputEvent::KeyDown {
+        key: KeyCode::Other,
+        text: Some(String::from("about:blank")),
+        modifiers: Modifiers::default(),
+    });
+    assert_eq!(rt.chrome.address_text, "about:blank");
+
+    // Ctrl+Shift+B toggles bookmarks bar height (82 -> 112).
+    rt.handle_input(&InputEvent::KeyDown {
+        key: KeyCode::Character(String::from("b")),
+        text: None,
+        modifiers: Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Modifiers::default()
+        },
+    });
+    assert!(rt.chrome.show_bookmarks_bar);
+    assert!(
+        (rt.viewport.chrome_height - (DEFAULT_CHROME_HEIGHT + BOOKMARKS_BAR_HEIGHT)).abs() < 0.01
+    );
+
+    // Ctrl+H opens docked History sidebar and shrinks content viewport width.
+    rt.handle_input(&InputEvent::KeyDown {
+        key: KeyCode::Character(String::from("h")),
+        text: None,
+        modifiers: ctrl,
+    });
+    assert!(rt.chrome.sidebar_open);
+    assert_eq!(rt.chrome.sidebar_tab, SidebarTab::History);
+    assert!((rt.viewport.content_right_inset - SIDEBAR_WIDTH).abs() < 0.01);
+
+    // Tab switching & closing.
+    rt.select_tab(0);
+    assert_eq!(rt.active_tab_index(), 0);
+    assert_eq!(rt.chrome.active_url, NEW_TAB_URL);
+    rt.handle_input(&InputEvent::KeyDown {
+        key: KeyCode::Character(String::from("w")),
+        text: None,
+        modifiers: ctrl,
+    });
+    assert_eq!(rt.tab_count(), 1);
+
+    // Frameless window controls emit WindowCommand cleanly.
+    assert_eq!(
+        rt.chrome.handle_click(1280.0, Point::new(1265.0, 18.0)),
+        Some(ChromeAction::WindowCmd(WindowCommand::Close))
+    );
+    assert_eq!(
+        rt.chrome.handle_click(1280.0, Point::new(1225.0, 18.0)),
+        Some(ChromeAction::WindowCmd(WindowCommand::ToggleMaximize))
+    );
+    assert_eq!(
+        rt.chrome.handle_click(1280.0, Point::new(1185.0, 18.0)),
+        Some(ChromeAction::WindowCmd(WindowCommand::Minimize))
+    );
+    assert_eq!(
+        rt.chrome.handle_click(1280.0, Point::new(800.0, 18.0)),
+        Some(ChromeAction::WindowCmd(WindowCommand::StartDrag))
+    );
+    rt.chrome.overlay = ActiveOverlay::MainMenu;
+    rt.handle_input(&InputEvent::KeyDown {
+        key: KeyCode::Escape,
+        text: None,
+        modifiers: Modifiers::default(),
+    });
+    assert_eq!(rt.chrome.overlay, ActiveOverlay::None);
+
+    // Composite frame builds cleanly without panics.
+    assert!(rt.prepare_composite_frame().is_some());
 }

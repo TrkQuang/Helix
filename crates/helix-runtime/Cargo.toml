@@ -13,6 +13,9 @@ helix-css = { path = "../helix-css" }
 helix-dom = { path = "../helix-dom" }
 helix-events = { path = "../helix-events" }
 helix-html = { path = "../helix-html" }
+helix-js = { path = "../helix-js" }
+helix-js-bindings = { path = "../helix-js-bindings" }
+helix-js-runtime = { path = "../helix-js-runtime" }
 helix-layout = { path = "../helix-layout" }
 helix-network = { path = "../helix-network" }
 helix-paint = { path = "../helix-paint" }

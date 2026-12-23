@@ -284,3 +284,27 @@ screenshot_saved: docs/phase-8/helix_phase8_browser_window.png (113461 bytes)
 ```
 
 *Notes:* Direct GPU swapchain presentation (`18.16 ms` avg) is **7.2× faster** than CPU `softbuffer` (`131.14 ms` avg) on the same live window; `ControlFlow::Wait` produced **0** idle frames during the 500 ms idle check. Per-frame `DisplayList` compilation includes uncached Parley glyph shaping (`glyphs` CPU pass), explaining why `18.16 ms` is right above `16.6 ms` at `1536×1050`.
+
+## Measured Phase 9 Baseline (`helix-js`, `helix-js-bindings`, `helix-js-runtime`)
+
+Executed on `2026-12-23` via `cargo run --release -p helix-js-runtime --example js_bench` on `12th Gen Intel Core i5-12500H`, `7.63 GB RAM`, `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), WinLibs `gcc 16.2.0` (`rquickjs 0.15.0` / QuickJS-NG, no `rust-alloc`).
+
+```text
+01_engine_init_avg_us          : 239.44
+idle_js_heap_bytes             : 99212 (malloc=110440, objs=193, strs=1)
+02_first_script_us             : 137.30
+03_repeated_short_script_us    : 5.66
+04_long_script_3kb_us          : 141.77 (3636 bytes)
+05_compile_syntax_check_us     : 206.07
+06_host_fn_10k_calls_ms        : 2.59 (0.26 us/call)
+07_alloc_5k_objects_ms         : 2.15 (heap=940308 B, objs=5196)
+08_gc_reclaim_us               : 14.30 (post_gc_heap=111199 B, objs=195)
+09_promise_enqueue_2k_ms       : 2.26
+10_microtask_drain_2k_ms       : 0.46
+11_doc_context_create_avg_us   : 136.59
+12_doc_context_dispose_avg_us  : 37.74
+13_repeated_nav_20x_heap_delta : 0 bytes
+14_size_of_summary             : JsValue=32B JsMemoryUsage=72B
+```
+
+Detailed analysis: [docs/performance/javascript-benchmarks.md](docs/performance/javascript-benchmarks.md) & [docs/performance/javascript-memory-report.md](docs/performance/javascript-memory-report.md).

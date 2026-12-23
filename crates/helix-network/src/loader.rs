@@ -28,6 +28,8 @@ pub enum ResourceKind {
     Document,
     /// External CSS stylesheet (`<link rel="stylesheet">`).
     Stylesheet,
+    /// External JavaScript resource (`<script src="...">`).
+    Script,
     /// Font resource (reserved for future `@font-face` support).
     Font,
     /// Image resource (reserved for future decoder integration).
@@ -325,6 +327,7 @@ fn max_bytes_for_kind(limits: NetworkLimits, kind: ResourceKind) -> usize {
     match kind {
         ResourceKind::Document => limits.max_document_bytes.min(limits.max_response_bytes),
         ResourceKind::Stylesheet => limits.max_css_bytes.min(limits.max_response_bytes),
+        ResourceKind::Script => limits.max_script_bytes.min(limits.max_response_bytes),
         ResourceKind::Font | ResourceKind::Image | ResourceKind::Other => limits.max_response_bytes,
     }
 }

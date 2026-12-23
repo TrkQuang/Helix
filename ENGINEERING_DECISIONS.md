@@ -431,3 +431,66 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: Prevents URL spoofing/UI overwrite via document CSS/overflow, prevents path traversal and redirect loops, and enforces strict resource budgets.
 - **Trade-offs**: Browser Chrome styling is minimalist/fixed-layout (no tabs, bookmarks, or native OS controls in Phase 8). Full Same-Origin Policy process isolation awaits Phase 11+.
 - **Testing Requirements**: Chrome/Content clip isolation tests, address-bar editing & shortcut tests, `file://` path-traversal rejection, remote-to-`file://` redirect rejection, and HTML-escaped error page tests.
+
+---
+
+## ADR-0029: Selecting QuickJS-NG (`rquickjs 0.15`) Isolated Inside `helix-js`
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Phase 9 requires embedding a real ECMAScript engine into Helix with strong execution limits (hard heap ceiling, hard stack limit, preemptive timeout and cross-thread navigation cancellation), low RAM footprint, fast startup, Promise job control, and clean builds on `x86_64-pc-windows-gnu`.
+- **Available Approaches**:
+  1. `v8 158.1.0` (`rusty_v8`): blocked on `x86_64-pc-windows-gnu` (MSVC-only), 30–50+ MB binary overhead, tens of MB baseline RAM per Isolate.
+  2. `boa_engine 0.22.0`: pure Rust, ~94–96.6% Test262, but lacks hard JS heap ceiling in `boa_gc` and wall-clock / external `AtomicBool` interrupt callback, and carries heavy default ICU/Temporal dependencies.
+  3. `rquickjs 0.15.0` (QuickJS-NG, `MIT`, MSRV `1.87`, prebuilt bindings for `x86_64-pc-windows-gnu`, `default-features = false, features = ["std", "array-buffer"]`, **without** `rust-alloc`).
+- **Selected Approach**: Option 3, strictly encapsulated inside `crates/helix-js` with zero `rquickjs` types leaked into the workspace.
+- **Reasons**: Hard `set_memory_limit` (requires default libc allocator, NOT `rust-alloc`), hard `set_max_stack_size`, exact `memory_usage()` telemetry, true periodic VM interrupt callback (`set_interrupt_handler`), sub-millisecond startup, KB-scale per-realm memory, native Promise job draining, and ~98% core Test262 compliance.
+- **Trade-offs**: QuickJS-NG is a C library (no compile-time Rust safety inside the VM itself) and has no optimizing JIT. Mitigated by `#![forbid(unsafe_code)]` across all Helix crates, strict resource caps, zero privileged host APIs, and full engine encapsulation so Boa or a native Helix VM can be evaluated later.
+- **Testing Requirements**: ECMAScript language & built-in tests, Test262 subset conformance, hard heap OOM / stack overflow / infinite-loop interrupt tests, and clean `x86_64-pc-windows-gnu` build verification.
+
+---
+
+## ADR-0030: Three-Crate JavaScript Separation (`helix-js`, `helix-js-bindings`, `helix-js-runtime`)
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Mixing the raw ECMAScript VM, Rust↔JS host object marshaling, console diagnostics, `<script>` discovery, and microtask scheduling into `helix-runtime` would tightly couple browser lifecycle code to one JS engine and blur the boundary between ECMAScript and Web APIs.
+- **Selected Approach**: Split into three `#![forbid(unsafe_code)]` crates:
+  1. `helix-js`: engine-agnostic VM wrapper (`JsRealm`, `JsValue`, `JsError`, `JsRuntimeLimits`, `JsMemoryUsage`).
+  2. `helix-js-bindings`: value conversions, generational `helix_core::Arena`-backed `HostObjectRegistry`, `HostFunctionRegistry`, `HostEnvironmentInstaller` trait (for Phase 10 DOM/Web APIs), and cycle-safe bounded `console`.
+  3. `helix-js-runtime`: `DocumentJsRuntime` (1-to-1 with `DocumentSession`), `<script>` discovery/classification, `MicrotaskScheduler`, categorized `JsDiagnostic`s, and clean `dispose()`.
+- **Reasons**: Keeps engine internals replaceable, prevents dangling Rust handles via generational arena validation, and prepares a stable Phase 10 DOM binding surface.
+- **Trade-offs**: Slight crate coordination overhead across three small crates.
+- **Testing Requirements**: Binding round-trip tests, stale-handle use-after-dispose tests, circular `console.log` tests, and repeated navigation isolation tests.
+
+---
+
+## ADR-0031: Dual Preemptive Execution Limits & Bounded Microtask Checkpoints
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Untrusted scripts can trigger infinite loops (`while (true) {}`), uncatchable `try/catch` spins, stack overflows, excessive allocations, or infinite Promise chains (`function loop(){ Promise.resolve().then(loop); }`).
+- **Selected Approach**:
+  1. Configure QuickJS-NG hard heap (`max_heap_bytes`, default `16 MiB`) and hard stack (`max_stack_bytes`, default `512 KiB`) limits on every `JsRealm`.
+  2. Install a single `set_interrupt_handler` checking both `cancelled: Arc<AtomicBool>` (navigation cancel / `stop()` / tab close) and `deadline_ns: Arc<AtomicU64>` (monotonic wall-clock execution timeout, default `500 ms` per script/checkpoint).
+  3. Drain Promise jobs in bounded single steps via `MicrotaskScheduler` enforcing `max_microtask_queue_size` (default `10,000` jobs/checkpoint), `max_execution_ms`, and cancellation.
+- **Reasons**: Blocks infinite loops even inside `try/catch`, prevents UI-thread hangs, and guarantees stale scripts abort cleanly on navigation.
+- **Trade-offs**: Interrupt checks occur at VM loop/call checkpoints, not inside long-running native Rust host callbacks (which must remain bounded themselves).
+- **Testing Requirements**: Unit/security tests for `while(true){}`, `for(;;){}`, `try{while(true){}}catch{}`, deep recursion, OOM allocation, unbounded Promise chain, and cross-thread `AtomicBool` cancellation.
+
+---
+
+## ADR-0032: Script Loading Pipeline, `Module` Boundary & Non-Reentrant Parser Scope
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Real HTML documents contain inline classic, external classic, `defer`, `async`, and `type="module"` `<script>` elements, and HTML parsing has bidirectional coupling with `document.write()` in full browsers.
+- **Selected Approach**:
+  1. Extend `helix-network` with `ResourceKind::Script`, `NetworkLimits::max_script_bytes` (default `4 MiB`), and `MimeType::is_javascript()`.
+  2. Classify `<script>` elements in `helix-js-runtime::script_loader` per HTML Standard §4.12.1.1 into `ClassicInline`, `ClassicExternal`, `ClassicDefer`, `ClassicAsync`, and `Module`.
+  3. Execute scripts **exclusively** on the main runtime thread in deterministic order (blocking classic inline/external in document order, then `defer`, `async` as arrived) with a microtask checkpoint after each script.
+  4. Never execute `type="module"` as classic — report `JsDiagnosticKind::UnsupportedFeature` at the module extension boundary.
+  5. Document explicitly that `helix-html` parser re-entrancy (`document.write()`) is deferred to Phase 10 DOM integration.
+- **Reasons**: Delivers safe, spec-aligned script classification and ordering without faking module semantics or risking worker-thread JS execution.
+- **Trade-offs**: Scripts run after initial HTML parse rather than suspending the tokenizer mid-stream; `document.write()` is not yet supported.
+- **Testing Requirements**: Script discovery & MIME tests, classic vs `defer` execution order test, 404/network error diagnostic test, `type="module"` non-execution test, and remote→`file://` script security block test.
