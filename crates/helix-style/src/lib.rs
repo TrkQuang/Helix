@@ -4,14 +4,28 @@
 #![forbid(unsafe_code)]
 
 pub mod cascade;
+pub mod computed;
+pub mod inheritance;
 pub mod matching;
+pub mod ua;
+pub mod variables;
 
 pub use cascade::{
     CascadeOrigin, CascadePriority, CascadedDeclarations, CascadedEntry, CustomCascadeValue,
     Importance, LayerId, LayerRegistry,
 };
+pub use computed::{
+    resolve_length, ComputedLengthPercentage, ComputedLengthPercentageAuto, ComputedLineHeight,
+    ComputedSize, ComputedStyle, InheritedStyle, ResetStyle, Viewport,
+};
+pub use inheritance::compute_style;
 pub use matching::{
     build_invalidation_index, matches_complex_selector, matches_selector_list, AncestorBloomFilter,
     ElementState, ElementStateProvider, InvalidationReason, InvalidationSet, NoopStateProvider,
     RuleIndex,
+};
+pub use ua::{html_ua_stylesheet, HTML_UA_CSS};
+pub use variables::{
+    resolve_custom_properties, substitute_var_references, CustomPropertyMap, CustomPropertyValue,
+    MAX_EXPANDED_TOKENS, MAX_VAR_DEPTH,
 };
