@@ -19,8 +19,8 @@ Every candidate crate is evaluated on:
 |-------|------------------|---------|--------------------|----------------------|-------------------|
 | `wgpu` | `31.0.1` | `MIT OR Apache-2.0` | Cross-platform GPU abstraction (WebGPU/Vulkan/DX12/Metal) | **Candidate (Phase 7)** | Strong fit for `helix-gpu`; avoids raw per-OS GPU API maintenance. Heavy compile — keep out of Phase 1–6 builds. |
 | `tiny-skia` | `0.12.0` | `BSD-3-Clause` | Pure-Rust 2D software path rasterizer | **Candidate (Phase 6)** | Evaluate for `helix-paint` anti-aliased paths/fills vs custom minimal rasterizer. |
-| `cosmic-text` | `0.19.0` | `MIT` | Pure-Rust text shaping, BiDi, font fallback, layout | **Candidate (Phase 5–6)** | Compare against `parley` for Unicode/complex script shaping before Phase 5. |
-| `parley` | `0.12.0` | `MIT OR Apache-2.0` | Rich text layout engine (Linebender ecosystem) | **Candidate (Phase 5–6)** | Alternative to `cosmic-text`; evaluate API stability and dependency weight. |
+| `cosmic-text` | `0.19.0` | `MIT` | Pure-Rust text shaping, BiDi, font fallback, layout | **Alternative (Deferred)** | Editor/terminal oriented (`fontdb`/`ttf-parser`/`harfrust`/`swash`); `parley` preferred for web inline boxes (ADR-0014). |
+| `parley` | `0.12.0` | `MIT OR Apache-2.0` | Rich text layout engine (Linebender ecosystem) | **Selected Candidate (Phase 6)** | Preferred behind `helix-layout::TextMeasurer` (`fontique`/`skrifa`/`harfrust`/`ICU4X`) when Phase 6 rasterization lands; deferred out of Phase 5 to keep builds fast on 7.63 GB RAM. |
 | `winit` | `0.30.13` | `Apache-2.0` | Cross-platform windowing & input events | **Candidate (Phase 6–7)** | Standard Rust windowing layer for `helix-browser` GUI mode. |
 | `softbuffer` | `0.4.8` | `MIT OR Apache-2.0` | Zero-GPU framebuffer presentation to `winit` windows | **Candidate (Phase 6)** | Lightweight bridge to display Phase 6 software renders before `wgpu`. |
 | `tokio` | `1.54.2` | `MIT` | Async I/O runtime | **Candidate (Phase 10)** | Industry-standard async runtime for `helix-network`. |

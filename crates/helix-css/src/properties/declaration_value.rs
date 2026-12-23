@@ -266,6 +266,28 @@ pub enum SpecifiedValue {
     BoxSizing(BoxSizingValue),
     /// `white-space`
     WhiteSpace(WhiteSpaceValue),
+    /// Generic non-negative/unitless number (`flex-grow`, `flex-shrink`).
+    Number(f32),
+    /// Generic integer (`order`).
+    Integer(i32),
+    /// `flex-direction`
+    FlexDirection(crate::properties::layout_values::FlexDirection),
+    /// `flex-wrap`
+    FlexWrap(crate::properties::layout_values::FlexWrap),
+    /// `flex-basis`
+    FlexBasis(crate::properties::layout_values::FlexBasisValue),
+    /// `justify-content`
+    JustifyContent(crate::properties::layout_values::JustifyContent),
+    /// `align-items`
+    AlignItems(crate::properties::layout_values::AlignItems),
+    /// `align-self`
+    AlignSelf(crate::properties::layout_values::AlignSelf),
+    /// `align-content`
+    AlignContent(crate::properties::layout_values::AlignContent),
+    /// `z-index`
+    ZIndex(crate::properties::layout_values::ZIndexValue),
+    /// `vertical-align`
+    VerticalAlign(crate::properties::layout_values::VerticalAlignValue),
 }
 
 /// Outcome of parsing a CSS declaration value before `var()` substitution.

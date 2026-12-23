@@ -17,8 +17,9 @@ pub use cascade::{
     Importance, LayerId, LayerRegistry,
 };
 pub use computed::{
-    resolve_length, ComputedLengthPercentage, ComputedLengthPercentageAuto, ComputedLineHeight,
-    ComputedSize, ComputedStyle, InheritedStyle, ResetStyle, Viewport,
+    resolve_length, ComputedFlexBasis, ComputedLengthPercentage, ComputedLengthPercentageAuto,
+    ComputedLineHeight, ComputedSize, ComputedStyle, ComputedVerticalAlign, FlexStyle,
+    InheritedStyle, ResetStyle, Viewport, AUTO_INSETS,
 };
 pub use diagnostics::StyleStats;
 pub use inheritance::compute_style;

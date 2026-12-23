@@ -85,6 +85,42 @@ pub enum PropertyId {
     BoxSizing,
     /// `white-space` (inherited)
     WhiteSpace,
+    /// `flex-direction`
+    FlexDirection,
+    /// `flex-wrap`
+    FlexWrap,
+    /// `flex-grow`
+    FlexGrow,
+    /// `flex-shrink`
+    FlexShrink,
+    /// `flex-basis`
+    FlexBasis,
+    /// `order`
+    Order,
+    /// `justify-content`
+    JustifyContent,
+    /// `align-items`
+    AlignItems,
+    /// `align-self`
+    AlignSelf,
+    /// `align-content`
+    AlignContent,
+    /// `row-gap`
+    RowGap,
+    /// `column-gap`
+    ColumnGap,
+    /// `top`
+    Top,
+    /// `right`
+    Right,
+    /// `bottom`
+    Bottom,
+    /// `left`
+    Left,
+    /// `z-index`
+    ZIndex,
+    /// `vertical-align`
+    VerticalAlign,
 }
 
 impl PropertyId {
@@ -132,6 +168,24 @@ impl PropertyId {
             "overflow-y" => Some(Self::OverflowY),
             "box-sizing" => Some(Self::BoxSizing),
             "white-space" => Some(Self::WhiteSpace),
+            "flex-direction" => Some(Self::FlexDirection),
+            "flex-wrap" => Some(Self::FlexWrap),
+            "flex-grow" => Some(Self::FlexGrow),
+            "flex-shrink" => Some(Self::FlexShrink),
+            "flex-basis" => Some(Self::FlexBasis),
+            "order" => Some(Self::Order),
+            "justify-content" => Some(Self::JustifyContent),
+            "align-items" => Some(Self::AlignItems),
+            "align-self" => Some(Self::AlignSelf),
+            "align-content" => Some(Self::AlignContent),
+            "row-gap" => Some(Self::RowGap),
+            "column-gap" => Some(Self::ColumnGap),
+            "top" => Some(Self::Top),
+            "right" => Some(Self::Right),
+            "bottom" => Some(Self::Bottom),
+            "left" => Some(Self::Left),
+            "z-index" => Some(Self::ZIndex),
+            "vertical-align" => Some(Self::VerticalAlign),
             _ => None,
         }
     }
@@ -180,6 +234,24 @@ impl PropertyId {
             Self::OverflowY => "overflow-y",
             Self::BoxSizing => "box-sizing",
             Self::WhiteSpace => "white-space",
+            Self::FlexDirection => "flex-direction",
+            Self::FlexWrap => "flex-wrap",
+            Self::FlexGrow => "flex-grow",
+            Self::FlexShrink => "flex-shrink",
+            Self::FlexBasis => "flex-basis",
+            Self::Order => "order",
+            Self::JustifyContent => "justify-content",
+            Self::AlignItems => "align-items",
+            Self::AlignSelf => "align-self",
+            Self::AlignContent => "align-content",
+            Self::RowGap => "row-gap",
+            Self::ColumnGap => "column-gap",
+            Self::Top => "top",
+            Self::Right => "right",
+            Self::Bottom => "bottom",
+            Self::Left => "left",
+            Self::ZIndex => "z-index",
+            Self::VerticalAlign => "vertical-align",
         }
     }
 
@@ -226,6 +298,14 @@ pub enum ShorthandId {
     Overflow,
     /// `background`
     Background,
+    /// `flex`
+    Flex,
+    /// `flex-flow`
+    FlexFlow,
+    /// `gap`
+    Gap,
+    /// `inset`
+    Inset,
 }
 
 impl ShorthandId {
@@ -244,6 +324,10 @@ impl ShorthandId {
             "border-color" => Some(Self::BorderColor),
             "overflow" => Some(Self::Overflow),
             "background" => Some(Self::Background),
+            "flex" => Some(Self::Flex),
+            "flex-flow" => Some(Self::FlexFlow),
+            "gap" => Some(Self::Gap),
+            "inset" => Some(Self::Inset),
             _ => None,
         }
     }
@@ -305,6 +389,10 @@ impl ShorthandId {
             ],
             Self::Overflow => &[P::OverflowX, P::OverflowY],
             Self::Background => &[P::BackgroundColor],
+            Self::Flex => &[P::FlexGrow, P::FlexShrink, P::FlexBasis],
+            Self::FlexFlow => &[P::FlexDirection, P::FlexWrap],
+            Self::Gap => &[P::RowGap, P::ColumnGap],
+            Self::Inset => &[P::Top, P::Right, P::Bottom, P::Left],
         }
     }
 }

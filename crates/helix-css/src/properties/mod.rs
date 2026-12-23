@@ -1,6 +1,8 @@
 //! CSS property registry, typed values, and shorthand expansion.
 
 pub mod declaration_value;
+pub mod layout_parse;
+pub mod layout_values;
 pub mod property_id;
 pub mod registry;
 
@@ -9,6 +11,10 @@ pub use declaration_value::{
     ExpandedDeclaration, FontSizeValue, FontWeightValue, LineHeightValue, OverflowValue,
     ParsedPropertyValue, PositionValue, SizeValue, SpecifiedValue, TextAlignValue, VisibilityValue,
     WhiteSpaceValue,
+};
+pub use layout_values::{
+    AlignContent, AlignItems, AlignSelf, FlexBasisValue, FlexDirection, FlexWrap, JustifyContent,
+    VerticalAlignValue, ZIndexValue,
 };
 pub use property_id::{PropertyId, ShorthandId};
 pub use registry::{PropertyMeta, PropertyRegistry};
@@ -94,5 +100,58 @@ mod tests {
                 crate::values::LengthPercentage::Length(Length::px(120.0))
             )))
         );
+    }
+
+    #[test]
+    fn expands_flex_gap_and_inset_shorthands() {
+        let f1 = expand("flex: 1");
+        assert_eq!(f1.len(), 3);
+        assert_eq!(
+            f1[0].value,
+            ParsedPropertyValue::Specified(SpecifiedValue::Number(1.0))
+        );
+        assert_eq!(
+            f1[1].value,
+            ParsedPropertyValue::Specified(SpecifiedValue::Number(1.0))
+        );
+        assert_eq!(
+            f1[2].value,
+            ParsedPropertyValue::Specified(SpecifiedValue::FlexBasis(FlexBasisValue::Size(
+                SizeValue::LengthPercentage(crate::values::LengthPercentage::Length(Length::ZERO))
+            )))
+        );
+
+        let f2 = expand("flex: none");
+        assert_eq!(
+            f2[0].value,
+            ParsedPropertyValue::Specified(SpecifiedValue::Number(0.0))
+        );
+        assert_eq!(
+            f2[2].value,
+            ParsedPropertyValue::Specified(SpecifiedValue::FlexBasis(FlexBasisValue::Size(
+                SizeValue::Auto
+            )))
+        );
+
+        let ff = expand("flex-flow: column wrap");
+        assert_eq!(ff.len(), 2);
+        assert_eq!(
+            ff[0].value,
+            ParsedPropertyValue::Specified(SpecifiedValue::FlexDirection(FlexDirection::Column))
+        );
+        assert_eq!(
+            ff[1].value,
+            ParsedPropertyValue::Specified(SpecifiedValue::FlexWrap(FlexWrap::Wrap))
+        );
+
+        let g = expand("gap: 8px 16px");
+        assert_eq!(g.len(), 2);
+        assert_eq!(g[0].id, PropertyId::RowGap);
+        assert_eq!(g[1].id, PropertyId::ColumnGap);
+
+        let ins = expand("inset: 10px 20px");
+        assert_eq!(ins.len(), 4);
+        assert_eq!(ins[0].id, PropertyId::Top);
+        assert_eq!(ins[1].id, PropertyId::Right);
     }
 }

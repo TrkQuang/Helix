@@ -1,6 +1,7 @@
 //! Inheritance and computed value resolution.
 
 pub mod inherit;
+pub mod layout_apply;
 
 pub use inherit::{compute_style, compute_style_with_root_flag};
 
@@ -115,5 +116,48 @@ mod tests {
         assert_eq!(child.reset.padding[0], ComputedLengthPercentage::Px(32.0));
         assert_eq!(child.reset.border_color[0], Color::rgb(0x38, 0xbd, 0xf8));
         assert_eq!(child.reset.border_width[0], 2.0);
+    }
+
+    #[test]
+    fn resolves_flex_inset_z_index_and_vertical_align_rare_data() {
+        let parent = ComputedStyle::initial();
+        let mut plain = CascadedDeclarations::new();
+        let mut order = 0;
+        add_css(&mut plain, "display: block;", &mut order);
+        let (plain_child, _) = compute_style(&parent, 16.0, Viewport::default(), &plain);
+        assert!(plain_child.reset.flex.is_none());
+        assert!(plain_child.reset.insets.is_none());
+        assert_eq!(plain_child.flex_shrink(), 1.0);
+        assert_eq!(plain_child.z_index(), None);
+
+        let mut decls = CascadedDeclarations::new();
+        add_css(
+            &mut decls,
+            "flex: 2 0 120px; order: -1; gap: 8px 16px; inset: 10px 20px; z-index: 42; vertical-align: middle;",
+            &mut order,
+        );
+        let (child, _) = compute_style(&parent, 16.0, Viewport::default(), &decls);
+        assert_eq!(child.flex_grow(), 2.0);
+        assert_eq!(child.flex_shrink(), 0.0);
+        assert_eq!(
+            child.flex_basis(),
+            crate::computed::ComputedFlexBasis::Px(120.0)
+        );
+        assert_eq!(child.order(), -1);
+        assert_eq!(child.row_gap(), ComputedLengthPercentage::Px(8.0));
+        assert_eq!(child.column_gap(), ComputedLengthPercentage::Px(16.0));
+        assert_eq!(
+            child.insets()[0],
+            crate::computed::ComputedLengthPercentageAuto::Px(10.0)
+        );
+        assert_eq!(
+            child.insets()[1],
+            crate::computed::ComputedLengthPercentageAuto::Px(20.0)
+        );
+        assert_eq!(child.z_index(), Some(42));
+        assert_eq!(
+            child.vertical_align(),
+            crate::computed::ComputedVerticalAlign::Middle
+        );
     }
 }

@@ -8,6 +8,7 @@ use helix_css::{
     VisibilityValue, WhiteSpaceValue,
 };
 
+use crate::computed::layout_props::{ComputedVerticalAlign, FlexStyle, AUTO_INSETS};
 use crate::computed::length::{
     ComputedLengthPercentage, ComputedLengthPercentageAuto, ComputedLineHeight, ComputedSize,
 };
@@ -91,6 +92,14 @@ pub struct ResetStyle {
     pub overflow_y: OverflowValue,
     /// `box-sizing` (initial: `ContentBox`).
     pub box_sizing: BoxSizingValue,
+    /// Rare-data Flexbox style properties (`None` when all defaults apply).
+    pub flex: Option<Box<FlexStyle>>,
+    /// Rare-data inset offsets `[top, right, bottom, left]` (`None` when all `auto`).
+    pub insets: Option<Box<[ComputedLengthPercentageAuto; 4]>>,
+    /// `z-index` (`None` represents `auto`).
+    pub z_index: Option<i32>,
+    /// `vertical-align` (initial: `Baseline`).
+    pub vertical_align: ComputedVerticalAlign,
 }
 
 impl Default for ResetStyle {
@@ -114,6 +123,10 @@ impl Default for ResetStyle {
             overflow_x: OverflowValue::Visible,
             overflow_y: OverflowValue::Visible,
             box_sizing: BoxSizingValue::ContentBox,
+            flex: None,
+            insets: None,
+            z_index: None,
+            vertical_align: ComputedVerticalAlign::Baseline,
         }
     }
 }
@@ -174,5 +187,111 @@ impl ComputedStyle {
     /// Looks up a resolved custom property (`--*`) on this element.
     pub fn custom_property(&self, name: &str) -> Option<&crate::variables::CustomPropertyValue> {
         self.inherited.custom_properties.get(name)
+    }
+
+    /// Returns computed `flex-direction` (default `Row`).
+    pub fn flex_direction(&self) -> helix_css::FlexDirection {
+        self.reset
+            .flex
+            .as_ref()
+            .map_or_else(Default::default, |f| f.direction)
+    }
+
+    /// Returns computed `flex-wrap` (default `Nowrap`).
+    pub fn flex_wrap(&self) -> helix_css::FlexWrap {
+        self.reset
+            .flex
+            .as_ref()
+            .map_or_else(Default::default, |f| f.wrap)
+    }
+
+    /// Returns computed `flex-grow` (default `0.0`).
+    pub fn flex_grow(&self) -> f32 {
+        self.reset.flex.as_ref().map_or(0.0, |f| f.grow)
+    }
+
+    /// Returns computed `flex-shrink` (default `1.0`).
+    pub fn flex_shrink(&self) -> f32 {
+        self.reset.flex.as_ref().map_or(1.0, |f| f.shrink)
+    }
+
+    /// Returns computed `flex-basis` (default `Auto`).
+    pub fn flex_basis(&self) -> crate::computed::ComputedFlexBasis {
+        self.reset
+            .flex
+            .as_ref()
+            .map_or_else(Default::default, |f| f.basis)
+    }
+
+    /// Returns computed `order` (default `0`).
+    pub fn order(&self) -> i32 {
+        self.reset.flex.as_ref().map_or(0, |f| f.order)
+    }
+
+    /// Returns computed `justify-content` (default `FlexStart`).
+    pub fn justify_content(&self) -> helix_css::JustifyContent {
+        self.reset
+            .flex
+            .as_ref()
+            .map_or_else(Default::default, |f| f.justify_content)
+    }
+
+    /// Returns computed `align-items` (default `Stretch`).
+    pub fn align_items(&self) -> helix_css::AlignItems {
+        self.reset
+            .flex
+            .as_ref()
+            .map_or_else(Default::default, |f| f.align_items)
+    }
+
+    /// Returns computed `align-self` (default `Auto`).
+    pub fn align_self(&self) -> helix_css::AlignSelf {
+        self.reset
+            .flex
+            .as_ref()
+            .map_or_else(Default::default, |f| f.align_self)
+    }
+
+    /// Returns computed `align-content` (default `Stretch`).
+    pub fn align_content(&self) -> helix_css::AlignContent {
+        self.reset
+            .flex
+            .as_ref()
+            .map_or_else(Default::default, |f| f.align_content)
+    }
+
+    /// Returns computed `row-gap` (default `0px`).
+    pub fn row_gap(&self) -> crate::computed::ComputedLengthPercentage {
+        self.reset
+            .flex
+            .as_ref()
+            .map_or(crate::computed::ComputedLengthPercentage::ZERO, |f| {
+                f.row_gap
+            })
+    }
+
+    /// Returns computed `column-gap` (default `0px`).
+    pub fn column_gap(&self) -> crate::computed::ComputedLengthPercentage {
+        self.reset
+            .flex
+            .as_ref()
+            .map_or(crate::computed::ComputedLengthPercentage::ZERO, |f| {
+                f.column_gap
+            })
+    }
+
+    /// Returns computed insets `[top, right, bottom, left]` (default all `Auto`).
+    pub fn insets(&self) -> &[ComputedLengthPercentageAuto; 4] {
+        self.reset.insets.as_deref().unwrap_or(&AUTO_INSETS)
+    }
+
+    /// Returns computed `z-index` (`None` means `auto`).
+    pub fn z_index(&self) -> Option<i32> {
+        self.reset.z_index
+    }
+
+    /// Returns computed `vertical-align`.
+    pub fn vertical_align(&self) -> ComputedVerticalAlign {
+        self.reset.vertical_align
     }
 }

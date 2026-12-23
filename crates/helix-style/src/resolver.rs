@@ -73,7 +73,7 @@ impl ComputedStyleMap {
 enum WalkFrame {
     Enter {
         node: NodeId,
-        parent_style: ComputedStyle,
+        parent_style: Box<ComputedStyle>,
         depth: usize,
         is_root_elem: bool,
     },
@@ -253,7 +253,7 @@ impl StyleResolver {
 
         let mut stack = vec![WalkFrame::Enter {
             node: doc_elem,
-            parent_style: root_initial,
+            parent_style: Box::new(root_initial),
             depth: 1,
             is_root_elem: true,
         }];
@@ -356,7 +356,7 @@ impl StyleResolver {
                     for child in children {
                         stack.push(WalkFrame::Enter {
                             node: child,
-                            parent_style: computed.clone(),
+                            parent_style: Box::new(computed.clone()),
                             depth: depth + 1,
                             is_root_elem: false,
                         });

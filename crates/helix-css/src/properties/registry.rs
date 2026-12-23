@@ -199,7 +199,11 @@ fn parse_longhand(id: PropertyId, values: &[ComponentValue]) -> Option<ParsedPro
         PropertyId::MarginTop
         | PropertyId::MarginRight
         | PropertyId::MarginBottom
-        | PropertyId::MarginLeft => {
+        | PropertyId::MarginLeft
+        | PropertyId::Top
+        | PropertyId::Right
+        | PropertyId::Bottom
+        | PropertyId::Left => {
             if parts.len() != 1 {
                 return None;
             }
@@ -322,6 +326,94 @@ fn parse_longhand(id: PropertyId, values: &[ComponentValue]) -> Option<ParsedPro
                 "break-spaces" => WhiteSpaceValue::BreakSpaces,
                 _ => return None,
             })
+        }
+        PropertyId::FlexDirection => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::FlexDirection(crate::properties::layout_parse::parse_flex_direction(
+                parts[0],
+            )?)
+        }
+        PropertyId::FlexWrap => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::FlexWrap(crate::properties::layout_parse::parse_flex_wrap(parts[0])?)
+        }
+        PropertyId::FlexGrow | PropertyId::FlexShrink => {
+            if parts.len() != 1 {
+                return None;
+            }
+            let num = parse_number(parts[0])?;
+            if num < 0.0 {
+                return None;
+            }
+            SpecifiedValue::Number(num)
+        }
+        PropertyId::FlexBasis => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::FlexBasis(crate::properties::layout_parse::parse_flex_basis(parts[0])?)
+        }
+        PropertyId::Order => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::Integer(crate::properties::layout_parse::parse_integer(parts[0])?)
+        }
+        PropertyId::JustifyContent => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::JustifyContent(crate::properties::layout_parse::parse_justify_content(
+                parts[0],
+            )?)
+        }
+        PropertyId::AlignItems => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::AlignItems(crate::properties::layout_parse::parse_align_items(
+                parts[0],
+            )?)
+        }
+        PropertyId::AlignSelf => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::AlignSelf(crate::properties::layout_parse::parse_align_self(parts[0])?)
+        }
+        PropertyId::AlignContent => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::AlignContent(crate::properties::layout_parse::parse_align_content(
+                parts[0],
+            )?)
+        }
+        PropertyId::RowGap | PropertyId::ColumnGap => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::LengthPercentage(
+                crate::properties::layout_parse::parse_non_negative_lp(parts[0])?,
+            )
+        }
+        PropertyId::ZIndex => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::ZIndex(crate::properties::layout_parse::parse_z_index(parts[0])?)
+        }
+        PropertyId::VerticalAlign => {
+            if parts.len() != 1 {
+                return None;
+            }
+            SpecifiedValue::VerticalAlign(crate::properties::layout_parse::parse_vertical_align(
+                parts[0],
+            )?)
         }
     };
     Some(ParsedPropertyValue::Specified(specified))
@@ -680,5 +772,9 @@ fn expand_shorthand(
             })?;
             Some(vec![spec(P::BackgroundColor, SpecifiedValue::Color(c))])
         }
+        ShorthandId::Flex => crate::properties::layout_parse::expand_flex_shorthand(&parts),
+        ShorthandId::FlexFlow => crate::properties::layout_parse::expand_flex_flow(&parts),
+        ShorthandId::Gap => crate::properties::layout_parse::expand_gap(&parts),
+        ShorthandId::Inset => crate::properties::layout_parse::expand_inset(&parts),
     }
 }

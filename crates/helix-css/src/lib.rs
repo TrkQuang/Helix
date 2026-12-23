@@ -19,10 +19,12 @@ pub use parser::{
     ComponentValue, Declaration, DeclarationListResult, QualifiedRule, Rule, Stylesheet,
 };
 pub use properties::{
-    contains_var_reference, BorderStyleValue, BorderWidthValue, BoxSizingValue, DisplayValue,
-    ExpandedDeclaration, FontSizeValue, FontWeightValue, LineHeightValue, OverflowValue,
-    ParsedPropertyValue, PositionValue, PropertyId, PropertyMeta, PropertyRegistry, ShorthandId,
-    SizeValue, SpecifiedValue, TextAlignValue, VisibilityValue, WhiteSpaceValue,
+    contains_var_reference, AlignContent, AlignItems, AlignSelf, BorderStyleValue,
+    BorderWidthValue, BoxSizingValue, DisplayValue, ExpandedDeclaration, FlexBasisValue,
+    FlexDirection, FlexWrap, FontSizeValue, FontWeightValue, JustifyContent, LineHeightValue,
+    OverflowValue, ParsedPropertyValue, PositionValue, PropertyId, PropertyMeta, PropertyRegistry,
+    ShorthandId, SizeValue, SpecifiedValue, TextAlignValue, VerticalAlignValue, VisibilityValue,
+    WhiteSpaceValue, ZIndexValue,
 };
 pub use selectors::{
     parse_forgiving_selector_list, parse_selector_list, AnPlusB, AttrCaseSensitivity, AttrOp,

@@ -278,6 +278,15 @@ fn build_reset_style(
         &mut reset.max_height,
     );
 
+    crate::inheritance::layout_apply::apply_layout_reset_props(
+        parent,
+        resolved_specs,
+        elem_font,
+        root_font_px,
+        viewport,
+        &mut reset,
+    );
+
     let margin_ids = [
         PropertyId::MarginTop,
         PropertyId::MarginRight,
@@ -378,18 +387,18 @@ fn build_reset_style(
     reset
 }
 
-enum ResolvedSlot {
+pub(crate) enum ResolvedSlot {
     Wide(CssWideKeyword),
     Specified(SpecifiedValue),
 }
 
-enum Effective<'a> {
+pub(crate) enum Effective<'a> {
     Initial,
     Inherit,
     Value(&'a SpecifiedValue),
 }
 
-fn effective_spec(slot: &ResolvedSlot, id: PropertyId) -> Effective<'_> {
+pub(crate) fn effective_spec(slot: &ResolvedSlot, id: PropertyId) -> Effective<'_> {
     match slot {
         ResolvedSlot::Specified(v) => Effective::Value(v),
         ResolvedSlot::Wide(CssWideKeyword::Initial) => Effective::Initial,

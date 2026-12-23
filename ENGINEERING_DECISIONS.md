@@ -198,3 +198,45 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: Avoids unnecessary DOM ancestor walks and skips irrelevant rules immediately. Making the Bloom filter toggleable on `StyleResolver` allows objective before/after benchmarking on identical workloads.
 - **Trade-offs**: Adds modest rule-indexing work during stylesheet preparation and small fixed Bloom filter state per document walk.
 - **Testing Requirements**: Equivalence tests asserting `RuleIndex` + Bloom filter produce identical matches to brute-force matching, zero-false-negative Bloom filter tests, and release benchmarks comparing Bloom OFF vs ON.
+
+---
+
+## ADR-0013: Separated `BoxTree` and `FragmentTree` Arenas with Intrusive Links
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Coupling layout calculations directly to DOM nodes breaks CSS semantics (`display: none`, anonymous boxes, flex item blockification, split inline elements across wrapped lines) and forces Phase 6 Paint to read mutable layout state.
+- **Relevant Specification**: CSS 2.2 Visual Formatting Model (`https://www.w3.org/TR/CSS22/visuren.html`), CSS Fragmentation Level 3 (`https://www.w3.org/TR/css-break-3/`).
+- **Reference Implementation**: Conceptual separation from Servo Layout 2020 (`BoxTree` → `FragmentTree`) and Ladybird LibWeb (`Layout::Node` → `Paintable`).
+- **Selected Approach**: Two contiguous `helix_core::Arena` trees (`BoxTree` and `FragmentTree`) using intrusive doubly-linked sibling pointers (zero per-node child `Vec` heap allocation). `FragmentTree` supports multiple `Fragment`s referencing a single `BoxId` (e.g., an inline `<span>` wrapped across multiple lines) and exposes an immutable Paint-ready API.
+- **Trade-offs**: Requires maintaining two distinct tree arenas, offset by cleaner invariants, incremental subtree reuse, and zero DOM coupling during painting.
+- **Testing Requirements**: Unit tests for `display: none` skipping, anonymous block generation, flex blockification, multi-fragment wrapped inlines, and full geometry invariants.
+
+---
+
+## ADR-0014: Pluggable `TextMeasurer` Abstraction & `parley` Selected for Phase 6
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Real Unicode text shaping (HarfBuzz/`harfrust`, `ICU4X`, font fallback) brings heavy compile/RAM cost on a 7.63 GB host, while writing a naive shaping engine violates engineering standards.
+- **Relevant Specification**: CSS Inline Layout Level 3, CSS Text Level 3.
+- **Available Approaches**:
+  1. Adopt `cosmic-text` immediately in Phase 5.
+  2. Adopt `parley` immediately in Phase 5.
+  3. Define a pluggable `TextMeasurer` trait in `helix-layout` with deterministic headless metrics (`FixedMetricsTextMeasurer`) for Phase 5, and integrate `parley` in Phase 6 (`helix-paint`).
+- **Selected Approach**: Option 3 (`parley` as Phase 6 candidate).
+- **Reasons**: Keeps Phase 5 zero-external-dep, deterministic, and fast-compiling while designing the exact boundary needed for `parley` (selected over `cosmic-text` for richer web-like inline-box ergonomics and `ICU4X` alignment).
+- **Trade-offs**: Phase 5 does not perform real font loading, kerning, BiDi, or complex-script shaping — explicitly documented as deferred to Phase 6.
+- **Testing Requirements**: Trait-based IFC/whitespace/line-wrap tests covering all `white-space` modes and forced breaks.
+
+---
+
+## ADR-0015: Additive Layout Properties with Boxed Rare-Data Storage in `helix-style::ResetStyle`
+
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Problem**: Phase 5 needs Flexbox (`flex-*`, `order`, `justify-content`, `align-*`, `gap`), positioning (`top`/`right`/`bottom`/`left`/`inset`/`z-index`), and `vertical-align` computed values without bloating every non-flex, static DOM element's `ResetStyle`.
+- **Selected Approach**: Add rare-data `Option<Box<FlexStyle>>` and `Option<Box<[ComputedLengthPercentageAuto; 4]>>` fields plus `z_index: Option<i32>` and `vertical_align: ComputedVerticalAlign` to `ResetStyle`, with ergonomic accessors returning CSS initial values when `None`.
+- **Reasons**: Preserves compact memory footprint for typical block/inline elements (`Option<Box<T>>` is 8 bytes when absent) and keeps all Phase 1–4 APIs 100% backwards-compatible.
+- **Trade-offs**: Elements that explicitly set flex or inset properties pay one small boxed allocation.
+- **Testing Requirements**: Unit tests for all new longhands, shorthands (`flex`, `flex-flow`, `gap`, `inset`), and default accessor values.
