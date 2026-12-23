@@ -8,7 +8,7 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | 1 | Workspace & Core Infrastructure | `helix-core`, `helix-browser` | **Completed** |
 | 2 | HTML Parser | `helix-html` | **Completed (Baseline)** |
 | 3 | DOM Implementation & Events | `helix-dom`, `helix-events` | **Completed (Baseline)** |
-| 4 | CSS Parser & Styling | `helix-css`, `helix-style` | Planned |
+| 4 | CSS Parser & Styling | `helix-css`, `helix-style` | **Completed (Baseline)** |
 | 5 | Layout Engine | `helix-layout` | Planned |
 | 6 | Software Rendering Pipeline | `helix-paint` | Planned |
 | 7 | GPU Acceleration | `helix-gpu` | Planned |
@@ -59,13 +59,15 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
   - DOM Events conformance: **6/6 passed**; HTML<->DOM integration: **3/3 passed**; Regressions: **2/2 passed**; Deterministic mutation/fragment/event fuzzer: **2,500 ops** with zero panics and valid tree invariants.
   - Known gaps explicitly documented in [docs/implementation/dom-and-events.md](docs/implementation/dom-and-events.md).
 
-## Phase 4 — CSS Parser & Styling (`Planned`)
+## Phase 4 — CSS Parser & Styling (`Completed — Baseline with Documented Gaps`)
 - **Target Crates**: `helix-css`, `helix-style`
-- **Scope**: CSS Syntax Level 3 tokenizer and parser, Selectors Level 4 matching (`:is`, `:where`, `:not`, combinators, attributes), specificity, Cascade Level 4 (origin, `!important`, layers, inheritance, `initial`/`inherit`/`unset`/`revert`), computed values, custom properties, basic media queries.
-- **Acceptance Criteria**:
-  - Error recovery skips invalid declarations/rules cleanly per CSS Syntax Level 3.
-  - Passes unit & WPT-derived selector/cascade test suite with exact pass/fail tracking.
-  - User-agent stylesheet supports core HTML elements.
+- **Scope**: DOM-free CSS Syntax Level 3 tokenizer & parser (component values, declarations, `!important`, preserved known/unknown at-rules), Selectors Level 4 AST/specificity & indexed right-to-left matcher + counting ancestor Bloom filter, CSS Color Level 4 (148 named colors, hex, legacy/modern `rgb`/`rgba`/`hsl`/`hsla`), 41 longhand properties + 12 shorthands, CSS Cascade Level 5 (`@layer` normal vs reversed `!important`, inline precedence, `revert`/`revert-layer`), Custom Properties Level 1 (`var()`, fallback, DFS cycles, IACVT, expansion caps), `Rc<InheritedStyle>` sharing, HTML UA stylesheet, and `StyleResolver` DOM integration + CLI (`parse-css`, `inspect-dom`, `compute-style`).
+- **Measured Acceptance Evidence (`2026-12-23`)**:
+  - Zero `unsafe`, zero regex, zero third-party runtime dependencies in both `helix-css` and `helix-style`.
+  - WPT CSS conformance (`tests/fixtures/wpt-css/`, 22 unmodified files at `7ac20d36f2ea5ee9eecc9c6d3f8232bf57b4d191`): 5/5 directly evaluable fixture files pass (17/17 assertions, including 9/9 `layer-important.html` and `rem-unit-root-element.html` after bug fix); 22/22 parse & style with zero panics. Details in [docs/testing/css-conformance.md](docs/testing/css-conformance.md).
+  - Fuzzing & limits: all 8 `CssLimits` verified; 2,500 deterministic CSS fuzz inputs + adversarial custom-property/selector/DOM cases pass with zero panics.
+  - Release benchmarks in `PERFORMANCE.md`: `AncestorBloomFilter` rejected 59,202/63,171 (93.7%) candidates for a **7.35× speedup** (`42.09 ms → 5.73 ms` on 1,085 elements), with **96.1%** `Rc<InheritedStyle>` sharing.
+  - Known gaps explicitly documented in [docs/implementation/css-engine.md](docs/implementation/css-engine.md) and [docs/implementation/style-computation.md](docs/implementation/style-computation.md).
 
 ## Phase 5 — Layout Engine (`Planned`)
 - **Target Crate**: `helix-layout`

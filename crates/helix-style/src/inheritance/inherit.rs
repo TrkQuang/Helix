@@ -20,12 +20,24 @@ use crate::variables::{resolve_custom_properties, substitute_var_references, Cus
 /// and cascaded candidate declarations.
 ///
 /// Returns `(computed_style, inherited_was_shared)`.
-#[allow(clippy::too_many_lines)]
 pub fn compute_style(
     parent: &ComputedStyle,
     root_font_px: f32,
     viewport: Viewport,
     cascaded: &CascadedDeclarations,
+) -> (ComputedStyle, bool) {
+    compute_style_with_root_flag(parent, root_font_px, viewport, cascaded, false)
+}
+
+/// Computes an element's [`ComputedStyle`], using its own computed `font-size` as the `rem`
+/// base for non-`font-size` properties when `is_root_elem` is `true` (CSS Values 4 §6.1.1).
+#[allow(clippy::too_many_lines)]
+pub fn compute_style_with_root_flag(
+    parent: &ComputedStyle,
+    root_font_px: f32,
+    viewport: Viewport,
+    cascaded: &CascadedDeclarations,
+    is_root_elem: bool,
 ) -> (ComputedStyle, bool) {
     let (custom_props, custom_changed) =
         resolve_custom_properties(&parent.inherited.custom_properties, cascaded);
@@ -52,12 +64,17 @@ pub fn compute_style(
         let mut inh = (*parent.inherited).clone();
         inh.custom_properties = custom_props;
 
-        // 1. Resolve `font-size` first (relative to parent font-size).
+        // 1. Resolve `font-size` first (relative to parent font-size; on root, `rem` uses initial 16px).
         if let Some(slot) = resolved_specs.get(&PropertyId::FontSize) {
             inh.font_size =
                 apply_font_size(slot, parent.inherited.font_size, root_font_px, viewport);
         }
         let elem_font = inh.font_size;
+        let effective_root_font = if is_root_elem {
+            elem_font
+        } else {
+            root_font_px
+        };
 
         // 2. Resolve `color` next (so `currentColor` references this element's color).
         if let Some(slot) = resolved_specs.get(&PropertyId::Color) {
@@ -86,7 +103,7 @@ pub fn compute_style(
                 slot,
                 parent.inherited.line_height,
                 elem_font,
-                root_font_px,
+                effective_root_font,
                 viewport,
             );
         }
@@ -121,12 +138,17 @@ pub fn compute_style(
 
     let elem_font = inherited_rc.font_size;
     let elem_color = inherited_rc.color;
+    let effective_root_font = if is_root_elem {
+        elem_font
+    } else {
+        root_font_px
+    };
     let reset = build_reset_style(
         parent,
         &resolved_specs,
         elem_font,
         elem_color,
-        root_font_px,
+        effective_root_font,
         viewport,
     );
 

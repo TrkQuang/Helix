@@ -26,7 +26,7 @@ flowchart LR
     Sec -.-> Dom
 ```
 
-*Note: Active crates as of Phase 3 are `helix-core`, `helix-html`, `helix-events`, `helix-dom`, and `helix-browser`. See ADR-0009 for the acyclic `helix-dom -> helix-html` dependency.*
+*Note: Active crates as of Phase 4 are `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, and `helix-browser`. See ADR-0009 and ADR-0010 for the strictly acyclic dependency graph.*
 
 ## 3. Target Crate Dependency DAG
 
@@ -37,18 +37,18 @@ All crate dependencies flow strictly downward toward `helix-core`. Cyclic depend
 | **L0** | `helix-core` | **Phase 1 (Active)** | Generational arena, interner/atoms, geometry, color, diagnostics, limits, origin, error types | *(none — pure `std`)* |
 | **L1** | `helix-security` | Planned (Phase 11) | Same-origin enforcement, CORS, CSP, sandbox policy | `helix-core` |
 | **L1** | `helix-events` | **Phase 3 (Active)** | Event, EventTargetState, capture/target/bubble dispatch | *(none — pure `std`)* |
-| **L1** | `helix-css` | Planned (Phase 4) | CSS Syntax Level 3 tokenizer, AST, selectors, declarations | `helix-core` |
+| **L1** | `helix-css` | **Phase 4 (Active)** | CSS Syntax Level 3 tokenizer, parser, Selectors 4 AST, Color 4, Property Registry | `helix-core` |
 | **L1** | `helix-storage` | Planned (Phase 10+) | Cookies, localStorage, HTTP cache persistence | `helix-core` |
 | **L2** | `helix-html` | **Phase 2 (Active)** | WHATWG §13.2 tokenizer, entities, `TreeSink`, tree builder, §13.4 fragments | `helix-core` |
 | **L2** | `helix-network` | Planned (Phase 10) | URL handling, HTTP/1.1, HTTP/2, HTTP/3, TLS, compression | `helix-core`, `helix-security` |
 | **L3** | `helix-dom` | **Phase 3 (Active)** | Intrusive arena DOM, `<template>`, mutations, traversal, `TreeSink`, Events | `helix-core`, `helix-events`, `helix-html` |
 | **L3** | `helix-fetch` | Planned (Phase 10) | WHATWG Fetch lifecycle, redirects, CORS checks, caching | `helix-core`, `helix-network`, `helix-security`, `helix-storage` |
-| **L3** | `helix-style` | Planned (Phase 4) | Selector matching, specificity, cascade, inheritance, media queries | `helix-core`, `helix-dom`, `helix-css` |
+| **L4** | `helix-style` | **Phase 4 (Active)** | Selector matching, Bloom filter, Cascade 5, Custom Properties 1, computed styles | `helix-core`, `helix-dom`, `helix-css`, `helix-html` |
 | **L4** | `helix-layout` | Planned (Phase 5) | Box model, block/inline/text, flexbox, grid, positioning, overflow | `helix-core`, `helix-dom`, `helix-style` |
 | **L4** | `helix-js` | Planned (Phase 8–9) | Lexer, parser, AST, bytecode VM, GC, realms, promises, DOM bindings | `helix-core`, `helix-dom`, `helix-events`, `helix-security` |
 | **L5** | `helix-paint` | Planned (Phase 6) | Display list construction, clipping, stacking contexts, software raster | `helix-core`, `helix-layout`, `helix-style` |
 | **L6** | `helix-gpu` | Planned (Phase 7) | GPU-accelerated compositing and frame scheduling via `wgpu` | `helix-core`, `helix-paint` |
-| **L7** | `helix-browser` | **Phase 1–3 (Active)** | Executable CLI (`self-check`, `parse-html`, `parse-fragment`), future UI & broker | `helix-core`, `helix-html`, `helix-events`, `helix-dom` |
+| **L7** | `helix-browser` | **Phase 1–4 (Active)** | Executable CLI (`self-check`, `parse-html`, `parse-fragment`, `parse-css`, `inspect-dom`, `compute-style`) | `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style` |
 
 ## 4. Core Architectural Invariants
 

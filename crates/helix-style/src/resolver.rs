@@ -16,7 +16,7 @@ use crate::cascade::{
 };
 use crate::computed::{ComputedStyle, Viewport};
 use crate::diagnostics::StyleStats;
-use crate::inheritance::compute_style;
+use crate::inheritance::compute_style_with_root_flag;
 use crate::matching::{
     matches_complex_selector, AncestorBloomFilter, ElementStateProvider, NoopStateProvider,
     RuleIndex,
@@ -329,8 +329,13 @@ impl StyleResolver {
                             .saturating_add(inline_parsed.declarations.len() as u32 + 1);
                     }
 
-                    let (computed, shared) =
-                        compute_style(&parent_style, root_font_px, self.viewport, &cascaded);
+                    let (computed, shared) = compute_style_with_root_flag(
+                        &parent_style,
+                        root_font_px,
+                        self.viewport,
+                        &cascaded,
+                        is_root_elem,
+                    );
                     if is_root_elem {
                         root_font_px = computed.font_size();
                     }

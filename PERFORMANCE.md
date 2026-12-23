@@ -82,3 +82,48 @@ dom_parse_html_large     |   98645 B x 100 |   13.1 MB/s | 7178.04 us/doc | node
 ```
 
 *Architectural comparison:* Parsing the identical 98,645 B structured HTML document (8,020 nodes) directly into `helix_dom::Document` (intrusive sibling links, zero per-node child `Vec`) achieved **13.1 MB/s (7,178.04 us/doc)** vs **8.2 MB/s (11,505.02 us/doc)** with Phase 2 `HtmlDocument` (`Vec<NodeId>` per node) — a **+59.8% throughput gain** from eliminating per-node child allocations.
+
+## Measured Phase 4 Baseline (`helix-css` & `helix-style`)
+
+Executed on `2026-12-23` in `--release` profile (same host: 12th Gen Intel Core i5-12500H, 7.63 GB RAM, Windows PowerShell 5.1, `rustc 1.100.1` `stable-x86_64-pc-windows-gnu`).
+
+### `helix-css` Parser Benchmark (`cargo run --release --example css_bench -p helix-css`)
+
+```text
+Helix Engine Phase 4 CSS Parser Benchmark (release)
+===================================================
+1_small_stylesheet         |    104 B x 5000 |  13.57 MB/s |     7.31 us/op |       7310 ns/op | rules=2 diags=0
+2_large_stylesheet         |  66180 B x  100 |   8.73 MB/s |  7231.86 us/op |    7231865 ns/op | rules=400 diags=0
+3_selector_heavy           |  29280 B x  150 |   6.28 MB/s |  4449.95 us/op |    4449952 ns/op | rules=250 diags=0
+4_declaration_heavy        |  20402 B x  300 |  10.59 MB/s |  1837.71 us/op |    1837712 ns/op | rules=1 diags=0
+5_deeply_nested_css        |    191 B x 2000 |  13.18 MB/s |    13.82 us/op |      13824 ns/op | rules=1 diags=0
+10_malformed_recovery      |   4560 B x  500 |  22.85 MB/s |   190.28 us/op |     190280 ns/op | rules=1 diags=3
+
+Struct footprints (std::mem::size_of):
+  Token           : 80 B
+  ComponentValue  : 80 B
+  ComplexSelector : 48 B
+  Declaration     : 72 B
+```
+
+### `helix-style` Style Computation Benchmark (`cargo run --release --example style_bench -p helix-style`)
+
+```text
+Helix Engine Phase 4 Style Computation Benchmark (release)
+==========================================================
+6_custom_properties          |   30 iters |  3750.02 us/doc |     3456 ns/elem | elems=1085 cands=3170 bloom_rej=0 matched=2086 rc_share=52.0%
+7a_matching_bloom_OFF        |   25 iters | 42089.60 us/doc |    38792 ns/elem | elems=1085 cands=63171 bloom_rej=0 matched=2327 rc_share=96.1%
+7b_matching_bloom_ON         |   25 iters |  5727.50 us/doc |     5279 ns/elem | elems=1085 cands=63171 bloom_rej=59202 matched=2327 rc_share=96.1%
+8_full_doc_style             |   25 iters |  5874.81 us/doc |     5415 ns/elem | elems=1085 cands=63171 bloom_rej=59202 matched=2327 rc_share=96.1%
+9_repeated_style_100x        |  100 iters |  5687.66 us/doc |     5242 ns/elem | elems=1085 cands=63171 bloom_rej=59202 matched=2327 rc_share=96.1%
+
+Struct footprints (std::mem::size_of):
+  ComputedStyle   : 176 B
+  InheritedStyle  : 56 B
+  ResetStyle      : 164 B
+```
+
+*Key measured findings:*
+- **Ancestor Bloom Filter impact**: On the 1,085-element document with 153 selector rules, enabling the 64-slot counting `AncestorBloomFilter` rejected **59,202 / 63,171 (93.7%)** descendant candidate rules in O(1), cutting document style time from **42.09 ms → 5.73 ms (7.35× faster)**.
+- **`Rc<InheritedStyle>` sharing**: **96.1%** of elements reused their parent's immutable 56-byte `InheritedStyle` struct with zero allocation (52.0% on the variable-heavy workload).
+- **Memory instrumentation limit**: Exact heap allocation hook counting requires an `unsafe GlobalAlloc` wrapper, which is disallowed by `#![forbid(unsafe_code)]`. No allocation counts are fabricated.

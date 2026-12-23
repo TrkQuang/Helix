@@ -12,6 +12,11 @@
   - DOM Events conformance: `crates/helix-dom/tests/events_conformance.rs`.
   - HTML <-> DOM integration: `crates/helix-dom/tests/html_integration.rs`.
   - Mutation/fragment/event fuzzing & regressions: `crates/helix-dom/tests/fuzz_and_invariants.rs`, `regressions.rs`.
+- **Phase 4 (`helix-css` & `helix-style`)**:
+  - Unit tests in `crates/helix-css/src/` (`tokenizer`, `parser`, `selectors`, `values`, `properties`) and `crates/helix-style/src/` (`matching`, `cascade`, `inheritance`).
+  - DOM <-> Style integration tests: `crates/helix-style/tests/dom_integration.rs`.
+  - WPT CSS conformance harness (22 unmodified vendored files in `tests/fixtures/wpt-css/`): `cargo test -p helix-style --test wpt_css_conformance`.
+  - Security limits (all 8 `CssLimits`) & fuzzing: `crates/helix-css/tests/fuzz_and_limits.rs`, `crates/helix-style/tests/fuzz_and_limits.rs`.
 
 Run all workspace tests with:
 

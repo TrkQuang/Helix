@@ -24,7 +24,8 @@ Helix Engine is an independent, standards-oriented, modular browser engine writt
 | **Phase 1** | Cargo workspace, `helix-core` primitives, `helix-browser` CLI, baseline benchmark | Complete |
 | **Phase 2** | `helix-html` independent tokenizer, entities, `TreeSink`, tree builder, `html5lib-tests`, fuzzing, baseline bench | Complete (Baseline) |
 | **Phase 3** | `helix-dom` intrusive arena DOM + `TreeSink` + fragments, `helix-events` dispatch, WPT fragments, fuzzing | Complete (Baseline) |
-| **Phase 4–13** | CSS, Style, Layout, Paint, GPU, JS VM, Fetch, Security, WPT, Perf | Planned |
+| **Phase 4** | `helix-css` (Syntax 3, Selectors 4, Color 4, Registry), `helix-style` (Matching, Bloom, Cascade 5, Variables 1, DOM resolver) | Complete (Baseline) |
+| **Phase 5–13** | Layout, Paint, GPU, JS VM, Fetch, Security, WPT, Perf | Planned |
 
 See [ROADMAP.md](ROADMAP.md) for measurable acceptance criteria across all 14 phases.
 
@@ -45,7 +46,9 @@ HelixEngine/
 │   ├── helix-events/             # WHATWG DOM §2 Event, EventTargetState, dispatch
 │   ├── helix-html/               # Independent WHATWG §13.2 tokenizer, §13.4 fragments & tree builder
 │   ├── helix-dom/                # Intrusive arena DOM, <template>, TreeSink & Events integration
-│   └── helix-browser/            # CLI shell (`self-check`, `parse-html`, `parse-fragment`)
+│   ├── helix-css/                # DOM-free CSS Syntax 3, Selectors 4, Color 4 & Property Registry
+│   ├── helix-style/              # Matching, Bloom filter, Cascade 5, Variables 1 & StyleResolver
+│   └── helix-browser/            # CLI shell (`self-check`, `parse-html`, `parse-fragment`, `parse-css`, `inspect-dom`, `compute-style`)
 ├── benchmarks/                   # Benchmark documentation & harness notes
 ├── examples/                     # Future runnable examples
 ├── tests/                        # Workspace & future conformance suite notes
@@ -78,11 +81,16 @@ cargo run --bin helix -- info
 cargo run --bin helix -- self-check
 cargo run --bin helix -- parse-html "<!DOCTYPE html><p>Hello &amp; <b>world</b>"
 cargo run --bin helix -- parse-fragment tr "<td>A</td><td>B</td>"
+cargo run --bin helix -- parse-css "div.card > p { color: #ff0088 !important; }"
+cargo run --bin helix -- inspect-dom "<style>p{color:red}</style><p>Hi</p>"
+cargo run --bin helix -- compute-style "<div id='a'><p class='hi'>Hi</p></div>" ":root { --c: #38bdf8; } .hi { color: var(--c); }"
 
 # Run release microbenchmarks
 cargo run --release --example core_bench -p helix-core
 cargo run --release --example html_bench -p helix-html
 cargo run --release --example dom_bench -p helix-dom
+cargo run --release --example css_bench -p helix-css
+cargo run --release --example style_bench -p helix-style
 ```
 
 ## Documentation Index
@@ -93,6 +101,10 @@ cargo run --release --example dom_bench -p helix-dom
 - [PERFORMANCE.md](PERFORMANCE.md) — Host hardware, methodology, budgets, and measured baseline
 - [docs/implementation/html-parser.md](docs/implementation/html-parser.md) — Phase 2 `helix-html` design, `TreeSink` contract, conformance, and gaps
 - [docs/implementation/dom-and-events.md](docs/implementation/dom-and-events.md) — Phase 3 `helix-dom` & `helix-events` design, WPT fragment/template results, and gaps
+- [docs/implementation/css-engine.md](docs/implementation/css-engine.md) — Phase 4 `helix-css` design & deferred features
+- [docs/implementation/style-computation.md](docs/implementation/style-computation.md) — Phase 4 `helix-style` design & CLI commands
+- [docs/research/css-engine-analysis.md](docs/research/css-engine-analysis.md) — Phase 4 specification audit & architecture analysis
+- [docs/testing/css-conformance.md](docs/testing/css-conformance.md) — WPT CSS conformance report (22 vendored files)
 - [docs/research/dom-standard.md](docs/research/dom-standard.md) — WHATWG DOM §4 & §2 Events notes
 - [docs/architecture/risk-register.md](docs/architecture/risk-register.md) — Critical technical risks & mitigations
 - [docs/testing/strategy.md](docs/testing/strategy.md) — Testing, conformance (WPT/Test262), and fuzzing strategy

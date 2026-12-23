@@ -2,7 +2,7 @@
 
 pub mod inherit;
 
-pub use inherit::compute_style;
+pub use inherit::{compute_style, compute_style_with_root_flag};
 
 #[cfg(test)]
 mod tests {
