@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/helix-core",
     "crates/helix-html",
+    "crates/helix-events",
     "crates/helix-browser",
 ]
 
