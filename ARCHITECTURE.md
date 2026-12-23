@@ -26,7 +26,7 @@ flowchart LR
     Sec -.-> Dom
 ```
 
-*Note: Active crates as of Phase 4 are `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, and `helix-browser`. See ADR-0009 and ADR-0010 for the strictly acyclic dependency graph.*
+*Note: Active crates as of Phase 5 are `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout`, and `helix-browser`. See ADR-0009, ADR-0010, and ADR-0013–0015 for the strictly acyclic dependency graph.*
 
 ## 3. Target Crate Dependency DAG
 
@@ -44,11 +44,11 @@ All crate dependencies flow strictly downward toward `helix-core`. Cyclic depend
 | **L3** | `helix-dom` | **Phase 3 (Active)** | Intrusive arena DOM, `<template>`, mutations, traversal, `TreeSink`, Events | `helix-core`, `helix-events`, `helix-html` |
 | **L3** | `helix-fetch` | Planned (Phase 10) | WHATWG Fetch lifecycle, redirects, CORS checks, caching | `helix-core`, `helix-network`, `helix-security`, `helix-storage` |
 | **L4** | `helix-style` | **Phase 4 (Active)** | Selector matching, Bloom filter, Cascade 5, Custom Properties 1, computed styles | `helix-core`, `helix-dom`, `helix-css`, `helix-html` |
-| **L4** | `helix-layout` | Planned (Phase 5) | Box model, block/inline/text, flexbox, grid, positioning, overflow | `helix-core`, `helix-dom`, `helix-style` |
+| **L4** | `helix-layout` | **Phase 5 (Active)** | `BoxTree`, `FragmentTree`, box model, BFC, IFC, text metrics abstraction, Flexbox Level 1, positioning, overflow, intrinsic sizing, incremental layout | `helix-core`, `helix-dom`, `helix-css`, `helix-html`, `helix-style` |
 | **L4** | `helix-js` | Planned (Phase 8–9) | Lexer, parser, AST, bytecode VM, GC, realms, promises, DOM bindings | `helix-core`, `helix-dom`, `helix-events`, `helix-security` |
 | **L5** | `helix-paint` | Planned (Phase 6) | Display list construction, clipping, stacking contexts, software raster | `helix-core`, `helix-layout`, `helix-style` |
 | **L6** | `helix-gpu` | Planned (Phase 7) | GPU-accelerated compositing and frame scheduling via `wgpu` | `helix-core`, `helix-paint` |
-| **L7** | `helix-browser` | **Phase 1–4 (Active)** | Executable CLI (`self-check`, `parse-html`, `parse-fragment`, `parse-css`, `inspect-dom`, `compute-style`) | `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style` |
+| **L7** | `helix-browser` | **Phase 1–5 (Active)** | Executable CLI (`self-check`, `parse-html`, `parse-fragment`, `parse-css`, `inspect-dom`, `compute-style`, `layout`, `inspect-layout`) | `helix-core`, `helix-html`, `helix-events`, `helix-dom`, `helix-css`, `helix-style`, `helix-layout` |
 
 ## 4. Core Architectural Invariants
 

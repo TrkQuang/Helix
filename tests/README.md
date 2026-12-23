@@ -17,6 +17,11 @@
   - DOM <-> Style integration tests: `crates/helix-style/tests/dom_integration.rs`.
   - WPT CSS conformance harness (22 unmodified vendored files in `tests/fixtures/wpt-css/`): `cargo test -p helix-style --test wpt_css_conformance`.
   - Security limits (all 8 `CssLimits`) & fuzzing: `crates/helix-css/tests/fuzz_and_limits.rs`, `crates/helix-style/tests/fuzz_and_limits.rs`.
+- **Phase 5 (`helix-layout`)**:
+  - Unit tests in `crates/helix-layout/src/` (`fragment_tree`, `layout::margin_collapse`, `text::whitespace`).
+  - Core layout integration suites: `box_tree_and_model.rs`, `bfc_and_ifc.rs`, `flexbox.rs`, `positioning_and_incremental.rs`.
+  - WPT Layout conformance harness (24 unmodified vendored files in `tests/fixtures/wpt-layout/`): `cargo test -p helix-layout --test wpt_layout_conformance`.
+  - Security limits (all 8 `LayoutLimits`) & deterministic fuzzing (240 cases + 400-deep nesting): `crates/helix-layout/tests/fuzz_and_limits.rs`.
 
 Run all workspace tests with:
 

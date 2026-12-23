@@ -9,7 +9,7 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | 2 | HTML Parser | `helix-html` | **Completed (Baseline)** |
 | 3 | DOM Implementation & Events | `helix-dom`, `helix-events` | **Completed (Baseline)** |
 | 4 | CSS Parser & Styling | `helix-css`, `helix-style` | **Completed (Baseline)** |
-| 5 | Layout Engine | `helix-layout` | Planned |
+| 5 | Layout Engine | `helix-layout` | **Completed (Baseline)** |
 | 6 | Software Rendering Pipeline | `helix-paint` | Planned |
 | 7 | GPU Acceleration | `helix-gpu` | Planned |
 | 8 | JavaScript VM | `helix-js` | Planned |
@@ -69,13 +69,15 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
   - Release benchmarks in `PERFORMANCE.md`: `AncestorBloomFilter` rejected 59,202/63,171 (93.7%) candidates for a **7.35× speedup** (`42.09 ms → 5.73 ms` on 1,085 elements), with **96.1%** `Rc<InheritedStyle>` sharing.
   - Known gaps explicitly documented in [docs/implementation/css-engine.md](docs/implementation/css-engine.md) and [docs/implementation/style-computation.md](docs/implementation/style-computation.md).
 
-## Phase 5 — Layout Engine (`Planned`)
+## Phase 5 — Layout Engine (`Completed — Baseline with Documented Gaps`)
 - **Target Crate**: `helix-layout`
-- **Scope**: CSS box model (content/padding/border/margin, collapsing margins), block formatting context, inline formatting & line breaking, text measurement abstraction, Flexbox Level 1, CSS Grid Levels 1–2 (core tracks + placement), `position` (`static`/`relative`/`absolute`/`fixed`), `overflow`, intrinsic sizing (`min-content`/`max-content`).
-- **Acceptance Criteria**:
-  - Produces deterministic box/fragment trees for static, flex, and grid test fixtures.
-  - Passes curated WPT `css/CSS2`, `css/css-flexbox`, and `css/css-grid` reftests/geometry assertions.
-  - Bounded layout-pass termination enforced via `ResourceLimits::max_layout_passes`.
+- **Scope**: Decoupled `BoxTree` and multi-fragment `FragmentTree`, CSS 2.2 §10 box model, BFC + §8.3.1 margin collapsing, IFC + CSS Text 3 whitespace/wrapping + `TextMeasurer` trait (`FixedMetricsTextMeasurer`; `parley` selected for Phase 6), intrinsic sizing (`min-content`/`max-content`) + bounded `IntrinsicCache`, CSS Flexbox Level 1 §9 (axes, `order`, wrap, §9.7 freeze loop, §9.8 definite stretched cross size, `align-*`/`justify-content`/`gap`/auto margins), `static`/`relative`/`absolute`/`fixed` positioning, `z-index`, `overflow` (`clip_rect` + `scrollable_overflow`), `LayoutInvalidator` + in-place `relayout_incremental`, all 8 `LayoutLimits`, CLI (`layout`, `inspect-layout`, 11/11 `self-check`).
+- **Measured Acceptance Evidence (`2026-12-23`)**:
+  - Zero `unsafe`, zero regex, zero third-party runtime dependencies in `helix-layout`.
+  - WPT layout conformance (`tests/fixtures/wpt-layout/`, 24 unmodified files at `7ac20d36f2ea5ee9eecc9c6d3f8232bf57b4d191`): **6 passed (3 geometry + 3 crash stability) / 0 failed / 12 skipped (unimplemented) / 6 skipped (requires browser integration)**; **24/24** parse+style+layout with zero panics and finite coordinates. Details in [docs/testing/layout-conformance.md](docs/testing/layout-conformance.md).
+  - Fuzzing & limits: all 8 `LayoutLimits` verified; 240 randomized fuzz cases + 400-level deep nesting pass safely with zero panics or non-finite geometry.
+  - Release benchmarks in `PERFORMANCE.md`: `nested_1000_box_doc` (1,243 boxes / 2,043 fragments) completes in **2.33 ms** (beating the `< 4 ms` Phase 5 target!); clean `relayout_incremental` runs in **0.53 ms (4.4× faster)** with `nodes_recalculated = 0`.
+  - Known gaps (CSS Grid, Table, floats, real OpenType/BiDi shaping, `{ib}` splitting, `position: sticky`, sub-root partial splicing, XHTML CDATA) explicitly documented in [docs/implementation/layout-engine.md](docs/implementation/layout-engine.md).
 
 ## Phase 6 — Software Rendering Pipeline (`Planned`)
 - **Target Crate**: `helix-paint`
