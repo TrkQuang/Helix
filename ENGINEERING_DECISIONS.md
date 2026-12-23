@@ -544,3 +544,51 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: Real interactive web behavior with fail-closed security and zero fake DOM appending.
 - **Trade-offs**: Full cookie jar, streaming bodies, and `document.open()` replacement remain deferred to later phases.
 - **Testing Requirements**: GET/POST/JSON/`ArrayBuffer` fetch tests, `AbortController` pre-abort and in-flight abort tests, SOP/CORS allow & reject tests, `document.write()` insertion-point ordering tests, nested depth cap tests, and navigation cancellation during paused external script load.
+
+---
+
+## ADR-0037: Independent `helix-security` Crate for Origin/Site, CORS, CSP (via `ring`), PNA & Mixed Content
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: Security policy logic (origin/site matching, CORS preflight/ACEH/credentials/redirects, CSP Level 3 hashing/enforcement, Private Network Access IP checks, Mixed Content, renderer capabilities) was scattered or absent across `helix-network` and `helix-runtime`.
+- **Selected Approach**: Create zero-`unsafe` (`#![forbid(unsafe_code)]`), zero-regex `crates/helix-security` depending only on `helix-core`, `url = "2"`, and `ring = "0.17"` (already in `Cargo.lock`, zero custom cryptography). Keep `helix-security` independent of DOM/JS/network transport so both broker and renderer worker can enforce identical policies.
+- **Reasons**: Single auditable source of truth for security decisions, zero new crypto dependencies, clean acyclic DAG.
+- **Trade-offs**: `registrable_domain` uses a curated multi-label PSL subset until full PSL ingestion is justified.
+- **Testing Requirements**: Unit/conformance tests for opaque/`about:blank`/`blob:`/`file://`, schemeful same-site, IPv4-mapped IPv6 PNA checks, CORS preflight/ACEH/credentials/redirect tainting, CSP nonce/SHA-256/eval/report-only, and vendored WPT security fixtures.
+
+---
+
+## ADR-0038: Zero-Unsafe Hand-Audited Binary IPC Protocol (`helix-ipc`, `HLXI` v1)
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: Adding a general-purpose reflection/deserialization framework (`serde`/`bincode`) increases supply-chain and parser-DoS surface when reading untrusted messages from a compromised renderer process.
+- **Selected Approach**: Implement a minimal, explicit little-endian framed binary protocol (`HLXI` magic, `u16` version 1, `u32` length prefix) inside `#![forbid(unsafe_code)]` `crates/helix-ipc`. Validate magic, version, and `length <= IpcLimits::max_message_bytes` strictly **before** allocating any buffer, forbid trailing bytes, bound headers/strings/bodies, and enforce `CorrelationTracker` + `BrokerCapabilityGate`.
+- **Reasons**: Tiny attack surface, zero extra dependencies, immune to `u32::MAX` length-prefix OOM attacks, and trivial to fuzz deterministically.
+- **Trade-offs**: Adding new IPC message fields requires updating explicit encoder/decoder arms.
+- **Testing Requirements**: Roundtrip tests for all variants, malformed/truncated/trailing/huge-length rejection tests, 1,000-case deterministic byte fuzzer, and capability denial tests.
+
+---
+
+## ADR-0039: Brokered Out-of-Process `helix renderer-worker` with Crash Recovery
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: In single-process mode, any renderer hang, memory spike, or compromise shares the OS process with user chrome, network sockets, and filesystem privileges.
+- **Selected Approach**: Add a `helix renderer-worker` subcommand (keeping `#![forbid(unsafe_code)]` in `helix-browser`) communicating exclusively over piped `stdin`/`stdout` via `helix-ipc`, managed by `RendererProcessHost` in `helix-sandbox`. The worker never creates `ResourceLoader`, opens sockets, or reads files; every fetch goes through `BrokerCapabilityGate`. Detect crashes on EOF/exit and support clean `recover()`.
+- **Reasons**: Establishes real OS process isolation, verifiable PID separation, and crash resilience without bloating the interactive window with premature multi-process GPU texture sharing on 8 GB hosts.
+- **Trade-offs**: Full tab-per-process compositing for the interactive `winit` window remains a follow-up milestone.
+- **Testing Requirements**: Live spawn test (`worker_pid != browser_pid`), HTML/JS IPC roundtrip, unauthorized `file://` fetch denial at broker, real OS process kill + `recover()` verification, and release OS memory comparison.
+
+---
+
+## ADR-0040: Isolated `crates/helix-sandbox` (`#![deny(unsafe_code)]`) for Windows OS-Level Sandbox
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: Enforcing Windows OS-level Job Objects, `SetProcessMitigationPolicy`, `CreateRestrictedToken`, and `GetProcessMemoryInfo` requires Win32 FFI (`windows-sys 0.61.2`), which cannot run under `#![forbid(unsafe_code)]`.
+- **Selected Approach**: Isolate **all** Win32 FFI inside a single dedicated crate `crates/helix-sandbox` configured with `unsafe_code = "deny"`, using `#[allow(unsafe_code)]` with explicit `// SAFETY:` comments solely around minimal audited Win32 calls wrapped in RAII `OwnedHandle`. Keep all 18 other workspace crates strictly `#![forbid(unsafe_code)]`. Report every active/inactive mitigation truthfully in `SandboxEnforcementReport` (explicitly marking `appcontainer_active: false`).
+- **Reasons**: Preserves maximum memory safety across the entire engine while delivering real, OS-enforced Job Object limits (memory cap, `ActiveProcessLimit = 1`, `KILL_ON_JOB_CLOSE`, UI restrictions) and process mitigations on Windows.
+- **Trade-offs**: Full Windows AppContainer profile provisioning (kernel ACLs for network/filesystem + inherited pipe SIDs) is documented honestly as deferred rather than faked.
+- **Testing Requirements**: Real Windows OS enforcement test proving child-process spawn fails inside the sandbox Job Object, handle cleanup tests, and honest `SandboxEnforcementReport` verification.
