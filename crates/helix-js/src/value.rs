@@ -37,6 +37,8 @@ pub enum JsValue {
     Function(String),
     /// Opaque symbol summary (description if known).
     Symbol(String),
+    /// Raw binary bytes serialized as an ECMAScript `ArrayBuffer`.
+    Bytes(Vec<u8>),
 }
 
 impl JsValue {
@@ -69,6 +71,7 @@ impl JsValue {
                 }
             }
             Self::Symbol(desc) => format!("Symbol({desc})"),
+            Self::Bytes(bytes) => format!("[ArrayBuffer {} bytes]", bytes.len()),
         }
     }
 
