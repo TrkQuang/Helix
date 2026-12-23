@@ -288,6 +288,9 @@ mod tests {
         assert_eq!(doc.get_elements_by_class_name(div, "hero lead"), vec![p]);
         assert_eq!(doc.text_content(p), "Hello DOM");
         assert_eq!(doc.children_rev(p).collect::<Vec<_>>(), vec![span, t1]);
-        assert_eq!(doc.ancestors(span).collect::<Vec<_>>(), vec![p, div, doc.root()]);
+        assert_eq!(
+            doc.ancestors(span).collect::<Vec<_>>(),
+            vec![p, div, doc.root()]
+        );
     }
 }

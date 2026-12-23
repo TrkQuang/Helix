@@ -160,13 +160,12 @@ impl Document {
             self.interner.intern(local_name)
         };
         let prefix_atom = prefix.map(|p| self.interner.intern(p));
-        let template_contents = if namespace == Namespace::Html
-            && local_name.eq_ignore_ascii_case("template")
-        {
-            Some(self.alloc_node(NodeKind::DocumentFragment, self.inert_template_doc_id)?)
-        } else {
-            None
-        };
+        let template_contents =
+            if namespace == Namespace::Html && local_name.eq_ignore_ascii_case("template") {
+                Some(self.alloc_node(NodeKind::DocumentFragment, self.inert_template_doc_id)?)
+            } else {
+                None
+            };
         let id = self.alloc_node(
             NodeKind::Element(ElementData {
                 local_name: name_atom,

@@ -11,8 +11,13 @@ pub trait ListenerStore<T> {
     fn snapshot_listeners(&self, target: T, event_type: &str) -> Vec<ListenerEntry>;
 
     /// Checks whether the listener is still registered (not removed during dispatch).
-    fn is_listener_active(&self, target: T, event_type: &str, id: ListenerId, capture: bool)
-        -> bool;
+    fn is_listener_active(
+        &self,
+        target: T,
+        event_type: &str,
+        id: ListenerId,
+        capture: bool,
+    ) -> bool;
 
     /// Removes a `once` listener immediately before its callback executes.
     fn remove_once_listener(&mut self, target: T, event_type: &str, id: ListenerId, capture: bool);

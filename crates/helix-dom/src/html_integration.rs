@@ -59,11 +59,7 @@ impl TreeSink for Document {
         self.alloc_node(NodeKind::Comment(data.to_owned()), self.id)
     }
 
-    fn append_node(
-        &mut self,
-        parent: Self::Handle,
-        child: Self::Handle,
-    ) -> Result<(), HelixError> {
+    fn append_node(&mut self, parent: Self::Handle, child: Self::Handle) -> Result<(), HelixError> {
         self.link_before_raw(parent, child, None);
         Ok(())
     }
@@ -188,12 +184,18 @@ impl Document {
     ) -> Result<NodeId, DomError> {
         let (ns, name) = self
             .element_name(context_elem)
-            .ok_or(DomError::NotSupportedError("context node must be an element"))?;
+            .ok_or(DomError::NotSupportedError(
+                "context node must be an element",
+            ))?;
         let ctx = FragmentContext::new(name, ns);
-        let res = parse_html_fragment_standalone(&ctx, html, ParseOptions {
-            limits: self.limits,
-            ..ParseOptions::default()
-        });
+        let res = parse_html_fragment_standalone(
+            &ctx,
+            html,
+            ParseOptions {
+                limits: self.limits,
+                ..ParseOptions::default()
+            },
+        );
         if let Some(err) = res.aborted {
             return Err(DomError::LimitExceeded(err));
         }
