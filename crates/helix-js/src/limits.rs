@@ -36,6 +36,20 @@ pub struct JsRuntimeLimits {
     pub max_execution_nesting: usize,
     /// Hard maximum console / diagnostic output bytes retained per document. Default: `256 KiB`.
     pub max_output_bytes: usize,
+    /// Hard maximum recursive DOM mutation depth. Default: `64`.
+    pub max_dom_mutation_depth: usize,
+    /// Hard maximum total event listeners registered per document. Default: `4_096`.
+    pub max_event_listeners: usize,
+    /// Hard maximum nested `dispatchEvent` depth. Default: `32`.
+    pub max_event_dispatch_depth: usize,
+    /// Hard maximum pending timers (`setTimeout` / `setInterval`) per document. Default: `1_024`.
+    pub max_pending_timers: usize,
+    /// Hard maximum queued `MutationRecord` entries per document. Default: `10_000`.
+    pub max_mutation_records: usize,
+    /// Hard maximum JS `fetch()` requests initiated per document. Default: `128`.
+    pub max_fetch_requests: usize,
+    /// Hard maximum nested `document.write()` re-entrancy depth. Default: `16`.
+    pub max_document_write_depth: usize,
 }
 
 impl Default for JsRuntimeLimits {
@@ -51,6 +65,13 @@ impl Default for JsRuntimeLimits {
             max_scripts_per_document: 64,
             max_execution_nesting: 16,
             max_output_bytes: 256 * 1024,
+            max_dom_mutation_depth: 64,
+            max_event_listeners: 4_096,
+            max_event_dispatch_depth: 32,
+            max_pending_timers: 1_024,
+            max_mutation_records: 10_000,
+            max_fetch_requests: 128,
+            max_document_write_depth: 16,
         }
     }
 }
@@ -110,6 +131,125 @@ impl JsRuntimeLimits {
                 format!(
                     "pending jobs {count} exceeds max_pending_jobs ({})",
                     self.max_pending_jobs
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validates DOM mutation depth against `max_dom_mutation_depth`.
+    ///
+    /// # Errors
+    /// Returns [`JsErrorKind::LimitExceeded`] when exceeded.
+    pub fn check_dom_mutation_depth(&self, depth: usize) -> Result<(), JsError> {
+        if depth > self.max_dom_mutation_depth {
+            return Err(JsError::new(
+                JsErrorKind::LimitExceeded,
+                format!(
+                    "DOM mutation depth {depth} exceeds max_dom_mutation_depth ({})",
+                    self.max_dom_mutation_depth
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validates total event listener count against `max_event_listeners`.
+    ///
+    /// # Errors
+    /// Returns [`JsErrorKind::LimitExceeded`] when exceeded.
+    pub fn check_event_listeners(&self, count: usize) -> Result<(), JsError> {
+        if count > self.max_event_listeners {
+            return Err(JsError::new(
+                JsErrorKind::LimitExceeded,
+                format!(
+                    "event listeners {count} exceeds max_event_listeners ({})",
+                    self.max_event_listeners
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validates nested `dispatchEvent` depth against `max_event_dispatch_depth`.
+    ///
+    /// # Errors
+    /// Returns [`JsErrorKind::LimitExceeded`] when exceeded.
+    pub fn check_event_dispatch_depth(&self, depth: usize) -> Result<(), JsError> {
+        if depth > self.max_event_dispatch_depth {
+            return Err(JsError::new(
+                JsErrorKind::LimitExceeded,
+                format!(
+                    "event dispatch depth {depth} exceeds max_event_dispatch_depth ({})",
+                    self.max_event_dispatch_depth
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validates pending timer count against `max_pending_timers`.
+    ///
+    /// # Errors
+    /// Returns [`JsErrorKind::LimitExceeded`] when exceeded.
+    pub fn check_pending_timers(&self, count: usize) -> Result<(), JsError> {
+        if count > self.max_pending_timers {
+            return Err(JsError::new(
+                JsErrorKind::LimitExceeded,
+                format!(
+                    "pending timers {count} exceeds max_pending_timers ({})",
+                    self.max_pending_timers
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validates queued mutation records count against `max_mutation_records`.
+    ///
+    /// # Errors
+    /// Returns [`JsErrorKind::LimitExceeded`] when exceeded.
+    pub fn check_mutation_records(&self, count: usize) -> Result<(), JsError> {
+        if count > self.max_mutation_records {
+            return Err(JsError::new(
+                JsErrorKind::LimitExceeded,
+                format!(
+                    "mutation records {count} exceeds max_mutation_records ({})",
+                    self.max_mutation_records
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validates document `fetch()` count against `max_fetch_requests`.
+    ///
+    /// # Errors
+    /// Returns [`JsErrorKind::LimitExceeded`] when exceeded.
+    pub fn check_fetch_requests(&self, count: usize) -> Result<(), JsError> {
+        if count > self.max_fetch_requests {
+            return Err(JsError::new(
+                JsErrorKind::LimitExceeded,
+                format!(
+                    "fetch requests {count} exceeds max_fetch_requests ({})",
+                    self.max_fetch_requests
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validates `document.write()` nesting depth against `max_document_write_depth`.
+    ///
+    /// # Errors
+    /// Returns [`JsErrorKind::LimitExceeded`] when exceeded.
+    pub fn check_document_write_depth(&self, depth: usize) -> Result<(), JsError> {
+        if depth > self.max_document_write_depth {
+            return Err(JsError::new(
+                JsErrorKind::LimitExceeded,
+                format!(
+                    "document.write depth {depth} exceeds max_document_write_depth ({})",
+                    self.max_document_write_depth
                 ),
             ));
         }

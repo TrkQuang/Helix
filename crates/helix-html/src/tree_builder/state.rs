@@ -60,6 +60,8 @@ pub struct BuilderState<S: TreeSink> {
     pub skip_next_newline: bool,
     /// Optional fragment parsing context element (`Some` during §13.4 fragment parsing).
     pub fragment_context: Option<FragmentContext>,
+    /// Set when a non-fragment HTML `<script>` element closes outside `<template>`.
+    pub completed_script: Option<S::Handle>,
 }
 
 /// Target location computed for inserting a node or text run.
@@ -96,6 +98,7 @@ impl<S: TreeSink> BuilderState<S> {
             pending_table_chars: String::new(),
             skip_next_newline: false,
             fragment_context: None,
+            completed_script: None,
         }
     }
 

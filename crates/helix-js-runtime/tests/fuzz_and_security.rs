@@ -39,6 +39,7 @@ fn enforces_all_ten_js_runtime_limits_and_classifications() {
         max_scripts_per_document: 3,
         max_execution_nesting: 1,
         max_output_bytes: 256,
+        ..JsRuntimeLimits::default()
     };
 
     assert!(lim.check_script_bytes(65).is_err());
@@ -121,10 +122,13 @@ fn stops_infinite_loops_unbounded_promises_oom_and_deep_recursion() {
             ScriptKind::Classic,
         )
         .unwrap_err();
-    assert!(matches!(
-        oom.kind,
-        JsErrorKind::MemoryLimitExceeded | JsErrorKind::Timeout
-    ));
+    assert!(
+        matches!(
+            oom.kind,
+            JsErrorKind::MemoryLimitExceeded | JsErrorKind::Timeout
+        ),
+        "oom err={oom}"
+    );
 
     // Deep recursion stack overflow on a clean realm so prior OOM globals don't mask StackOverflow.
     let mut stack_realm = JsRealm::new(JsRuntimeLimits {

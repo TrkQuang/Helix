@@ -60,6 +60,18 @@ impl BoxTree {
         self.arena.len() * std::mem::size_of::<LayoutBox>()
     }
 
+    /// Updates each live box's [`ComputedStyle`] in place from `styles` without
+    /// rebuilding geometry (used for paint-only `StyleAndPaint` invalidation).
+    pub fn refresh_styles(&mut self, doc: &Document, styles: &ComputedStyleMap) {
+        for (_idx, layout_box) in self.arena.iter_mut() {
+            if let Some(node_id) = layout_box.dom_node {
+                if let Some(next_style) = styles.get(doc, node_id) {
+                    layout_box.style = next_style.clone();
+                }
+            }
+        }
+    }
+
     /// Builds a CSS Box Tree from `doc` and `styles`, skipping `display: none` subtrees,
     /// inserting anonymous block boxes for mixed block+inline siblings (CSS 2.2 §9.2.1.1),
     /// and blockifying children of flex containers (CSS Flexbox Level 1 §4).

@@ -2,7 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
+use helix_core::SecurityOrigin;
+
 use crate::error::NetworkError;
+use crate::http::HttpHeader;
 use crate::url_util::HelixUrl;
 
 /// Controls whether and where `file://` URLs are allowed to read local files.
@@ -138,6 +141,93 @@ pub fn validate_subresource_url(
         )));
     }
     policy.validate_url(resource_url)
+}
+
+/// Returns `true` for Fetch Standard forbidden request headers that JS must not override.
+pub fn is_forbidden_request_header(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with("proxy-") || lower.starts_with("sec-") {
+        return true;
+    }
+    matches!(
+        lower.as_str(),
+        "accept-charset"
+            | "accept-encoding"
+            | "access-control-request-headers"
+            | "access-control-request-method"
+            | "connection"
+            | "content-length"
+            | "cookie"
+            | "cookie2"
+            | "date"
+            | "dnt"
+            | "expect"
+            | "host"
+            | "keep-alive"
+            | "origin"
+            | "referer"
+            | "te"
+            | "trailer"
+            | "transfer-encoding"
+            | "upgrade"
+            | "via"
+    )
+}
+
+/// Validates a JS `fetch()` target URL against the document URL and active [`SchemePolicy`].
+///
+/// # Errors
+/// Returns [`NetworkError::SecurityBlocked`] or [`NetworkError::UnsupportedScheme`].
+pub fn validate_js_fetch_request(
+    document_url: &HelixUrl,
+    target_url: &HelixUrl,
+    policy: &SchemePolicy,
+) -> Result<(), NetworkError> {
+    if document_url.is_http_or_https() && target_url.is_file() {
+        return Err(NetworkError::SecurityBlocked(format!(
+            "remote document '{document_url}' cannot fetch file:// '{target_url}'"
+        )));
+    }
+    if document_url.is_about_blank() && target_url.is_file() {
+        return Err(NetworkError::SecurityBlocked(String::from(
+            "about:blank cannot fetch local file:// resources",
+        )));
+    }
+    if !target_url.is_http_or_https() && !target_url.is_about_blank() && !target_url.is_file() {
+        return Err(NetworkError::UnsupportedScheme(
+            target_url.scheme().to_owned(),
+        ));
+    }
+    policy.validate_url(target_url)
+}
+
+/// Enforces Same-Origin Policy + explicit CORS `Access-Control-Allow-Origin` on JS `fetch()` responses.
+///
+/// # Errors
+/// Returns [`NetworkError::SecurityBlocked`] when a cross-origin response omits a matching ACAO header.
+pub fn validate_js_fetch_cors_response(
+    doc_origin: &SecurityOrigin,
+    resp_origin: &SecurityOrigin,
+    resp_headers: &[HttpHeader],
+) -> Result<(), NetworkError> {
+    if doc_origin == resp_origin {
+        return Ok(());
+    }
+    let doc_ser = doc_origin.serialize();
+    let allowed = resp_headers
+        .iter()
+        .find(|h| h.name.eq_ignore_ascii_case("access-control-allow-origin"))
+        .map(|h| h.value.trim());
+    match allowed {
+        Some("*") => Ok(()),
+        Some(v) if doc_ser != "null" && v.eq_ignore_ascii_case(&doc_ser) => Ok(()),
+        Some(v) => Err(NetworkError::SecurityBlocked(format!(
+            "CORS blocked: Access-Control-Allow-Origin '{v}' does not match origin '{doc_ser}'"
+        ))),
+        None => Err(NetworkError::SecurityBlocked(format!(
+            "CORS blocked: missing Access-Control-Allow-Origin header for origin '{doc_ser}'"
+        ))),
+    }
 }
 
 #[cfg(test)]

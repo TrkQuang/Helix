@@ -10,7 +10,7 @@ use crate::parser::rule::{QualifiedRule, Rule};
 use crate::tokenizer::{TokenKind, Tokenizer};
 
 /// A parsed CSS stylesheet with bounded diagnostics and optional fatal limit error.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Stylesheet {
     /// Parsed top-level rules in source order.
     pub rules: Vec<Rule>,

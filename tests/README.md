@@ -43,6 +43,12 @@
   - `helix-js-bindings`: `tests/bindings_and_console.rs` (4 tests: conversions, host calls/exceptions, generational handle limits/disposal, cycle-safe `console`).
   - `helix-js-runtime`: `tests/runtime_lifecycle.rs` (3 tests) + `tests/fuzz_and_security.rs` (3 tests: all 10 `JsRuntimeLimits`, infinite loops/Promise spin/OOM/stack overflow, 220 fuzz cases, 50× context recycle, cross-thread cancel).
   - `helix-runtime`: `tests/js_integration.rs` (2 tests: classic/defer order, module boundary, 404/remote→`file://` script blocks, 10× repeated navigation isolation, stale cancel).
+- **Phase 10 (DOM–JS & Web APIs)**:
+  - `helix-js-bindings`: `tests/webidl_foundation.rs` (Web IDL conversions, `DOMException`, generational handle interning).
+  - `helix-html`: `tests/incremental_parser.rs` (2 tests: pause at `</script>`, cursor splice, `<template><script>`, byte cap, cancel).
+  - `helix-network`: `tests/fetch_post_and_cors.rs` (1 test: POST echo, forbidden headers, `file://` block, CORS allow/reject).
+  - `helix-js-runtime`: `dom_wrappers_identity` (2), `dom_manipulation_and_queries` (2), `dom_events_js` (2), `window_location_navigator` (1), `cssom_and_invalidation` (1), `timers_and_event_loop` (2), `mutation_observer` (2), `phase10_fuzz_and_limits` (2), `wpt_dom_conformance` (14 unmodified vendored WPT files in `tests/fixtures/wpt-dom/` — 351 pass / 129 fail / 0 skip / 4 file_errors).
+  - `helix-runtime`: `js_dom_events_integration` (1), `fetch_and_abort` (1), `parser_script_reentrancy` (2), `real_website_integration` (1).
 
 Run all workspace tests with:
 

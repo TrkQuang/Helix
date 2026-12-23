@@ -479,8 +479,21 @@ impl ApplicationHandler<WakeEvent> for HelixWindowApp {
         }
     }
 
+    fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
+        let ran = self.runtime.poll_timers();
+        if ran > 0 && self.runtime.scheduler.needs_redraw() {
+            if let Some(ref w) = self.window {
+                w.request_redraw();
+            }
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        event_loop.set_control_flow(ControlFlow::Wait);
+        if let Some(deadline) = self.runtime.next_timer_deadline() {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
+        } else {
+            event_loop.set_control_flow(ControlFlow::Wait);
+        }
     }
 }
 

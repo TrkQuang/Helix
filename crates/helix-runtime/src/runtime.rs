@@ -1,23 +1,27 @@
 //! Top-level [`BrowserRuntime`] orchestrating navigation, document lifecycle,
 //! CSS loading, input dispatch, hit testing, scrolling, frame scheduling, and Chrome UI.
 
+use std::cell::{Ref, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use helix_core::{Color, OriginGenerator, Point, Rect, Size};
 use helix_css::Stylesheet;
 use helix_dom::{Document, NodeId};
 use helix_events::{Event, EventInit};
+use helix_html::{IncrementalHtmlParser, ParseStep};
 use helix_js::JsValue;
 use helix_js_bindings::ConsoleEntry;
 use helix_js_runtime::{
-    discover_scripts, DiscoveredScript, DocumentJsRuntime, JsDiagnostic, JsDiagnosticKind,
-    ScriptExecutionMode,
+    classify_script_element, DiscoveredScript, DocumentJsRuntime, JsDiagnostic, JsDiagnosticKind,
+    NativeEventInit, PendingNavigationCommand, ScriptExecutionMode,
 };
 use helix_layout::{LayoutEngine, LayoutOutput};
 use helix_network::{
-    FetchEvent, FetchRequest, HelixUrl, HttpMethod, NetworkError, ResourceKind, ResourceLoader,
-    SchemePolicy, WakeCallback,
+    validate_js_fetch_cors_response, validate_js_fetch_request, FetchEvent, FetchOptions,
+    FetchRequest, HelixUrl, HttpMethod, NetworkError, ResourceKind, ResourceLoader, SchemePolicy,
+    WakeCallback,
 };
 use helix_paint::{
     BorderRadii, ClipRegion, DisplayItem, DisplayList, DisplayListBuilder, PaintCommand,
@@ -98,9 +102,10 @@ struct PendingScript {
 }
 
 struct ActiveDocumentData {
-    doc: Document,
+    doc: Rc<RefCell<Document>>,
     html_url: HelixUrl,
     stylesheet_sources: Vec<String>,
+    parsed_stylesheets: Vec<Stylesheet>,
     styles: Option<ComputedStyleMap>,
     layout: Option<LayoutOutput>,
     content_display_list: Option<DisplayList>,
@@ -112,15 +117,25 @@ struct ActiveDocumentData {
     ordered_scripts: Vec<DiscoveredScript>,
     pending_scripts: HashMap<u64, PendingScript>,
     fetched_scripts: HashMap<usize, Result<String, String>>,
+    active_js_fetches: HashMap<u64, u64>, // request_id -> js fetch_id
     scripts_total: usize,
     scripts_received: usize,
     scripts_executed: usize,
     scripts_ran: bool,
+    paused_parser: Option<IncrementalHtmlParser<Document>>,
+    waiting_blocking_script_req: Option<u64>,
+    next_script_order: usize,
+    fetch_linked_css: bool,
     warnings: Vec<String>,
 }
 
 impl Drop for ActiveDocumentData {
     fn drop(&mut self) {
+        if let Some(ref mut parser) = self.paused_parser {
+            parser.cancel();
+        }
+        self.paused_parser = None;
+        self.waiting_blocking_script_req = None;
         if let Some(ref mut js) = self.js_runtime {
             js.dispose();
         }
@@ -186,6 +201,7 @@ pub struct BrowserRuntime {
     last_warnings: Vec<String>,
     pending_window_cmd: Option<WindowCommand>,
     last_tabstrip_click: Option<Instant>,
+    last_content_click: Option<(Instant, Option<NodeId>)>,
     /// Stale background events discarded (telemetry).
     pub stale_events_dropped: u64,
     /// Total DOM events dispatched through `helix-events`.
@@ -247,6 +263,7 @@ impl BrowserRuntime {
             last_warnings: Vec::new(),
             pending_window_cmd: None,
             last_tabstrip_click: None,
+            last_content_click: None,
             stale_events_dropped: 0,
             dom_events_dispatched: 0,
             layout_passes: 0,
@@ -263,8 +280,8 @@ impl BrowserRuntime {
     }
 
     /// Borrows the active [`Document`], if parsed.
-    pub fn document(&self) -> Option<&Document> {
-        self.doc_data.as_ref().map(|d| &d.doc)
+    pub fn document(&self) -> Option<Ref<'_, Document>> {
+        self.doc_data.as_ref().map(|d| d.doc.borrow())
     }
 
     /// Borrows the active [`LayoutOutput`], if laid out.
@@ -309,7 +326,9 @@ impl BrowserRuntime {
                 "no active document JavaScript runtime",
             ));
         };
-        js.eval_script(source, "eval")
+        let res = js.eval_script(source, "eval");
+        self.apply_js_invalidation();
+        res
     }
 
     /// Returns frame scheduling and timing diagnostics.
@@ -425,6 +444,7 @@ impl BrowserRuntime {
         }
         self.viewport
             .set_physical_size(physical_width, physical_height);
+        self.sync_js_viewport_metrics();
         self.scheduler.invalidate(FrameUpdateKind::LayoutAndPaint);
     }
 
@@ -432,6 +452,7 @@ impl BrowserRuntime {
     pub fn set_scale_factor(&mut self, scale_factor: f64) {
         let prev = self.viewport.scale_factor;
         self.viewport.set_scale_factor(scale_factor);
+        self.sync_js_viewport_metrics();
         if (self.viewport.scale_factor - prev).abs() > 1e-4 {
             self.scheduler.invalidate(FrameUpdateKind::LayoutAndPaint);
         }
@@ -585,6 +606,11 @@ impl BrowserRuntime {
                 sess.cancel();
                 self.chrome.is_loading = false;
                 if let Some(ref mut data) = self.doc_data {
+                    if let Some(ref mut parser) = data.paused_parser {
+                        parser.cancel();
+                    }
+                    data.paused_parser = None;
+                    data.waiting_blocking_script_req = None;
                     if let Some(ref js) = data.js_runtime {
                         js.cancel_handle().cancel();
                     }
@@ -594,11 +620,33 @@ impl BrowserRuntime {
         }
     }
 
+    /// Returns the earliest pending JS timer deadline so `helix-window` can use `ControlFlow::WaitUntil`.
+    pub fn next_timer_deadline(&self) -> Option<Instant> {
+        self.doc_data
+            .as_ref()
+            .and_then(|d| d.js_runtime.as_ref())
+            .and_then(DocumentJsRuntime::next_timer_deadline)
+    }
+
+    /// Fires due JS timers (`setTimeout`/`setInterval`) on the main thread and applies invalidation.
+    pub fn poll_timers(&mut self) -> usize {
+        let ran = self
+            .doc_data
+            .as_mut()
+            .and_then(|d| d.js_runtime.as_mut())
+            .map_or(0, |js| js.poll_due_timers(Instant::now()));
+        if ran > 0 {
+            self.apply_js_invalidation();
+        }
+        ran
+    }
+
     /// Drains completed background network events, strictly discarding stale `NavigationId`s.
     pub fn poll_events(&mut self) {
         for ev in self.loader.drain_events() {
             self.process_fetch_event(ev);
         }
+        let _ = self.poll_timers();
     }
 
     /// Handles a platform-agnostic window input event, routing Chrome controls before Web Content.
@@ -668,7 +716,11 @@ impl BrowserRuntime {
                         self.scheduler
                             .invalidate(FrameUpdateKind::FullStyleAndLayout);
                     }
-                    self.dispatch_dom_event(target_node, "mousemove", true, true);
+                    let mut ev = NativeEventInit::simple("mousemove", true, true);
+                    ev.kind = "mouse";
+                    ev.client_x = f64::from(logical.x);
+                    ev.client_y = f64::from(logical.y);
+                    self.dispatch_native_dom_event(target_node, &ev);
                 }
             }
             InputEvent::PointerDown { button, x, y } => {
@@ -746,6 +798,7 @@ impl BrowserRuntime {
                 if let Some(doc_pt) = self.logical_to_zoomed_document(logical) {
                     let hit = self.hit_test_doc_point(doc_pt);
                     let target_node = hit.as_ref().and_then(|h| h.node_id);
+                    let prev_focused = self.input.focused();
                     let mut restyle = false;
                     restyle |= self.input.set_active(target_node);
                     restyle |= self.input.set_focused(target_node);
@@ -753,7 +806,19 @@ impl BrowserRuntime {
                         self.scheduler
                             .invalidate(FrameUpdateKind::FullStyleAndLayout);
                     }
-                    self.dispatch_dom_event(target_node, "mousedown", true, true);
+                    if prev_focused != target_node {
+                        if let Some(old_f) = prev_focused {
+                            self.dispatch_dom_event(Some(old_f), "blur", false, false);
+                        }
+                        if let Some(new_f) = target_node {
+                            self.dispatch_dom_event(Some(new_f), "focus", false, false);
+                        }
+                    }
+                    let mut ev = NativeEventInit::simple("mousedown", true, true);
+                    ev.kind = "mouse";
+                    ev.client_x = f64::from(logical.x);
+                    ev.client_y = f64::from(logical.y);
+                    self.dispatch_native_dom_event(target_node, &ev);
                 }
             }
             InputEvent::PointerUp { button, x, y } => {
@@ -780,10 +845,31 @@ impl BrowserRuntime {
                 if let Some(doc_pt) = self.logical_to_zoomed_document(logical) {
                     let hit = self.hit_test_doc_point(doc_pt);
                     let target_node = hit.as_ref().and_then(|h| h.node_id);
-                    self.dispatch_dom_event(target_node, "mouseup", true, true);
+                    let mut up_ev = NativeEventInit::simple("mouseup", true, true);
+                    up_ev.kind = "mouse";
+                    up_ev.client_x = f64::from(logical.x);
+                    up_ev.client_y = f64::from(logical.y);
+                    self.dispatch_native_dom_event(target_node, &up_ev);
                     if prev_active.is_some() && prev_active == target_node {
-                        let allow_default =
-                            self.dispatch_dom_event(target_node, "click", true, true);
+                        let mut click_ev = NativeEventInit::simple("click", true, true);
+                        click_ev.kind = "mouse";
+                        click_ev.client_x = f64::from(logical.x);
+                        click_ev.client_y = f64::from(logical.y);
+                        let allow_default = self.dispatch_native_dom_event(target_node, &click_ev);
+                        let now = Instant::now();
+                        let is_dbl = self.last_content_click.is_some_and(|(t, n)| {
+                            n == target_node && now.duration_since(t) <= Duration::from_millis(400)
+                        });
+                        if is_dbl {
+                            self.last_content_click = None;
+                            let mut dbl_ev = NativeEventInit::simple("dblclick", true, true);
+                            dbl_ev.kind = "mouse";
+                            dbl_ev.client_x = f64::from(logical.x);
+                            dbl_ev.client_y = f64::from(logical.y);
+                            self.dispatch_native_dom_event(target_node, &dbl_ev);
+                        } else {
+                            self.last_content_click = Some((now, target_node));
+                        }
                         if allow_default {
                             if let Some((_, raw_href)) = hit.and_then(|h| h.link_href) {
                                 self.navigate_relative_href(&raw_href);
@@ -859,12 +945,32 @@ impl BrowserRuntime {
                 if !self.chrome.is_new_tab && self.handle_scroll_key(key) {
                     return;
                 }
-                self.dispatch_dom_event(self.input.focused(), "keydown", true, true);
+                let mut kev = NativeEventInit::simple("keydown", true, true);
+                kev.kind = "keyboard";
+                kev.key = format!("{key:?}");
+                kev.ctrl_key = modifiers.ctrl;
+                kev.shift_key = modifiers.shift;
+                kev.alt_key = modifiers.alt;
+                kev.meta_key = modifiers.logo;
+                self.dispatch_native_dom_event(self.input.focused(), &kev);
+                if let Some(txt) = text.as_deref().filter(|s| !s.is_empty()) {
+                    let mut iev = NativeEventInit::simple("input", true, false);
+                    iev.kind = "input";
+                    txt.clone_into(&mut iev.data);
+                    self.dispatch_native_dom_event(self.input.focused(), &iev);
+                }
             }
-            InputEvent::KeyUp { key: _, modifiers } => {
+            InputEvent::KeyUp { key, modifiers } => {
                 self.input.modifiers = *modifiers;
                 if !self.chrome.address_focused {
-                    self.dispatch_dom_event(self.input.focused(), "keyup", true, true);
+                    let mut kev = NativeEventInit::simple("keyup", true, true);
+                    kev.kind = "keyboard";
+                    kev.key = format!("{key:?}");
+                    kev.ctrl_key = modifiers.ctrl;
+                    kev.shift_key = modifiers.shift;
+                    kev.alt_key = modifiers.alt;
+                    kev.meta_key = modifiers.logo;
+                    self.dispatch_native_dom_event(self.input.focused(), &kev);
                 }
             }
             InputEvent::FocusChanged(true) => {}
@@ -887,7 +993,10 @@ impl BrowserRuntime {
         };
 
         if let Some(ref mut data) = self.doc_data {
-            let need_style = update == FrameUpdateKind::FullStyleAndLayout || data.styles.is_none();
+            let need_style = matches!(
+                update,
+                FrameUpdateKind::FullStyleAndLayout | FrameUpdateKind::StyleAndPaint
+            ) || data.styles.is_none();
             if need_style {
                 if let Some(ref mut sess) = self.session {
                     if sess
@@ -900,12 +1009,16 @@ impl BrowserRuntime {
                 let mut resolver = StyleResolver::new()
                     .with_viewport(style_vp)
                     .with_limits(self.limits.css);
-                for css_src in &data.stylesheet_sources {
-                    let parsed = Stylesheet::parse_with_limits(css_src, self.limits.css);
-                    resolver = resolver.with_author_stylesheet(parsed);
+                for parsed in &data.parsed_stylesheets {
+                    resolver = resolver.with_author_stylesheet(parsed.clone());
                 }
-                match resolver.compute_document_with_state(&data.doc, &self.input) {
+                match resolver.compute_document_with_state(&data.doc.borrow(), &self.input) {
                     Ok(map) => {
+                        if update == FrameUpdateKind::StyleAndPaint {
+                            if let Some(ref mut lo) = data.layout {
+                                lo.box_tree.refresh_styles(&data.doc.borrow(), &map);
+                            }
+                        }
                         data.styles = Some(map);
                         self.style_passes += 1;
                     }
@@ -915,8 +1028,10 @@ impl BrowserRuntime {
                 }
             }
 
-            let need_layout =
-                need_style || update == FrameUpdateKind::LayoutAndPaint || data.layout.is_none();
+            let need_layout = matches!(
+                update,
+                FrameUpdateKind::FullStyleAndLayout | FrameUpdateKind::LayoutAndPaint
+            ) || data.layout.is_none();
             if need_layout {
                 if let Some(ref styles) = data.styles {
                     if let Some(ref mut sess) = self.session {
@@ -929,7 +1044,7 @@ impl BrowserRuntime {
                     }
                     match LayoutEngine::new(style_vp)
                         .with_limits(self.limits.layout)
-                        .layout_document_with_measurer(&data.doc, styles, &self.shaper)
+                        .layout_document_with_measurer(&data.doc.borrow(), styles, &self.shaper)
                     {
                         Ok(lo) => {
                             self.viewport.update_content_bounds(&lo.fragment_tree);
@@ -944,7 +1059,10 @@ impl BrowserRuntime {
             }
 
             let need_paint = need_layout
-                || update == FrameUpdateKind::PaintOnly
+                || matches!(
+                    update,
+                    FrameUpdateKind::PaintOnly | FrameUpdateKind::StyleAndPaint
+                )
                 || data.content_display_list.is_none();
             if need_paint {
                 if let Some(ref lo) = data.layout {
@@ -1171,8 +1289,48 @@ impl BrowserRuntime {
             ResourceKind::Document => self.handle_document_response(ev),
             ResourceKind::Stylesheet => self.handle_stylesheet_response(ev),
             ResourceKind::Script => self.handle_script_response(ev),
+            ResourceKind::Fetch => self.handle_js_fetch_response(ev),
             _ => {}
         }
+    }
+
+    fn handle_js_fetch_response(&mut self, ev: FetchEvent) {
+        let Some(ref mut data) = self.doc_data else {
+            return;
+        };
+        let Some(fetch_id) = data.active_js_fetches.remove(&ev.request_id) else {
+            return;
+        };
+        let Some(ref mut js) = data.js_runtime else {
+            return;
+        };
+        let outcome = match ev.result {
+            Err(NetworkError::Cancelled) => return,
+            Err(err) => Err(err.to_string()),
+            Ok(resp) => {
+                let doc_origin = js.origin.clone();
+                let resp_origin = resp.final_url.origin(&mut self.origin_gen);
+                if let Err(cors_err) =
+                    validate_js_fetch_cors_response(&doc_origin, &resp_origin, &resp.headers)
+                {
+                    Err(cors_err.to_string())
+                } else {
+                    Ok(helix_js_runtime::fetch_bindings::JsFetchOutcome {
+                        url: resp.final_url.as_str().to_owned(),
+                        status: resp.status,
+                        status_text: resp.status_text,
+                        headers: resp
+                            .headers
+                            .into_iter()
+                            .map(|h| (h.name, h.value))
+                            .collect(),
+                        body: resp.body,
+                    })
+                }
+            }
+        };
+        js.complete_fetch(fetch_id, outcome);
+        self.apply_js_invalidation();
     }
 
     fn handle_document_response(&mut self, ev: FetchEvent) {
@@ -1252,47 +1410,163 @@ impl BrowserRuntime {
                 let _ = sess.transition(DocumentLifecycleState::Parsing);
             }
         }
-        let doc_sink = Document::with_limits(self.limits.dom);
-        let parsed = helix_html::parse_into_sink(
-            html,
-            doc_sink,
+        if is_error_page {
+            let doc_sink = Document::with_limits(self.limits.dom);
+            let parsed = helix_html::parse_into_sink(
+                html,
+                doc_sink,
+                helix_html::ParseOptions {
+                    limits: self.limits.dom,
+                    ..helix_html::ParseOptions::default()
+                },
+            );
+            let doc = parsed.document;
+            let title = extract_document_title(&doc);
+            let mut warnings = Vec::new();
+            if let Some(err) = parsed.aborted {
+                warnings.push(format!("HTML parse aborted: {err}"));
+            }
+            let origin = url.origin(&mut self.origin_gen);
+            let doc_id = doc.id();
+            let shared_doc = Rc::new(RefCell::new(doc));
+            self.sync_session_and_chrome(nav_id, &url, status_code, &origin, doc_id, &title, true);
+            let initial_parsed: Vec<Stylesheet> = initial_sheets
+                .iter()
+                .map(|s| Stylesheet::parse_with_limits(s, self.limits.css))
+                .collect();
+            self.doc_data = Some(ActiveDocumentData {
+                doc: shared_doc,
+                html_url: url,
+                stylesheet_sources: initial_sheets,
+                parsed_stylesheets: initial_parsed,
+                styles: None,
+                layout: None,
+                content_display_list: None,
+                pending_css: HashMap::new(),
+                css_total: 0,
+                css_received: 0,
+                css_errors: 0,
+                js_runtime: None,
+                ordered_scripts: Vec::new(),
+                pending_scripts: HashMap::new(),
+                fetched_scripts: HashMap::new(),
+                active_js_fetches: HashMap::new(),
+                scripts_total: 0,
+                scripts_received: 0,
+                scripts_executed: 0,
+                scripts_ran: false,
+                paused_parser: None,
+                waiting_blocking_script_req: None,
+                next_script_order: 0,
+                fetch_linked_css: false,
+                warnings,
+            });
+            self.finalize_document_resources();
+            return;
+        }
+
+        let origin = url.origin(&mut self.origin_gen);
+        let shared_doc = Rc::new(RefCell::new(Document::with_limits(self.limits.dom)));
+        let doc_id = shared_doc.borrow().id();
+        self.sync_session_and_chrome(nav_id, &url, status_code, &origin, doc_id, "", false);
+
+        let mut warnings = Vec::new();
+        let initial_parsed: Vec<Stylesheet> = initial_sheets
+            .iter()
+            .map(|s| Stylesheet::parse_with_limits(s, self.limits.css))
+            .collect();
+
+        let mut js_runtime = None;
+        if let Some(tok) = self.session.as_ref().map(DocumentSession::cancel_token) {
+            match DocumentJsRuntime::with_document(
+                nav_id.0,
+                Rc::clone(&shared_doc),
+                url.clone(),
+                origin,
+                tok,
+                self.limits.js,
+            ) {
+                Ok(rt_js) => {
+                    let sz = self.viewport.content_size_css();
+                    rt_js.set_viewport_metrics(sz.width, sz.height, self.viewport.scale_factor);
+                    rt_js.set_author_stylesheets(initial_parsed.clone());
+                    js_runtime = Some(rt_js);
+                }
+                Err(err) => {
+                    warnings.push(format!("JS runtime init failed: {err}"));
+                }
+            }
+        }
+
+        let parser = IncrementalHtmlParser::new(
+            html.to_owned(),
+            Document::with_limits(self.limits.dom),
             helix_html::ParseOptions {
                 limits: self.limits.dom,
                 ..helix_html::ParseOptions::default()
             },
         );
-        let doc = parsed.document;
-        let title = extract_document_title(&doc);
-        let (links, mut warnings) = if fetch_linked_css {
-            discover_stylesheet_links(&doc, &url, self.limits.max_stylesheets_per_document)
-        } else {
-            (Vec::new(), Vec::new())
-        };
-        if let Some(err) = parsed.aborted {
-            warnings.push(format!("HTML parse aborted: {err}"));
-        }
+        self.doc_data = Some(ActiveDocumentData {
+            doc: shared_doc,
+            html_url: url,
+            stylesheet_sources: initial_sheets,
+            parsed_stylesheets: initial_parsed,
+            styles: None,
+            layout: None,
+            content_display_list: None,
+            pending_css: HashMap::new(),
+            css_total: 0,
+            css_received: 0,
+            css_errors: 0,
+            js_runtime,
+            ordered_scripts: Vec::new(),
+            pending_scripts: HashMap::new(),
+            fetched_scripts: HashMap::new(),
+            active_js_fetches: HashMap::new(),
+            scripts_total: 0,
+            scripts_received: 0,
+            scripts_executed: 0,
+            scripts_ran: false,
+            paused_parser: Some(parser),
+            waiting_blocking_script_req: None,
+            next_script_order: 0,
+            fetch_linked_css,
+            warnings,
+        });
 
-        let origin = url.origin(&mut self.origin_gen);
-        let doc_id = doc.id();
+        self.drive_html_parser();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sync_session_and_chrome(
+        &mut self,
+        nav_id: NavigationId,
+        url: &HelixUrl,
+        status_code: Option<u16>,
+        origin: &helix_core::SecurityOrigin,
+        doc_id: helix_dom::DocumentId,
+        title: &str,
+        is_error_page: bool,
+    ) {
         if let Some(ref mut sess) = self.session {
             if sess.nav_id == nav_id {
                 sess.document_id = Some(doc_id);
                 sess.url = url.clone();
                 sess.origin = origin.clone();
                 sess.status_code = status_code;
-                sess.title.clone_from(&title);
+                title.clone_into(&mut sess.title);
                 sess.is_error_page = is_error_page;
             }
         } else {
             let mut s = DocumentSession::new(nav_id, url.clone(), origin.clone());
             s.document_id = Some(doc_id);
-            s.title.clone_from(&title);
+            title.clone_into(&mut s.title);
             s.is_error_page = is_error_page;
             let _ = s.transition(DocumentLifecycleState::Loading);
             let _ = s.transition(DocumentLifecycleState::Parsing);
             self.session = Some(s);
         }
-        self.history.update_current_title(title.clone());
+        self.history.update_current_title(title.to_owned());
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
             if !is_error_page {
                 tab.is_new_tab = false;
@@ -1307,84 +1581,118 @@ impl BrowserRuntime {
         }
         self.chrome.is_new_tab = false;
         self.chrome.set_url(url.as_str(), false);
-        self.chrome.set_page_title(&title, url.as_str());
+        self.chrome.set_page_title(title, url.as_str());
+    }
 
-        let mut pending_css = HashMap::new();
-        let token = self.session.as_ref().map(DocumentSession::cancel_token);
-        if fetch_linked_css && !links.is_empty() {
-            if let Some(tok) = token {
-                for (order, css_url) in links.into_iter().enumerate() {
-                    if let Err(err) = helix_network::validate_subresource_url(
-                        &url,
-                        &css_url,
-                        self.loader.policy(),
-                    ) {
-                        warnings.push(format!("blocked stylesheet '{css_url}': {err}"));
+    #[allow(clippy::too_many_lines)]
+    fn drive_html_parser(&mut self) {
+        let Some(nav_id) = self.session.as_ref().map(|s| s.nav_id) else {
+            return;
+        };
+        let Some(token) = self.session.as_ref().map(DocumentSession::cancel_token) else {
+            return;
+        };
+
+        loop {
+            let step = {
+                let Some(ref mut data) = self.doc_data else {
+                    return;
+                };
+                if data.waiting_blocking_script_req.is_some() {
+                    return;
+                }
+                let Some(mut parser) = data.paused_parser.take() else {
+                    return;
+                };
+                let live = std::mem::replace(&mut *data.doc.borrow_mut(), Document::new());
+                parser.swap_sink(live);
+                let step = parser.step_until_script();
+                let updated = parser.swap_sink(Document::new());
+                *data.doc.borrow_mut() = updated;
+                data.paused_parser = Some(parser);
+                step
+            };
+
+            match step {
+                ParseStep::ScriptReady(script_node) => {
+                    let next_order = self.doc_data.as_ref().map_or(0, |d| d.next_script_order);
+                    if next_order >= self.limits.js.max_scripts_per_document {
+                        if let Some(ref mut data) = self.doc_data {
+                            if let Some(ref mut js) = data.js_runtime {
+                                js.push_diagnostic(JsDiagnostic::new(
+                                    JsDiagnosticKind::ResourceLimitExceeded,
+                                    format!(
+                                        "script limit ({}) reached; skipping remaining scripts",
+                                        self.limits.js.max_scripts_per_document
+                                    ),
+                                ));
+                            }
+                        }
                         continue;
                     }
-                    let req_id = self.alloc_req_id();
-                    pending_css.insert(
-                        req_id,
-                        PendingStylesheet {
-                            order,
-                            url: css_url.clone(),
-                            css_text: None,
-                        },
-                    );
-                    let req = FetchRequest {
-                        nav_id: nav_id.0,
-                        request_id: req_id,
-                        url: css_url,
-                        method: HttpMethod::Get,
-                        kind: ResourceKind::Stylesheet,
-                        cancel: tok.clone(),
+                    let (classified, url_for_fetch) = {
+                        let Some(ref data) = self.doc_data else {
+                            return;
+                        };
+                        let res = classify_script_element(
+                            &data.doc.borrow(),
+                            script_node,
+                            &data.html_url,
+                            next_order,
+                        );
+                        (res, data.html_url.clone())
                     };
-                    if let Err(err) = self.loader.spawn_fetch(req) {
-                        warnings.push(format!("failed scheduling stylesheet: {err}"));
-                        pending_css.remove(&req_id);
-                    }
-                }
-            }
-        }
-
-        let mut pending_scripts = HashMap::new();
-        let mut js_runtime = None;
-        let mut ordered_scripts = Vec::new();
-        let mut fetched_scripts: HashMap<usize, Result<String, String>> = HashMap::new();
-        if !is_error_page {
-            let (discovered, js_disc_diags) =
-                discover_scripts(&doc, &url, self.limits.js.max_scripts_per_document);
-            if let Some(tok) = self.session.as_ref().map(DocumentSession::cancel_token) {
-                match DocumentJsRuntime::new(
-                    nav_id.0,
-                    Some(doc_id),
-                    origin.clone(),
-                    tok.clone(),
-                    self.limits.js,
-                ) {
-                    Ok(mut rt_js) => {
-                        for d in js_disc_diags {
-                            rt_js.push_diagnostic(d);
+                    let sc = match classified {
+                        Ok(Some(s)) => s,
+                        Ok(None) => continue,
+                        Err(diag) => {
+                            if let Some(ref mut data) = self.doc_data {
+                                if let Some(ref mut js) = data.js_runtime {
+                                    js.push_diagnostic(diag);
+                                }
+                            }
+                            continue;
                         }
-                        for sc in &discovered {
-                            if let Some(ref script_url) = sc.src_url {
-                                if sc.mode == ScriptExecutionMode::Module {
-                                    continue;
+                    };
+                    if let Some(ref mut data) = self.doc_data {
+                        data.next_script_order = next_order + 1;
+                    }
+                    match sc.mode {
+                        ScriptExecutionMode::ClassicInline => {
+                            if let Some(ref mut data) = self.doc_data {
+                                execute_script_with_doc_write(data, &sc, None);
+                            }
+                        }
+                        ScriptExecutionMode::ClassicExternal => {
+                            let Some(script_url) = sc.src_url.clone() else {
+                                continue;
+                            };
+                            if let Err(err) = helix_network::validate_subresource_url(
+                                &url_for_fetch,
+                                &script_url,
+                                self.loader.policy(),
+                            ) {
+                                let msg = format!("blocked script '{script_url}': {err}");
+                                if let Some(ref mut data) = self.doc_data {
+                                    data.warnings.push(msg.clone());
+                                    if let Some(ref mut js) = data.js_runtime {
+                                        js.record_network_error(script_url.as_str(), msg);
+                                    }
                                 }
-                                if let Err(err) = helix_network::validate_subresource_url(
-                                    &url,
-                                    script_url,
-                                    self.loader.policy(),
-                                ) {
-                                    let msg = format!("blocked script '{script_url}': {err}");
-                                    warnings.push(msg.clone());
-                                    rt_js.record_network_error(script_url.as_str(), msg);
-                                    fetched_scripts
-                                        .insert(sc.order, Err(String::from("blocked by policy")));
-                                    continue;
-                                }
-                                let req_id = self.alloc_req_id();
-                                pending_scripts.insert(
+                                continue;
+                            }
+                            let req_id = self.alloc_req_id();
+                            let req = FetchRequest {
+                                nav_id: nav_id.0,
+                                request_id: req_id,
+                                url: script_url.clone(),
+                                method: HttpMethod::Get,
+                                kind: ResourceKind::Script,
+                                cancel: token.clone(),
+                            };
+                            if let Some(ref mut data) = self.doc_data {
+                                data.scripts_total += 1;
+                                data.pending_scripts.insert(
                                     req_id,
                                     PendingScript {
                                         order: sc.order,
@@ -1394,59 +1702,198 @@ impl BrowserRuntime {
                                         error: None,
                                     },
                                 );
-                                let req = FetchRequest {
-                                    nav_id: nav_id.0,
-                                    request_id: req_id,
-                                    url: script_url.clone(),
-                                    method: HttpMethod::Get,
-                                    kind: ResourceKind::Script,
-                                    cancel: tok.clone(),
-                                };
-                                if let Err(err) = self.loader.spawn_fetch(req) {
-                                    let msg =
-                                        format!("failed scheduling script '{script_url}': {err}");
-                                    warnings.push(msg.clone());
-                                    rt_js.record_network_error(script_url.as_str(), msg);
-                                    pending_scripts.remove(&req_id);
-                                    fetched_scripts.insert(sc.order, Err(err.to_string()));
+                                data.waiting_blocking_script_req = Some(req_id);
+                            }
+                            if let Err(err) = self.loader.spawn_fetch(req) {
+                                let msg = format!("failed scheduling script '{script_url}': {err}");
+                                if let Some(ref mut data) = self.doc_data {
+                                    data.warnings.push(msg.clone());
+                                    if let Some(ref mut js) = data.js_runtime {
+                                        js.record_network_error(script_url.as_str(), msg);
+                                    }
+                                    data.pending_scripts.remove(&req_id);
+                                    data.waiting_blocking_script_req = None;
+                                    data.scripts_total = data.scripts_total.saturating_sub(1);
+                                }
+                                continue;
+                            }
+                            self.chrome.is_loading = true;
+                            if let Some(ref mut sess) = self.session {
+                                if sess
+                                    .state
+                                    .can_transition_to(&DocumentLifecycleState::Loading)
+                                {
+                                    let _ = sess.transition(DocumentLifecycleState::Loading);
+                                }
+                            }
+                            self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
+                            return;
+                        }
+                        ScriptExecutionMode::ClassicDefer | ScriptExecutionMode::ClassicAsync => {
+                            let Some(script_url) = sc.src_url.clone() else {
+                                continue;
+                            };
+                            if let Err(err) = helix_network::validate_subresource_url(
+                                &url_for_fetch,
+                                &script_url,
+                                self.loader.policy(),
+                            ) {
+                                let msg = format!("blocked script '{script_url}': {err}");
+                                if let Some(ref mut data) = self.doc_data {
+                                    data.warnings.push(msg.clone());
+                                    if let Some(ref mut js) = data.js_runtime {
+                                        js.record_network_error(script_url.as_str(), msg);
+                                    }
+                                    data.fetched_scripts
+                                        .insert(sc.order, Err(String::from("blocked by policy")));
+                                }
+                                continue;
+                            }
+                            let req_id = self.alloc_req_id();
+                            let req = FetchRequest {
+                                nav_id: nav_id.0,
+                                request_id: req_id,
+                                url: script_url.clone(),
+                                method: HttpMethod::Get,
+                                kind: ResourceKind::Script,
+                                cancel: token.clone(),
+                            };
+                            if let Some(ref mut data) = self.doc_data {
+                                data.ordered_scripts.push(sc.clone());
+                                data.scripts_total += 1;
+                                data.pending_scripts.insert(
+                                    req_id,
+                                    PendingScript {
+                                        order: sc.order,
+                                        mode: sc.mode,
+                                        url: script_url.clone(),
+                                        source: None,
+                                        error: None,
+                                    },
+                                );
+                            }
+                            if let Err(err) = self.loader.spawn_fetch(req) {
+                                let msg = format!("failed scheduling script '{script_url}': {err}");
+                                if let Some(ref mut data) = self.doc_data {
+                                    data.warnings.push(msg.clone());
+                                    if let Some(ref mut js) = data.js_runtime {
+                                        js.record_network_error(script_url.as_str(), msg);
+                                    }
+                                    data.pending_scripts.remove(&req_id);
+                                    data.scripts_total = data.scripts_total.saturating_sub(1);
+                                    data.fetched_scripts.insert(sc.order, Err(err.to_string()));
                                 }
                             }
                         }
-                        ordered_scripts = discovered;
-                        js_runtime = Some(rt_js);
+                        ScriptExecutionMode::Module => {
+                            if let Some(ref mut data) = self.doc_data {
+                                data.ordered_scripts.push(sc);
+                            }
+                        }
                     }
-                    Err(err) => {
-                        warnings.push(format!("JS runtime init failed: {err}"));
+                }
+                ParseStep::Finished | ParseStep::Aborted(_) => {
+                    if let Some(ref mut data) = self.doc_data {
+                        if let Some(parser) = data.paused_parser.take() {
+                            let res = parser.finish();
+                            if let Some(err) = res.aborted {
+                                data.warnings.push(format!("HTML parse aborted: {err}"));
+                            }
+                        }
+                        if let Some(ref js) = data.js_runtime {
+                            js.reset_doc_write_depth();
+                        }
                     }
+                    break;
                 }
             }
         }
 
-        let css_total = pending_css.len();
-        let scripts_total = pending_scripts.len();
-        self.doc_data = Some(ActiveDocumentData {
-            doc,
-            html_url: url,
-            stylesheet_sources: initial_sheets,
-            styles: None,
-            layout: None,
-            content_display_list: None,
-            pending_css,
-            css_total,
-            css_received: 0,
-            css_errors: 0,
-            js_runtime,
-            ordered_scripts,
-            pending_scripts,
-            fetched_scripts,
-            scripts_total,
-            scripts_received: 0,
-            scripts_executed: 0,
-            scripts_ran: false,
-            warnings,
-        });
+        let (title, doc_url, fetch_css, links, mut warnings) = {
+            let Some(ref data) = self.doc_data else {
+                return;
+            };
+            let doc = data.doc.borrow();
+            let title = extract_document_title(&doc);
+            let (links, warns) = if data.fetch_linked_css {
+                discover_stylesheet_links(
+                    &doc,
+                    &data.html_url,
+                    self.limits.max_stylesheets_per_document,
+                )
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            (
+                title,
+                data.html_url.clone(),
+                data.fetch_linked_css,
+                links,
+                warns,
+            )
+        };
+        if let Some(ref mut sess) = self.session {
+            if sess.nav_id == nav_id {
+                sess.title.clone_from(&title);
+            }
+        }
+        self.history.update_current_title(title.clone());
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            tab.title = if title.trim().is_empty() {
+                doc_url
+                    .host_str()
+                    .map_or_else(|| doc_url.as_str().to_owned(), ToOwned::to_owned)
+            } else {
+                title.trim().to_owned()
+            };
+        }
+        self.chrome.set_page_title(&title, doc_url.as_str());
 
-        if css_total == 0 && scripts_total == 0 {
+        let mut pending_css = HashMap::new();
+        if fetch_css && !links.is_empty() {
+            for (order, css_url) in links.into_iter().enumerate() {
+                if let Err(err) = helix_network::validate_subresource_url(
+                    &doc_url,
+                    &css_url,
+                    self.loader.policy(),
+                ) {
+                    warnings.push(format!("blocked stylesheet '{css_url}': {err}"));
+                    continue;
+                }
+                let req_id = self.alloc_req_id();
+                pending_css.insert(
+                    req_id,
+                    PendingStylesheet {
+                        order,
+                        url: css_url.clone(),
+                        css_text: None,
+                    },
+                );
+                let req = FetchRequest {
+                    nav_id: nav_id.0,
+                    request_id: req_id,
+                    url: css_url,
+                    method: HttpMethod::Get,
+                    kind: ResourceKind::Stylesheet,
+                    cancel: token.clone(),
+                };
+                if let Err(err) = self.loader.spawn_fetch(req) {
+                    warnings.push(format!("failed scheduling stylesheet: {err}"));
+                    pending_css.remove(&req_id);
+                }
+            }
+        }
+
+        let ready = {
+            let Some(ref mut data) = self.doc_data else {
+                return;
+            };
+            data.warnings.extend(warnings);
+            data.css_total = pending_css.len();
+            data.pending_css = pending_css;
+            data.css_received >= data.css_total && data.scripts_received >= data.scripts_total
+        };
+        if ready {
             self.finalize_document_resources();
         } else {
             self.chrome.is_loading = true;
@@ -1489,7 +1936,9 @@ impl BrowserRuntime {
                 }
             }
             data.css_received += 1;
-            data.css_received >= data.css_total && data.scripts_received >= data.scripts_total
+            data.paused_parser.is_none()
+                && data.css_received >= data.css_total
+                && data.scripts_received >= data.scripts_total
         };
         if ready {
             self.finalize_document_resources();
@@ -1497,6 +1946,7 @@ impl BrowserRuntime {
     }
 
     fn handle_script_response(&mut self, ev: FetchEvent) {
+        let mut resume_parser = false;
         let ready = {
             let Some(ref mut data) = self.doc_data else {
                 return;
@@ -1504,6 +1954,8 @@ impl BrowserRuntime {
             let Some(mut slot) = data.pending_scripts.remove(&ev.request_id) else {
                 return;
             };
+            let is_blocking = data.waiting_blocking_script_req == Some(ev.request_id);
+            let mut cancelled = false;
             match ev.result {
                 Ok(resp) if resp.status < 400 => {
                     let is_js_mime = resp
@@ -1539,7 +1991,9 @@ impl BrowserRuntime {
                     data.fetched_scripts
                         .insert(slot.order, Err(format!("HTTP {}", resp.status)));
                 }
-                Err(NetworkError::Cancelled) => {}
+                Err(NetworkError::Cancelled) => {
+                    cancelled = true;
+                }
                 Err(err) => {
                     let msg = format!("script '{}' failed: {err}", slot.url);
                     slot.error = Some(msg.clone());
@@ -1550,17 +2004,41 @@ impl BrowserRuntime {
                         .insert(slot.order, Err(err.to_string()));
                 }
             }
-            if data.scripts_ran && slot.mode == ScriptExecutionMode::ClassicAsync {
-                if let (Some(ref src), Some(ref mut js)) = (&slot.source, &mut data.js_runtime) {
-                    if js.execute_external_classic(src, slot.url.as_str()).is_ok() {
-                        data.scripts_executed += 1;
+            if is_blocking {
+                data.waiting_blocking_script_req = None;
+                data.scripts_received += 1;
+                if !cancelled {
+                    if let Some(ref src) = slot.source {
+                        let dummy = DiscoveredScript {
+                            order: slot.order,
+                            mode: slot.mode,
+                            src_url: Some(slot.url.clone()),
+                            inline_source: String::new(),
+                            label: slot.url.as_str().to_owned(),
+                        };
+                        execute_script_with_doc_write(data, &dummy, Some(src));
+                    }
+                    resume_parser = data.paused_parser.is_some();
+                }
+                false
+            } else {
+                if data.scripts_ran && slot.mode == ScriptExecutionMode::ClassicAsync {
+                    if let (Some(ref src), Some(ref mut js)) = (&slot.source, &mut data.js_runtime)
+                    {
+                        if js.execute_external_classic(src, slot.url.as_str()).is_ok() {
+                            data.scripts_executed += 1;
+                        }
                     }
                 }
+                data.scripts_received += 1;
+                data.paused_parser.is_none()
+                    && data.css_received >= data.css_total
+                    && data.scripts_received >= data.scripts_total
             }
-            data.scripts_received += 1;
-            data.css_received >= data.css_total && data.scripts_received >= data.scripts_total
         };
-        if ready {
+        if resume_parser {
+            self.drive_html_parser();
+        } else if ready {
             self.finalize_document_resources();
         }
     }
@@ -1572,8 +2050,13 @@ impl BrowserRuntime {
             ordered_css.sort_by_key(|p| p.order);
             for item in ordered_css {
                 if let Some(css_text) = item.css_text {
+                    let parsed = Stylesheet::parse_with_limits(&css_text, self.limits.css);
+                    data.parsed_stylesheets.push(parsed);
                     data.stylesheet_sources.push(css_text);
                 }
+            }
+            if let Some(ref js) = data.js_runtime {
+                js.set_author_stylesheets(data.parsed_stylesheets.clone());
             }
             if !data.scripts_ran {
                 data.scripts_ran = true;
@@ -1611,9 +2094,12 @@ impl BrowserRuntime {
                         }
                     }
                     let _ = js.perform_microtask_checkpoint();
+                    let load_ev = NativeEventInit::simple("load", false, false);
+                    let _ = js.dispatch_native_event(None, &load_ev);
                 }
             }
         }
+        self.apply_js_invalidation();
         self.chrome.is_loading = false;
         if let Some(ref mut sess) = self.session {
             if sess
@@ -1885,13 +2371,152 @@ impl BrowserRuntime {
         let lo = data.layout.as_ref()?;
         let scrolls = self.viewport.build_fragment_scroll_map(&lo.fragment_tree);
         hit_test_document(
-            &data.doc,
+            &data.doc.borrow(),
             &lo.box_tree,
             &lo.fragment_tree,
             &scrolls,
             doc_pt,
             self.limits.paint,
         )
+    }
+
+    fn sync_js_viewport_metrics(&self) {
+        if let Some(js) = self.doc_data.as_ref().and_then(|d| d.js_runtime.as_ref()) {
+            let sz = self.viewport.content_size_css();
+            js.set_viewport_metrics(sz.width, sz.height, self.viewport.scale_factor);
+        }
+    }
+
+    fn apply_js_invalidation(&mut self) {
+        let (flags, pending_nav, pending_fetches) = self
+            .doc_data
+            .as_mut()
+            .and_then(|d| d.js_runtime.as_mut())
+            .map_or_else(Default::default, |js| {
+                (
+                    js.take_invalidation(),
+                    js.take_pending_navigation(),
+                    js.take_pending_fetches(),
+                )
+            });
+        if flags.title {
+            if let Some(ref data) = self.doc_data {
+                let new_title = data.doc.borrow().title();
+                let url_str = data.html_url.as_str().to_owned();
+                if let Some(ref mut sess) = self.session {
+                    sess.title.clone_from(&new_title);
+                }
+                self.history.update_current_title(new_title.clone());
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    if !new_title.trim().is_empty() {
+                        new_title.trim().clone_into(&mut tab.title);
+                    }
+                }
+                self.chrome.set_page_title(&new_title, &url_str);
+            }
+        }
+        if flags.layout || flags.stylesheets {
+            self.scheduler
+                .invalidate(FrameUpdateKind::FullStyleAndLayout);
+        } else if flags.style {
+            self.scheduler.invalidate(FrameUpdateKind::StyleAndPaint);
+        } else if flags.paint {
+            self.scheduler.invalidate(FrameUpdateKind::PaintOnly);
+        }
+        if flags.paint && !flags.style && !flags.layout && !flags.stylesheets {
+            self.scheduler.invalidate(FrameUpdateKind::PaintOnly);
+        }
+        if !pending_fetches.is_empty() {
+            let nav_id = self.session.as_ref().map_or(0, |s| s.nav_id.0);
+            let doc_url = self
+                .doc_data
+                .as_ref()
+                .map_or_else(HelixUrl::about_blank, |d| d.html_url.clone());
+            for pf in pending_fetches {
+                if let Err(err) = validate_js_fetch_request(&doc_url, &pf.url, self.loader.policy())
+                {
+                    if let Some(ref mut js) =
+                        self.doc_data.as_mut().and_then(|d| d.js_runtime.as_mut())
+                    {
+                        js.complete_fetch(pf.fetch_id, Err(err.to_string()));
+                    }
+                    continue;
+                }
+                let req_id = self.alloc_req_id();
+                if let Some(ref mut data) = self.doc_data {
+                    data.active_js_fetches.insert(req_id, pf.fetch_id);
+                }
+                let req = FetchRequest {
+                    nav_id,
+                    request_id: req_id,
+                    url: pf.url,
+                    method: pf.method,
+                    kind: ResourceKind::Fetch,
+                    cancel: pf.cancel.token(),
+                };
+                let opts = FetchOptions {
+                    headers: pf.headers,
+                    body: pf.body,
+                    origin_header: pf.origin_header,
+                };
+                if let Err(err) = self.loader.spawn_fetch_with_options(req, opts) {
+                    if let Some(ref mut data) = self.doc_data {
+                        data.active_js_fetches.remove(&req_id);
+                        if let Some(ref mut js) = data.js_runtime {
+                            js.complete_fetch(pf.fetch_id, Err(err.to_string()));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(nav_cmd) = pending_nav {
+            match nav_cmd {
+                PendingNavigationCommand::Assign(url) => {
+                    let _ = self.navigate(&url);
+                }
+                PendingNavigationCommand::Replace(raw) => {
+                    if let Ok(u) = HelixUrl::parse(&raw) {
+                        if self.loader.policy().validate_url(&u).is_ok() {
+                            let _ = self.start_navigation_url(&u, false);
+                        }
+                    }
+                }
+                PendingNavigationCommand::Reload => {
+                    let _ = self.reload();
+                }
+            }
+        }
+    }
+
+    fn dispatch_native_dom_event(
+        &mut self,
+        target: Option<NodeId>,
+        init: &NativeEventInit,
+    ) -> bool {
+        let Some(ref mut data) = self.doc_data else {
+            return true;
+        };
+        self.dom_events_dispatched += 1;
+        let allow_default = if let Some(ref mut js) = data.js_runtime {
+            js.dispatch_native_event(target, init)
+        } else if let Some(node) = target {
+            let mut ev = Event::new(
+                &init.event_type,
+                EventInit {
+                    bubbles: init.bubbles,
+                    cancelable: init.cancelable,
+                    composed: false,
+                },
+            );
+            data.doc
+                .borrow_mut()
+                .dispatch_event(node, &mut ev, |_d, _e, _id| {})
+                .unwrap_or(true)
+        } else {
+            true
+        };
+        self.apply_js_invalidation();
+        allow_default
     }
 
     fn dispatch_dom_event(
@@ -1901,24 +2526,8 @@ impl BrowserRuntime {
         bubbles: bool,
         cancelable: bool,
     ) -> bool {
-        let Some(node) = target else {
-            return true;
-        };
-        let Some(ref mut data) = self.doc_data else {
-            return true;
-        };
-        let mut ev = Event::new(
-            event_type,
-            EventInit {
-                bubbles,
-                cancelable,
-                composed: false,
-            },
-        );
-        self.dom_events_dispatched += 1;
-        data.doc
-            .dispatch_event(node, &mut ev, |_d, _e, _id| {})
-            .unwrap_or(true)
+        let init = NativeEventInit::simple(event_type, bubbles, cancelable);
+        self.dispatch_native_dom_event(target, &init)
     }
 
     fn navigate_relative_href(&mut self, raw_href: &str) {
@@ -2061,5 +2670,37 @@ impl BrowserRuntime {
         }
         let cur_url = self.chrome.active_url.clone();
         self.chrome.is_bookmarked = self.chrome.bookmarks.iter().any(|b| b.url == cur_url);
+    }
+}
+
+fn execute_script_with_doc_write(
+    data: &mut ActiveDocumentData,
+    script: &DiscoveredScript,
+    external_source: Option<&str>,
+) {
+    let Some(ref mut js) = data.js_runtime else {
+        return;
+    };
+    js.set_parser_insertion_open(true);
+    let ok = if let Some(src) = external_source {
+        js.execute_external_classic(src, &script.label).is_ok()
+    } else {
+        js.execute_inline_classic(script).is_ok()
+    };
+    if ok {
+        data.scripts_executed += 1;
+    }
+    js.set_parser_insertion_open(false);
+    let writes = js.take_pending_document_writes();
+    if !writes.is_empty() {
+        let combined = writes.concat();
+        if let Some(ref mut parser) = data.paused_parser {
+            if let Err(err) = parser.insert_at_insertion_point(&combined) {
+                js.push_diagnostic(JsDiagnostic::new(
+                    JsDiagnosticKind::ResourceLimitExceeded,
+                    format!("document.write rejected: {err}"),
+                ));
+            }
+        }
     }
 }

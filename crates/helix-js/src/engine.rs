@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use rquickjs::function::{MutFn, Rest};
 use rquickjs::{
-    context::EvalOptions, Array, CatchResultExt, Context, Ctx, Error as QjsError, Exception,
-    Function, Object, Runtime, Type, Value,
+    context::EvalOptions, Array, ArrayBuffer, CatchResultExt, Context, Ctx, Error as QjsError,
+    Exception, Function, Object, Persistent, Runtime, Type, Value,
 };
 
 use crate::error::{JsError, JsErrorKind};
@@ -76,6 +76,8 @@ impl JsCancelHandle {
 pub struct JsRealm {
     runtime: Option<Runtime>,
     context: Option<Context>,
+    /// Private bootstrap hooks object; MUST be dropped BEFORE `context` and `runtime`!
+    hooks: Option<Persistent<Object<'static>>>,
     limits: JsRuntimeLimits,
     cancel: JsCancelHandle,
     unhandled_rejections: Rc<RefCell<Vec<String>>>,
@@ -137,6 +139,7 @@ impl JsRealm {
         Ok(Self {
             runtime: Some(runtime),
             context: Some(context),
+            hooks: None,
             limits,
             cancel,
             unhandled_rejections,
@@ -190,6 +193,134 @@ impl JsRealm {
         if let Some(ref rt) = self.runtime {
             rt.run_gc();
         }
+    }
+
+    /// Returns `true` when `WeakRef` and `FinalizationRegistry` are available in this realm.
+    pub fn supports_weak_ref(&self) -> bool {
+        let Ok(ctx) = self.alive_context() else {
+            return false;
+        };
+        ctx.with(|c| {
+            c.eval::<bool, _>(
+                "typeof WeakRef === 'function' && typeof FinalizationRegistry === 'function'",
+            )
+            .unwrap_or(false)
+        })
+    }
+
+    /// Installs a private host bootstrap script receiving a private `bridge` object (never exposed
+    /// on `globalThis`). The script must return a plain object of hook functions callable via
+    /// [`Self::invoke_hook`].
+    ///
+    /// # Errors
+    /// Returns [`JsError`] if the realm is disposed, bridge registration fails, or the bootstrap
+    /// throws/returns a non-object.
+    pub fn install_host_bootstrap(
+        &mut self,
+        script: &str,
+        bridge_fns: Vec<(String, JsHostCallback)>,
+    ) -> Result<(), JsError> {
+        self.alive_context()?;
+        let stats = Rc::clone(&self.stats);
+        let ctx = self.alive_context()?;
+        let saved = ctx.with(|c| -> Result<Persistent<Object<'static>>, JsError> {
+            let bridge = Object::new(c.clone())
+                .map_err(|e| JsError::new(JsErrorKind::EngineError, format!("bridge init: {e}")))?;
+            for (name, callback) in bridge_fns {
+                let cb = Rc::new(RefCell::new(callback));
+                let func =
+                    make_host_function(&c, &format!("bridge.{name}"), cb, Rc::clone(&stats))?;
+                bridge.set(name.as_str(), func).map_err(|e| {
+                    JsError::new(
+                        JsErrorKind::EngineError,
+                        format!("bridge set '{name}': {e}"),
+                    )
+                })?;
+            }
+            let wrapped = format!("(function(__helix_bridge) {{\n{script}\n}})");
+            let mut opts = EvalOptions::default();
+            opts.global = true;
+            opts.strict = false;
+            opts.promise = false;
+            opts.filename = Some(String::from("helix:web-bootstrap"));
+            let factory: Function<'_> = c
+                .eval_with_options(wrapped.as_bytes(), opts)
+                .catch(&c)
+                .map_err(|e| map_caught_error(e, "helix:web-bootstrap", &self.cancel))?;
+            let result: Value<'_> = factory
+                .call((bridge,))
+                .catch(&c)
+                .map_err(|e| map_caught_error(e, "helix:web-bootstrap", &self.cancel))?;
+            let obj = result.into_object().ok_or_else(|| {
+                JsError::new(
+                    JsErrorKind::EngineError,
+                    "host bootstrap must return a hooks object",
+                )
+            })?;
+            Ok(Persistent::save(&c, obj))
+        })?;
+        self.hooks = Some(saved);
+        Ok(())
+    }
+
+    /// Invokes a named hook function returned by [`Self::install_host_bootstrap`] under timeout,
+    /// cancellation, and nesting depth checks.
+    ///
+    /// # Errors
+    /// Returns [`JsError`] if disposed, no hooks object or hook exists, or execution fails.
+    pub fn invoke_hook(&mut self, hook_name: &str, args: &[JsValue]) -> Result<JsValue, JsError> {
+        self.alive_context()?;
+        if self.cancel.is_cancelled() {
+            return Err(JsError::new(JsErrorKind::Cancelled, "realm cancelled"));
+        }
+        let Some(ref persistent_hooks) = self.hooks else {
+            return Err(JsError::new(
+                JsErrorKind::EngineError,
+                "host bootstrap hooks are not installed",
+            ));
+        };
+        let next_depth = self.nesting_depth.get().saturating_add(1);
+        self.limits.check_nesting(next_depth)?;
+        self.nesting_depth.set(next_depth);
+
+        let start = Instant::now();
+        self.cancel.set_deadline(self.limits.max_execution_ms);
+        let ctx = self.alive_context()?;
+        let res = ctx.with(|c| {
+            let hooks_obj: Object<'_> = persistent_hooks.clone().restore(&c).map_err(|e| {
+                JsError::new(JsErrorKind::EngineError, format!("restore hooks: {e}"))
+            })?;
+            let func: Function<'_> = hooks_obj.get(hook_name).map_err(|_| {
+                JsError::new(
+                    JsErrorKind::RuntimeException,
+                    format!("hook '{hook_name}' is not defined or callable"),
+                )
+            })?;
+            let mut qargs = Vec::with_capacity(args.len());
+            for a in args {
+                qargs.push(value_to_qjs(&c, a)?);
+            }
+            let call_res = match qargs.as_slice() {
+                [] => func.call::<_, Value<'_>>(()),
+                [a0] => func.call::<_, Value<'_>>((a0.clone(),)),
+                [a0, a1] => func.call::<_, Value<'_>>((a0.clone(), a1.clone())),
+                [a0, a1, a2] => func.call::<_, Value<'_>>((a0.clone(), a1.clone(), a2.clone())),
+                rest => func.call::<_, Value<'_>>((Rest(rest.to_vec()),)),
+            };
+            match call_res.catch(&c) {
+                Ok(val) => Ok(snapshot_js_value(&c, &val, 0, &mut Vec::new())),
+                Err(err) => Err(map_caught_error(err, hook_name, &self.cancel)),
+            }
+        });
+        self.cancel.clear_deadline();
+        self.nesting_depth.set(next_depth.saturating_sub(1));
+
+        let elapsed_ns = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        {
+            let mut st = self.stats.borrow_mut();
+            st.total_eval_ns = st.total_eval_ns.saturating_add(elapsed_ns);
+        }
+        res
     }
 
     /// Returns `true` when at least one ECMAScript Promise job is queued.
@@ -251,7 +382,7 @@ impl JsRealm {
         let start = Instant::now();
         self.cancel.set_deadline(self.limits.max_execution_ms);
         let ctx = self.alive_context()?;
-        let res = ctx.with(|c| {
+        let mut res = ctx.with(|c| {
             let mut opts = EvalOptions::default();
             opts.global = true;
             opts.strict = false;
@@ -264,6 +395,16 @@ impl JsRealm {
                 Err(err) => Err(map_caught_error(err, filename, &self.cancel)),
             }
         });
+        if let Err(ref mut err) = res {
+            // QuickJS-NG throws `null` when hard `set_memory_limit` prevents allocating an Error object.
+            if err.kind == JsErrorKind::RuntimeException && err.message.starts_with("Null") {
+                let mem = self.memory_usage();
+                if mem.malloc_limit > 0 && mem.malloc_size.saturating_mul(2) >= mem.malloc_limit {
+                    err.kind = JsErrorKind::MemoryLimitExceeded;
+                    err.message = String::from("JavaScript heap limit exceeded");
+                }
+            }
+        }
         self.cancel.clear_deadline();
         self.nesting_depth.set(next_depth.saturating_sub(1));
 
@@ -404,8 +545,10 @@ impl JsRealm {
         self.nesting_depth.set(next_depth.saturating_sub(1));
 
         let elapsed_ns = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        self.stats.borrow_mut().total_eval_ns =
-            self.stats.borrow().total_eval_ns.saturating_add(elapsed_ns);
+        {
+            let mut st = self.stats.borrow_mut();
+            st.total_eval_ns = st.total_eval_ns.saturating_add(elapsed_ns);
+        }
         res
     }
 
@@ -498,7 +641,8 @@ impl JsRealm {
         }
         self.cancel.cancel();
         self.unhandled_rejections.borrow_mut().clear();
-        // Drop Context BEFORE Runtime as required by QuickJS.
+        // Drop Persistent hooks FIRST, then Context, then Runtime as required by QuickJS.
+        self.hooks.take();
         self.context.take();
         self.runtime.take();
         self.disposed = true;
@@ -623,6 +767,10 @@ fn value_to_qjs<'js>(ctx: &Ctx<'js>, value: &JsValue) -> Result<Value<'js>, JsEr
             }
             Ok(obj.into_value())
         }
+        JsValue::Bytes(bytes) => {
+            let ab = ArrayBuffer::new_copy(ctx.clone(), bytes).map_err(mk_err)?;
+            Ok(ab.into_value())
+        }
         JsValue::Undefined | JsValue::Function(_) | JsValue::Symbol(_) => {
             Ok(Value::new_undefined(ctx.clone()))
         }
@@ -648,7 +796,7 @@ fn make_host_function<'js>(
             match result {
                 Ok(val) => value_to_qjs(&inner_ctx, &val)
                     .map_err(|err| Exception::throw_internal(&inner_ctx, &err.message)),
-                Err(err) => Err(Exception::throw_message(&inner_ctx, &err.message)),
+                Err(err) => Err(throw_js_error(&inner_ctx, &err)),
             }
         }),
     );
@@ -711,6 +859,9 @@ fn snapshot_js_value<'js>(
             JsValue::Array(out)
         }
         Type::Object | Type::Promise | Type::Proxy | Type::Exception => {
+            if let Some(bytes) = try_read_array_buffer(ctx, val) {
+                return JsValue::Bytes(bytes);
+            }
             if depth >= MAX_SNAPSHOT_DEPTH {
                 return JsValue::String(String::from("[Object]"));
             }
@@ -731,6 +882,22 @@ fn snapshot_js_value<'js>(
         }
         Type::Uninitialized | Type::Undefined | Type::Module | Type::Unknown => JsValue::Undefined,
     }
+}
+
+fn try_read_array_buffer<'js>(ctx: &Ctx<'js>, val: &Value<'js>) -> Option<Vec<u8>> {
+    val.as_object()?.as_array_buffer()?;
+    let helper: Function<'js> = ctx
+        .eval(
+            "(function(ab){ try { return Array.from(new Uint8Array(ab)); } catch (_) { return null; } })",
+        )
+        .ok()?;
+    let arr: Option<Array<'js>> = helper.call((val.clone(),)).ok()?;
+    let arr = arr?;
+    let mut out = Vec::with_capacity(arr.len());
+    for i in 0..arr.len() {
+        out.push(arr.get::<u8>(i).ok()?);
+    }
+    Some(out)
 }
 
 fn call_to_string<'js>(ctx: &Ctx<'js>, val: &Value<'js>) -> Option<String> {
@@ -760,6 +927,23 @@ fn format_qjs_value_safe<'js>(
         s.push_str("...");
     }
     s
+}
+
+fn throw_js_error(ctx: &Ctx<'_>, err: &JsError) -> QjsError {
+    match err.dom_name.as_deref() {
+        Some("TypeError") => Exception::throw_type(ctx, &err.message),
+        Some("RangeError") => Exception::throw_range(ctx, &err.message),
+        Some("SyntaxError") => Exception::throw_syntax(ctx, &err.message),
+        Some(dom_name) => {
+            if let Ok(exc) = Exception::from_message(ctx.clone(), &err.message) {
+                let _ = exc.as_object().set("name", dom_name);
+                ctx.throw(exc.into_value())
+            } else {
+                Exception::throw_message(ctx, &err.message)
+            }
+        }
+        None => Exception::throw_message(ctx, &err.message),
+    }
 }
 
 fn escape_js_template_literal(s: &str) -> String {

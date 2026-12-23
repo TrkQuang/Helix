@@ -862,11 +862,14 @@ name = "helix-js-runtime"
 version = "0.1.0"
 dependencies = [
  "helix-core",
+ "helix-css",
  "helix-dom",
+ "helix-events",
  "helix-html",
  "helix-js",
  "helix-js-bindings",
  "helix-network",
+ "helix-style",
 ]
 
 [[package]]

@@ -54,6 +54,8 @@ pub struct JsError {
     pub message: String,
     /// Script filename or URL, if known.
     pub filename: Option<String>,
+    /// Optional Web IDL / `DOMException` error name (e.g. `"TypeError"`, `"HierarchyRequestError"`).
+    pub dom_name: Option<String>,
     /// Engine stack trace string, if available.
     pub stack: Option<String>,
 }
@@ -65,8 +67,32 @@ impl JsError {
             kind,
             message: message.into(),
             filename: None,
+            dom_name: None,
             stack: None,
         }
+    }
+
+    /// Creates a Web IDL `TypeError` host exception.
+    pub fn type_error(message: impl Into<String>) -> Self {
+        Self::dom_exception("TypeError", message)
+    }
+
+    /// Creates a named Web IDL / `DOMException` host exception (e.g. `"HierarchyRequestError"`).
+    pub fn dom_exception(name: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            kind: JsErrorKind::RuntimeException,
+            message: message.into(),
+            filename: None,
+            dom_name: Some(name.into()),
+            stack: None,
+        }
+    }
+
+    /// Attaches a Web IDL / `DOMException` error name.
+    #[must_use]
+    pub fn with_dom_name(mut self, name: impl Into<String>) -> Self {
+        self.dom_name = Some(name.into());
+        self
     }
 
     /// Attaches a source filename/URL.

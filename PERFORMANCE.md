@@ -308,3 +308,36 @@ idle_js_heap_bytes             : 99212 (malloc=110440, objs=193, strs=1)
 ```
 
 Detailed analysis: [docs/performance/javascript-benchmarks.md](docs/performance/javascript-benchmarks.md) & [docs/performance/javascript-memory-report.md](docs/performance/javascript-memory-report.md).
+
+## Measured Phase 10 Baseline (DOM–JS & Web APIs)
+
+Executed on `2026-12-24` via `cargo run --release -p helix-js-runtime --example dom_js_bench` on `12th Gen Intel Core i5-12500H`, `7.63 GB RAM`, `rustc 1.100.1` (`stable-x86_64-pc-windows-gnu`), WinLibs `gcc 16.2.0` (`rquickjs 0.15.0` / QuickJS-NG, `#![forbid(unsafe_code)]`).
+
+```text
+1. wrapper_creation                total=   1.028 ms  (  200 iters,    5.14 us/op)
+2. wrapper_identity_cache_hit      total=   0.728 ms  (  500 iters,    1.46 us/op)
+3. getElementById                  total=   4.053 ms  (  500 iters,    8.11 us/op)
+4. querySelector                   total=   1.202 ms  (  200 iters,    6.01 us/op)
+5. querySelectorAll                total=  12.650 ms  (  100 iters,  126.50 us/op)
+6. createElement+appendChild       total=   1.403 ms  (  200 iters,    7.02 us/op)
+7. removeChild                     total=   2.064 ms  (  200 iters,   10.32 us/op)
+8. setAttribute                    total=   0.694 ms  (  500 iters,    1.39 us/op)
+9. classList.add+remove            total=   9.017 ms  (  500 iters,   18.03 us/op)
+10. innerHTML_parse_replace        total=   0.452 ms  (   50 iters,    9.04 us/op)
+11. dispatchEvent_bubble_chain     total=   9.893 ms  (  300 iters,   32.98 us/op)
+12. element.style.setProperty      total=   1.796 ms  (  300 iters,    5.99 us/op)
+13. getComputedStyle_cached        total=   1.501 ms  (  200 iters,    7.50 us/op)
+14. setTimeout_schedule_and_fire   total=   0.161 ms  (  100 iters,    1.61 us/op)
+    (timers fired=100 in 0.144 ms)
+15. MutationObserver_delivery      total=   0.626 ms  (  100 iters,    6.26 us/op)
+16. fetch_Headers_Request_init     total=   1.230 ms  (  200 iters,    6.15 us/op)
+17. document_create_dispose        total=  64.355 ms  (   20 iters, 3217.73 us/op)
+
+QuickJS memory_used idle : 283901 bytes (~277.2 KiB)
+QuickJS memory_used after: 292453 bytes (~285.6 KiB)
+QuickJS malloc_size after: 341517 bytes (~333.5 KiB)
+size_of::<DomHostState>(): 976 bytes
+size_of::<DocumentJsRuntime>(): 584 bytes
+```
+
+Detailed analysis: [docs/performance/javascript-dom-benchmarks.md](docs/performance/javascript-dom-benchmarks.md) & [docs/performance/javascript-dom-memory-report.md](docs/performance/javascript-dom-memory-report.md).

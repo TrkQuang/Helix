@@ -10,7 +10,7 @@ use rustls::ClientConfig;
 
 use crate::cancel::CancellationToken;
 use crate::error::NetworkError;
-use crate::http::{http_fetch, HttpMethod};
+use crate::http::{http_fetch_with_options, HttpHeader, HttpMethod};
 use crate::limits::NetworkLimits;
 use crate::mime::MimeType;
 use crate::security::SchemePolicy;
@@ -30,6 +30,8 @@ pub enum ResourceKind {
     Stylesheet,
     /// External JavaScript resource (`<script src="...">`).
     Script,
+    /// JavaScript `fetch()` API request.
+    Fetch,
     /// Font resource (reserved for future `@font-face` support).
     Font,
     /// Image resource (reserved for future decoder integration).
@@ -55,6 +57,17 @@ pub struct FetchRequest {
     pub cancel: CancellationToken,
 }
 
+/// Optional headers, body, and `Origin` header attached to a [`FetchRequest`] (used by JS `fetch()`).
+#[derive(Clone, Debug, Default)]
+pub struct FetchOptions {
+    /// Custom validated request headers.
+    pub headers: Vec<HttpHeader>,
+    /// Optional request body bytes (`POST`).
+    pub body: Option<Vec<u8>>,
+    /// Serialized document `Origin` header.
+    pub origin_header: Option<String>,
+}
+
 /// Completed resource response payload.
 #[derive(Clone, Debug)]
 pub struct FetchResponse {
@@ -62,6 +75,10 @@ pub struct FetchResponse {
     pub final_url: HelixUrl,
     /// HTTP status code (`200` for `about:blank` and successful `file://` reads).
     pub status: u16,
+    /// HTTP status reason phrase (e.g. `"OK"`).
+    pub status_text: String,
+    /// Lowercased response headers.
+    pub headers: Vec<HttpHeader>,
     /// Detected media type, if known.
     pub content_type: Option<MimeType>,
     /// Raw response body bytes.
@@ -92,8 +109,13 @@ pub struct FetchEvent {
     pub result: Result<FetchResponse, NetworkError>,
 }
 
+struct QueuedTask {
+    req: FetchRequest,
+    opts: FetchOptions,
+}
+
 struct SharedQueue {
-    tasks: Mutex<VecDeque<FetchRequest>>,
+    tasks: Mutex<VecDeque<QueuedTask>>,
     shutdown: Mutex<bool>,
     cv: Condvar,
     pending_count: AtomicUsize,
@@ -205,6 +227,19 @@ impl ResourceLoader {
     /// Returns [`NetworkError::LimitExceeded`] if `max_pending_tasks` is reached or
     /// [`NetworkError::QueueUnavailable`] if the queue is shut down.
     pub fn spawn_fetch(&self, req: FetchRequest) -> Result<(), NetworkError> {
+        self.spawn_fetch_with_options(req, FetchOptions::default())
+    }
+
+    /// Enqueues a non-blocking fetch with custom validated headers, body, and `Origin` header.
+    ///
+    /// # Errors
+    /// Returns [`NetworkError::LimitExceeded`] if `max_pending_tasks` is reached or
+    /// [`NetworkError::QueueUnavailable`] if the queue is shut down.
+    pub fn spawn_fetch_with_options(
+        &self,
+        req: FetchRequest,
+        opts: FetchOptions,
+    ) -> Result<(), NetworkError> {
         let mut guard = self
             .queue
             .tasks
@@ -216,7 +251,7 @@ impl ResourceLoader {
             )));
         }
         self.limits.check_pending_tasks(guard.len() + 1)?;
-        guard.push_back(req);
+        guard.push_back(QueuedTask { req, opts });
         self.queue.pending_count.fetch_add(1, Ordering::AcqRel);
         self.queue.cv.notify_one();
         Ok(())
@@ -229,6 +264,7 @@ impl ResourceLoader {
     pub fn fetch_sync(&self, req: &FetchRequest) -> Result<FetchResponse, NetworkError> {
         execute_request(
             req,
+            &FetchOptions::default(),
             &self.policy,
             &self.tls_config,
             self.limits,
@@ -285,7 +321,7 @@ fn worker_loop(
     wake: Option<&WakeCallback>,
 ) {
     loop {
-        let req = {
+        let task = {
             let Ok(mut guard) = queue.tasks.lock() else {
                 return;
             };
@@ -305,10 +341,11 @@ fn worker_loop(
             item
         };
 
+        let req = task.req;
         let result = if req.cancel.is_cancelled() {
             Err(NetworkError::Cancelled)
         } else {
-            execute_request(&req, policy, tls, limits, in_flight_bytes)
+            execute_request(&req, &task.opts, policy, tls, limits, in_flight_bytes)
         };
         let _ = tx.send(FetchEvent {
             nav_id: req.nav_id,
@@ -328,12 +365,15 @@ fn max_bytes_for_kind(limits: NetworkLimits, kind: ResourceKind) -> usize {
         ResourceKind::Document => limits.max_document_bytes.min(limits.max_response_bytes),
         ResourceKind::Stylesheet => limits.max_css_bytes.min(limits.max_response_bytes),
         ResourceKind::Script => limits.max_script_bytes.min(limits.max_response_bytes),
-        ResourceKind::Font | ResourceKind::Image | ResourceKind::Other => limits.max_response_bytes,
+        ResourceKind::Fetch | ResourceKind::Font | ResourceKind::Image | ResourceKind::Other => {
+            limits.max_response_bytes
+        }
     }
 }
 
 fn execute_request(
     req: &FetchRequest,
+    opts: &FetchOptions,
     policy: &SchemePolicy,
     tls: &Arc<ClientConfig>,
     limits: NetworkLimits,
@@ -349,6 +389,8 @@ fn execute_request(
         return Ok(FetchResponse {
             final_url: req.url.clone(),
             status: 200,
+            status_text: String::from("OK"),
+            headers: Vec::new(),
             content_type: MimeType::parse("text/html; charset=utf-8"),
             body: Vec::new(),
             redirect_count: 0,
@@ -388,15 +430,20 @@ fn execute_request(
         return Ok(FetchResponse {
             final_url: req.url.clone(),
             status: 200,
+            status_text: String::from("OK"),
+            headers: Vec::new(),
             content_type: Some(ct),
             body,
             redirect_count: 0,
         });
     }
 
-    let resp = http_fetch(
+    let resp = http_fetch_with_options(
         &req.url,
         req.method,
+        &opts.headers,
+        opts.body.as_deref(),
+        opts.origin_header.as_deref(),
         max_body,
         limits,
         policy,
@@ -410,6 +457,8 @@ fn execute_request(
     Ok(FetchResponse {
         final_url: resp.final_url,
         status: resp.status,
+        status_text: resp.reason,
+        headers: resp.headers,
         content_type: resp.content_type,
         body: resp.body,
         redirect_count: resp.redirect_count,

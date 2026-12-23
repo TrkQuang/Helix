@@ -30,7 +30,8 @@ Helix Engine is an independent, standards-oriented, modular browser engine writt
 | **Phase 7** | `helix-gpu` (`wgpu 31` backend, adapter selection/recovery, resource pools/budget, 4 WGSL pipelines, glyph atlas, headless readback, CPU fallback) | Complete (Baseline) |
 | **Phase 8** | `helix-network`, `helix-runtime`, `helix-window`, `SurfaceManager`, `open`/`navigate` CLI (interactive `winit` browser, HTTP/1.1 + `rustls` TLS, scrolling, hit testing, Chrome UI) | Complete (Baseline) |
 | **Phase 9** | `helix-js`, `helix-js-bindings`, `helix-js-runtime` (`rquickjs 0.15` QuickJS-NG isolated, hard limits, interrupts, Test262 subset, Promise microtasks, `console`, `eval-js`/`--js-debug`) | Complete (Baseline) |
-| **Phase 10–13** | DOM–JS/Web APIs, HTTP/2/3 & Storage, Security/Multi-process, WPT, Perf | Planned |
+| **Phase 10** | DOM–JS & Web APIs (`Node`/`Element`/`Document`, `WeakRef` identity, DOM Events + native input, `Window`/`Location`/`Navigator`, CSSOM/`getComputedStyle`, Timers/`WaitUntil`, `MutationObserver`, Fetch/POST/CORS/`AbortController`, `IncrementalHtmlParser`/`document.write`, showcase PNG, WPT subset) | Complete (Baseline) |
+| **Phase 11–13** | HTTP/2/3 & Storage, Security/Multi-process, WPT, Perf | Planned |
 
 See [ROADMAP.md](ROADMAP.md) for measurable acceptance criteria across all 14 phases.
 

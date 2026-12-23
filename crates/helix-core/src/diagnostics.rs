@@ -110,7 +110,7 @@ pub struct Diagnostic {
 }
 
 /// A memory-bounded collector for engine diagnostics.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct DiagnosticSink {
     entries: Vec<Diagnostic>,
     max_entries: usize,
