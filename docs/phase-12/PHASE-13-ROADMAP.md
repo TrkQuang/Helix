@@ -8,7 +8,8 @@
 
 ## Milestones & Measurable Go/No-Go Gates
 
-### Phase 13.0 — Windows MSVC Toolchain & Shared-GPU Multi-Tab Go/No-Go Gate
+### Phase 13.0 — Windows MSVC Toolchain & Shared-GPU Multi-Tab Go/No-Go Gate *(Evaluated 2026-12-24 → `NO-GO / BLOCKED ON G1`)*
+- **Phase 13.0 Result:** See [docs/phase-13.0/PHASE-13.0-REPORT.md](../phase-13.0/PHASE-13.0-REPORT.md). `G3` (true in-window multi-tab) & `G4` (15-scenario benchmark) **PASS**; **`G1` FAIL** (VS 2022 Build Tools/ATL/WinSDK/LLVM/Admin absent on host); `G2`, `G5`, `G6`, `G7` **CONDITIONAL** (must strip `media-gstreamer` + EOL OpenSSL 1.1.x from content processes, pool same-origin processes to drop `-M` 10-tab Private Bytes from `1,081 MB` below `800 MB`, and add `ContentProcessSpawner` hook for Windows `AppContainer`).
 - Install Visual Studio Build Tools (`x86_64-pc-windows-msvc`), LLVM/Clang (for `mozjs_sys`/`bindgen`), and `rustup target add x86_64-pc-windows-msvc`.
 - Build minimal `servo = "0.9.0"` (or latest LTS) shell with `--no-default-features` + explicit feature set (`aws-lc-rs`, `bundled`, `js_jit`, `multiprocess`, `harfrust`, **no EOL OpenSSL 1.1.x**; evaluate optional `media-gstreamer` separately).
 - **Mandatory Go/No-Go Gate:**

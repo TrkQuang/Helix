@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Phase 13.0 JS Heavy</title>
+  <style>body { font-family: monospace; background: #0f1115; color: #e5e7eb; padding: 20px; }</style>
+</head>
+<body>
+  <h1>Phase 13.0 JavaScript Heavy Workload</h1>
+  <pre id="out">Running...</pre>
+  <script>
+    (function () {
+      var t0 = Date.now();
+      var arr = [];
+      for (var i = 0; i < 60000; i++) {
+        arr.push({ id: i, value: (i * 2654435761) >>> 0, label: 'b-' + (i % 64) });
+      }
+      arr.sort(function (a, b) { return (a.value & 0xffff) - (b.value & 0xffff); });
+      var map = {};
+      var total = 0;
+      for (var j = 0; j < arr.length; j++) {
+        var k = arr[j].label;
+        map[k] = (map[k] || 0) + 1;
+        total += arr[j].id % 13;
+      }
+      var msg = 'JS_DONE | items=60000 | buckets=' + Object.keys(map).length + ' | total=' + total + ' | elapsed_ms=' + (Date.now() - t0);
+      document.getElementById('out').textContent = msg;
+      window.__JS_RESULT = msg;
+      console.log(msg);
+    })();
+  </script>
+</body>
+</html>
