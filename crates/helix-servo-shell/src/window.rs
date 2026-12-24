@@ -946,13 +946,6 @@ mod imp {
             thread::sleep(Duration::from_millis(20));
         }
 
-        if let Some(ref expr) = config.probe_js {
-            match shell.evaluate_active_js(expr, Duration::from_secs(10)) {
-                Ok(val) => println!("PROBE_JSON={val}"),
-                Err(err) => println!("PROBE_ERR={err}"),
-            }
-        }
-
         let mut screenshot_saved = None;
         if let Some((w, h, rgba)) = shell.paint_active_to_rgba() {
             if let Some(ref path) = config.screenshot_path {
@@ -962,9 +955,24 @@ mod imp {
         }
 
         if let Some(ms) = config.auto_close_after_ms {
-            let remaining = Duration::from_millis(ms).saturating_sub(start.elapsed());
-            if !remaining.is_zero() {
-                thread::sleep(remaining);
+            let target = Duration::from_millis(ms);
+            if config.probe_js.is_some() {
+                while start.elapsed() < target {
+                    let _ = shell.poll();
+                    thread::sleep(Duration::from_millis(20));
+                }
+            } else {
+                let remaining = target.saturating_sub(start.elapsed());
+                if !remaining.is_zero() {
+                    thread::sleep(remaining);
+                }
+            }
+        }
+
+        if let Some(ref expr) = config.probe_js {
+            match shell.evaluate_active_js(expr, Duration::from_secs(10)) {
+                Ok(val) => println!("PROBE_JSON={val}"),
+                Err(err) => println!("PROBE_ERR={err}"),
             }
         }
 

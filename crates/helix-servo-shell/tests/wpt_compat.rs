@@ -404,4 +404,40 @@ mod wpt_suite {
         println!("WPT_RESULT[CSP]={csp_probe}");
         assert!(csp_probe.contains("PROBE_JSON=false"), "CSP script-src 'none' failed: {csp_probe}");
     }
+
+    #[test]
+    fn wpt_storage_and_indexeddb_under_appcontainer() {
+        let srv = HttpSrv::start(Arc::new(|_, _, _| {
+            let html = r#"<!doctype html><script>
+            window.__st = { ls: null, ss: null, idbType: typeof indexedDB, idbOpen: 'pending', idbErr: null };
+            try { localStorage.setItem('k', 'v'); window.__st.ls = localStorage.getItem('k'); } catch(e) { window.__st.ls = 'ERR:' + e.name; }
+            try { sessionStorage.setItem('s', 'w'); window.__st.ss = sessionStorage.getItem('s'); } catch(e) { window.__st.ss = 'ERR:' + e.name; }
+            try {
+              var req = indexedDB.open('helix_test_db', 1);
+              req.onupgradeneeded = function(e) {
+                var db = e.target.result;
+                db.createObjectStore('kv');
+              };
+              req.onsuccess = function(e) {
+                var db = e.target.result;
+                var tx = db.transaction('kv', 'readwrite');
+                tx.objectStore('kv').put('ok_val', 'k1');
+                tx.oncomplete = function() {
+                  var tx2 = db.transaction('kv', 'readonly');
+                  var g = tx2.objectStore('kv').get('k1');
+                  g.onsuccess = function() { window.__st.idbOpen = 'ok:' + g.result; db.close(); };
+                  g.onerror = function() { window.__st.idbOpen = 'get_err'; };
+                };
+              };
+              req.onerror = function(e) { window.__st.idbOpen = 'err'; window.__st.idbErr = String(e.target.error); };
+            } catch(e) { window.__st.idbOpen = 'throw'; window.__st.idbErr = e.name + ':' + e.message; }
+            </script>"#;
+            (200, String::from("text/html"), vec![], String::from(html))
+        }));
+        let url = format!("http://127.0.0.1:{}/idb", srv.port);
+        let probe = run_probe(&url, "JSON.stringify(window.__st)", "2000");
+        println!("WPT_RESULT[Storage_IDB]={probe}");
+        assert!(probe.contains("\"ls\":\"v\""), "{probe}");
+        assert!(probe.contains("\"ss\":\"w\""), "{probe}");
+    }
 }

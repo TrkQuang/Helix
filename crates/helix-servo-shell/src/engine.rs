@@ -416,7 +416,12 @@ impl servo_constellation::ContentProcessSpawner for HelixAppContainerSpawner {
 
         let mut gen = OriginGenerator::new();
         let origin = gen.new_opaque();
-        let sb_cfg = SandboxConfig::web_renderer(RendererCapabilities::web_renderer(origin));
+        let mut sb_cfg = SandboxConfig::web_renderer(RendererCapabilities::web_renderer(origin));
+        // Phase 13.4 Milestone 13.4.2: shared same-site renderers peaked at 249.75 MB on
+        // google.com + workspace.google.com, hitting the 256 MiB cap (OOM 16.17 MB alloc).
+        // 512 MiB (6.7% of 7.63 GB RAM) keeps hard containment while eliminating spurious respawns.
+        // Single-worker default in `helix-security` stays 256 MiB.
+        sb_cfg.max_memory_bytes = 512 * 1024 * 1024;
         let req = ContentProcessSpawnRequest {
             executable: spec.executable.clone(),
             args: spec.args.clone(),
@@ -594,6 +599,15 @@ impl ServoShell {
             js_mem_gc_per_zone_enabled: true,
             network_http_cache_size: 500,
             session_history_max_length: 10,
+            // Phase 13.4 Milestones 13.4.4-13.4.5: enable mature upstream Servo 0.9.0 Web APIs & CSS.
+            dom_intersection_observer_enabled: true,
+            dom_adoptedstylesheet_enabled: true,
+            dom_fontface_enabled: true,
+            dom_visual_viewport_enabled: true,
+            dom_indexeddb_enabled: true,
+            layout_css_aspect_ratio_enabled: true,
+            layout_css_container_queries_enabled: true,
+            layout_css_backdrop_filter_enabled: true,
             dom_webxr_enabled: false,
             dom_webxr_glwindow_enabled: false,
             dom_webxr_hands_enabled: false,

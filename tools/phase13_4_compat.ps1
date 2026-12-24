@@ -15,7 +15,7 @@ $sites = @(
     @{ name = "iana";      url = "https://www.iana.org/domains/reserved" }
 )
 
-$probeExpr = 'JSON.stringify({ready:document.readyState,links:document.links.length,forms:document.forms.length,inputs:document.querySelectorAll("input,textarea,button").length,imgs:document.images.length,hasIO:typeof IntersectionObserver==="function",hasRO:typeof ResizeObserver==="function",hasVP:!!window.visualViewport,hasAdopted:"adoptedStyleSheets" in document,hasFontFace:typeof FontFace==="function",scrollH:document.documentElement?document.documentElement.scrollHeight:0,bodyTextLen:document.body?document.body.innerText.trim().length:0})'
+$probeExpr = 'JSON.stringify({ready:document.readyState,links:document.links.length,forms:document.forms.length,inputs:document.querySelectorAll("input,textarea,button").length,imgs:document.images.length,hasIO:typeof(IntersectionObserver)==="function",hasRO:typeof(ResizeObserver)==="function",hasVP:!!window.visualViewport,hasAdopted:("adoptedStyleSheets"in(document)),hasFontFace:typeof(FontFace)==="function",scrollH:document.documentElement?document.documentElement.scrollHeight:0,bodyTextLen:document.body?document.body.innerText.trim().length:0})'
 
 $dir = Split-Path -Parent $OutJson
 if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
@@ -28,7 +28,8 @@ foreach ($s in $sites) {
     $errFile = "$env:TEMP\compat_$($s.name).err"
     Remove-Item $mj,$outFile,$errFile -ErrorAction SilentlyContinue
 
-    $argsArr = @("-M","--headless","--timeout-ms",$TimeoutMs.ToString(),"--auto-close-ms","1500","--screenshot",$shot,"--metrics-json",$mj,"--probe-js",$probeExpr,$s.url)
+    $probeArg = $probeExpr.Replace('"', '\"')
+    $argsArr = @("-M","--headless","--timeout-ms",$TimeoutMs.ToString(),"--auto-close-ms","2000","--screenshot",$shot,"--metrics-json",$mj,"--probe-js","`"$probeArg`"",$s.url)
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $p = Start-Process -FilePath $Exe -ArgumentList $argsArr -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError $errFile
     $ok = $p.WaitForExit($TimeoutMs + 15000)
