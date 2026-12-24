@@ -823,6 +823,58 @@ mod imp {
         })
     }
 
+    fn run_lifecycle_checkpoints(
+        shell: &mut ServoShell,
+        launch_start: Instant,
+        multiprocess: bool,
+    ) {
+        let self_pid = helix_sandbox::current_pid();
+        let s0 = crate::memory_profiler::MemoryProfiler::sample_tree(
+            self_pid,
+            None,
+            "lifecycle_open_all",
+            launch_start.elapsed().as_millis() as u64,
+            multiprocess,
+        );
+        println!("LIFECYCLE_JSON={}", s0.to_json());
+
+        let all_ids: Vec<_> = shell.tabs.tabs().iter().map(|t| t.id).collect();
+        let half = all_ids.len() / 2;
+        for &id in &all_ids[..half] {
+            shell.close_tab(id);
+        }
+        let w1 = Instant::now();
+        while w1.elapsed() < Duration::from_secs(15) {
+            let _ = shell.poll();
+            thread::sleep(Duration::from_millis(100));
+        }
+        let s1 = crate::memory_profiler::MemoryProfiler::sample_tree(
+            self_pid,
+            None,
+            "lifecycle_closed_half_15s",
+            launch_start.elapsed().as_millis() as u64,
+            multiprocess,
+        );
+        println!("LIFECYCLE_JSON={}", s1.to_json());
+
+        for &id in &all_ids[half..] {
+            shell.close_tab(id);
+        }
+        let w2 = Instant::now();
+        while w2.elapsed() < Duration::from_secs(15) {
+            let _ = shell.poll();
+            thread::sleep(Duration::from_millis(100));
+        }
+        let s2 = crate::memory_profiler::MemoryProfiler::sample_tree(
+            self_pid,
+            None,
+            "lifecycle_closed_all_15s",
+            launch_start.elapsed().as_millis() as u64,
+            multiprocess,
+        );
+        println!("LIFECYCLE_JSON={}", s2.to_json());
+    }
+
     #[allow(clippy::needless_pass_by_value)]
     pub fn run_headless(config: ServoShellConfig) -> Result<ShellRunReport, ServoShellError> {
         let launch_start = Instant::now();
@@ -895,51 +947,7 @@ mod imp {
         }
 
         if config.lifecycle_test {
-            let self_pid = helix_sandbox::current_pid();
-            let s0 = crate::memory_profiler::MemoryProfiler::sample_tree(
-                self_pid,
-                None,
-                "lifecycle_open_all",
-                launch_start.elapsed().as_millis() as u64,
-                config.enable_multiprocess,
-            );
-            println!("LIFECYCLE_JSON={}", s0.to_json());
-
-            let all_ids: Vec<_> = shell.tabs.tabs().iter().map(|t| t.id).collect();
-            let half = all_ids.len() / 2;
-            for &id in &all_ids[..half] {
-                shell.close_tab(id);
-            }
-            let w1 = Instant::now();
-            while w1.elapsed() < Duration::from_secs(15) {
-                let _ = shell.poll();
-                thread::sleep(Duration::from_millis(100));
-            }
-            let s1 = crate::memory_profiler::MemoryProfiler::sample_tree(
-                self_pid,
-                None,
-                "lifecycle_closed_half_15s",
-                launch_start.elapsed().as_millis() as u64,
-                config.enable_multiprocess,
-            );
-            println!("LIFECYCLE_JSON={}", s1.to_json());
-
-            for &id in &all_ids[half..] {
-                shell.close_tab(id);
-            }
-            let w2 = Instant::now();
-            while w2.elapsed() < Duration::from_secs(15) {
-                let _ = shell.poll();
-                thread::sleep(Duration::from_millis(100));
-            }
-            let s2 = crate::memory_profiler::MemoryProfiler::sample_tree(
-                self_pid,
-                None,
-                "lifecycle_closed_all_15s",
-                launch_start.elapsed().as_millis() as u64,
-                config.enable_multiprocess,
-            );
-            println!("LIFECYCLE_JSON={}", s2.to_json());
+            run_lifecycle_checkpoints(&mut shell, launch_start, config.enable_multiprocess);
         }
 
         let elapsed_ms = launch_start.elapsed().as_secs_f64() * 1000.0;
