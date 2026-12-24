@@ -60,6 +60,7 @@ fn main() -> ExitCode {
                 tabs.push(v.clone());
             }
             "--headless" => cfg.headless = true,
+            "--lifecycle-test" => cfg.lifecycle_test = true,
             "--multiprocess" | "-M" => cfg.enable_multiprocess = true,
             "--no-sandbox-dev-only" => {
                 eprintln!(

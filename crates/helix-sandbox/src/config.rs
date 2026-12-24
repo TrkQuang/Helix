@@ -87,3 +87,38 @@ pub struct ProcessMemorySnapshot {
     /// Committed private/pagefile usage in bytes.
     pub pagefile_usage_bytes: usize,
 }
+
+/// Detailed OS-level process memory, handle, thread, and CPU metrics (Windows `PROCESS_MEMORY_COUNTERS_EX2`).
+///
+/// Clearly separates unshared committed/resident memory (`private_bytes`, `working_set_private_bytes`)
+/// from shared executable/DLL/section pages (`working_set_shared_bytes`, `shared_commit_bytes`)
+/// so multi-process totals do not double-count shared pages as physical RAM consumption.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct DetailedProcessMemory {
+    /// OS process identifier.
+    pub pid: u32,
+    /// Unshared committed private charge (`PrivateUsage` / `PagefileUsage`).
+    pub private_bytes: u64,
+    /// Total resident working set including shared pages (`WorkingSetSize`).
+    pub working_set_bytes: u64,
+    /// Unshared resident working set (`PrivateWorkingSetSize` on Win11 `EX2`).
+    pub working_set_private_bytes: u64,
+    /// Shared resident working set (`WorkingSetSize - PrivateWorkingSetSize`).
+    pub working_set_shared_bytes: u64,
+    /// Peak resident working set (`PeakWorkingSetSize`).
+    pub peak_working_set_bytes: u64,
+    /// Total commit charge (`PagefileUsage`).
+    pub commit_size_bytes: u64,
+    /// Shared commit usage (`SharedCommitUsage` on Win11 `EX2`).
+    pub shared_commit_bytes: u64,
+    /// Open kernel handle count (`GetProcessHandleCount`).
+    pub handle_count: u32,
+    /// Active OS thread count (from `TH32CS_SNAPPROCESS`).
+    pub thread_count: u32,
+    /// Cumulative user-mode CPU time in milliseconds (`GetProcessTimes`).
+    pub cpu_user_ms: u64,
+    /// Cumulative kernel-mode CPU time in milliseconds (`GetProcessTimes`).
+    pub cpu_kernel_ms: u64,
+    /// True when `PROCESS_MEMORY_COUNTERS_EX2` populated exact kernel `PrivateWorkingSetSize`.
+    pub exact_private_ws: bool,
+}
