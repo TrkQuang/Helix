@@ -46,6 +46,10 @@ pub struct ServoShellConfig {
     pub allow_unsandboxed_dev_only: bool,
     /// Run headless tab-lifecycle reclamation test (settle, close half, wait, close all, wait).
     pub lifecycle_test: bool,
+    /// Optional JavaScript probe expression evaluated on the active tab after load in headless mode.
+    pub probe_js: Option<String>,
+    /// Print timestamped resource-request and load-status traces to stderr (bounded).
+    pub trace_resources: bool,
     /// Browser-level navigation security policy.
     pub security_policy: SchemePolicy,
 }
@@ -66,6 +70,8 @@ impl Default for ServoShellConfig {
             enable_sandbox: true,
             allow_unsandboxed_dev_only: false,
             lifecycle_test: false,
+            probe_js: None,
+            trace_resources: false,
             security_policy: SchemePolicy::browser_default(),
         }
     }

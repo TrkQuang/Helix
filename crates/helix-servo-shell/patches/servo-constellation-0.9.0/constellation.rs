@@ -127,7 +127,7 @@ use layout_api::{LayoutFactory, ScriptThreadFactory};
 use log::{debug, error, info, trace, warn};
 use media::WindowGLContext;
 use net::image_cache::ImageCacheFactoryImpl;
-use net_traits::pub_domains::registered_domain_name;
+use net_traits::pub_domains::{reg_suffix, registered_domain_name};
 use net_traits::request::UpgradeInsecureNavigations;
 use net_traits::{self, AsyncRuntime, FetchThread, ResourceThreads};
 use paint_api::{
@@ -248,13 +248,74 @@ struct WebRenderWGPU {
 
 /// A browsing context group.
 ///
-/// Enables same-site (`(is_private, eTLD+1 Host)`) script `EventLoop` process reuse across tabs.
+/// Strict schemeful+port site key used for same-site renderer `EventLoop` reuse.
 ///
-/// Cross-origin sites, sandboxed origins, opaque origins, and public vs private sessions
-/// **always** receive distinct renderer processes. Site Isolation and AppContainer remain intact.
+/// Unlike bare `registered_domain_name` (which drops scheme and port and unwraps `blob:` URLs),
+/// `ProcessSiteKey` restricts reuse strictly to `http`/`https` tuple origins and distinguishes
+/// `(scheme, eTLD+1 site_host, port)`. Sandboxed, opaque, `about:blank`, `about:srcdoc`, `blob:`,
+/// `data:`, and `file:` contexts always yield `None` and receive isolated processes.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct ProcessSiteKey {
+    scheme: String,
+    site_host: Host,
+    port: u16,
+}
+
+fn compute_process_site_key_with(
+    url: &ServoUrl,
+    sandboxed_origin: bool,
+    registrable_domain: impl FnOnce(&str) -> String,
+) -> Option<ProcessSiteKey> {
+    if sandboxed_origin {
+        return None;
+    }
+    let scheme = url.scheme();
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    match url.origin() {
+        ImmutableOrigin::Tuple(orig_scheme, Host::Domain(domain), port) => {
+            if orig_scheme != "http" && orig_scheme != "https" {
+                return None;
+            }
+            let site_host = Host::Domain(registrable_domain(&domain));
+            Some(ProcessSiteKey {
+                scheme: orig_scheme,
+                site_host,
+                port,
+            })
+        },
+        ImmutableOrigin::Tuple(orig_scheme, ip_host, port) => {
+            if orig_scheme != "http" && orig_scheme != "https" {
+                return None;
+            }
+            Some(ProcessSiteKey {
+                scheme: orig_scheme,
+                site_host: ip_host,
+                port,
+            })
+        },
+        ImmutableOrigin::Opaque(_) => None,
+    }
+}
+
+fn compute_process_site_key(load_data: &LoadData) -> Option<ProcessSiteKey> {
+    let sandboxed = load_data
+        .creation_sandboxing_flag_set
+        .contains(SandboxingFlagSet::SANDBOXED_ORIGIN_BROWSING_CONTEXT_FLAG);
+    compute_process_site_key_with(&load_data.url, sandboxed, |domain| {
+        reg_suffix(domain).to_owned()
+    })
+}
+
+/// Enables same-site (`(is_private, ProcessSiteKey)`) script `EventLoop` process reuse across tabs.
+///
+/// Cross-origin, cross-scheme, cross-port, sandboxed, opaque, `blob:`, `data:`, `file:`,
+/// `about:blank`, `about:srcdoc`, and public vs private sessions **always** receive distinct
+/// renderer processes. Site Isolation and AppContainer remain intact.
 static SAME_SITE_PROCESS_REUSE: AtomicBool = AtomicBool::new(true);
 
-/// Configures whether same-site (`(is_private, Host)`) tabs reuse an existing `EventLoop`.
+/// Configures whether same-site (`(is_private, ProcessSiteKey)`) tabs reuse an existing `EventLoop`.
 pub fn set_same_site_process_reuse(enabled: bool) {
     SAME_SITE_PROCESS_REUSE.store(enabled, Ordering::Release);
 }
@@ -268,13 +329,10 @@ pub fn is_same_site_process_reuse_enabled() -> bool {
 #[derive(Default)]
 pub(crate) struct BrowsingContextGroup {
     /// The set of all event loops in this BrowsingContextGroup.
-    /// We store the event loops in a map
-    /// indexed by registered domain name (as a `Host`) to event loops.
-    /// It is important that scripts with the same eTLD+1,
-    /// who are part of the same browsing-context group
-    /// share an event loop, since they can use `document.domain`
-    /// to become same-origin, at which point they can share DOM objects.
-    event_loops: HashMap<Host, Weak<EventLoop>>,
+    /// Indexed by [`ProcessSiteKey`] `(scheme, eTLD+1 site_host, port)` so same-site
+    /// subdomains sharing scheme and port can still collaborate via `document.domain`,
+    /// while cross-scheme or cross-port documents always get distinct renderer processes.
+    event_loops: HashMap<ProcessSiteKey, Weak<EventLoop>>,
 
     /// The set of all WebGPU channels in this BrowsingContextGroup.
     #[cfg(feature = "webgpu")]
@@ -570,11 +628,12 @@ pub struct Constellation<STF, SWF> {
     /// Timestamp when `handle_exit` began so unresponsive crashed pipelines time out cleanly.
     shutdown_started_at: Option<std::time::Instant>,
 
-    /// Same-site (`(is_private, eTLD+1 Host)`) process-reuse table.
+    /// Same-site (`(is_private, ProcessSiteKey)`) process-reuse table.
     ///
-    /// Strictly keyed by `(is_private, registered_domain_name)` so unrelated origins,
-    /// sandboxed origins, opaque origins, and private/public windows never share a process.
-    site_event_loops: HashMap<(bool, Host), Weak<EventLoop>>,
+    /// Strictly keyed by `(is_private, scheme, eTLD+1 site_host, port)` for `http`/`https`
+    /// tuple origins only, so cross-scheme, cross-port, cross-site, sandboxed, opaque,
+    /// `blob:`, `data:`, `file:`, and private/public windows never share a process.
+    site_event_loops: HashMap<(bool, ProcessSiteKey), Weak<EventLoop>>,
 
     /// Whether Servo is online or not. This is controlled by the embedder.
     online: bool,
@@ -906,7 +965,7 @@ where
 
     fn get_event_loop(
         &self,
-        host: &Host,
+        site_key: &ProcessSiteKey,
         webview_id: &WebViewId,
     ) -> Result<Weak<EventLoop>, &'static str> {
         let Some(browsing_context_group) = self.browsing_context_group_for_webview_id(webview_id)
@@ -916,12 +975,17 @@ where
         browsing_context_group
             .borrow()
             .event_loops
-            .get(host)
+            .get(site_key)
             .ok_or("Trying to get an event-loop from an unknown browsing context group")
             .cloned()
     }
 
-    fn set_event_loop(&mut self, event_loop: &Rc<EventLoop>, host: Host, webview_id: &WebViewId) {
+    fn set_event_loop(
+        &mut self,
+        event_loop: &Rc<EventLoop>,
+        site_key: ProcessSiteKey,
+        webview_id: &WebViewId,
+    ) {
         let Some(browsing_context_group) = self.browsing_context_group_for_webview_id(webview_id)
         else {
             return warn!("Trying to add an event loop to an unknown WebView ({webview_id})");
@@ -930,10 +994,10 @@ where
         if browsing_context_group
             .borrow_mut()
             .event_loops
-            .insert(host.clone(), Rc::downgrade(event_loop))
+            .insert(site_key.clone(), Rc::downgrade(event_loop))
             .is_some_and(|old_event_loop| old_event_loop.strong_count() != 0)
         {
-            warn!("Double-setting an event loop for {host:?} in {webview_id:?}");
+            warn!("Double-setting an event loop for {site_key:?} in {webview_id:?}");
         }
     }
 
@@ -942,7 +1006,7 @@ where
         load_data: &LoadData,
         webview_id: WebViewId,
         parent_pipeline_id: Option<PipelineId>,
-        registered_domain_name: &Option<Host>,
+        site_key: &Option<ProcessSiteKey>,
     ) -> Option<Rc<EventLoop>> {
         // Never reuse an existing EventLoop when requesting a sandboxed origin.
         if load_data
@@ -974,13 +1038,11 @@ where
             return None;
         }
 
-        let Some(registered_domain_name) = registered_domain_name else {
+        let Some(site_key) = site_key else {
             return None;
         };
 
-        self.get_event_loop(registered_domain_name, &webview_id)
-            .ok()?
-            .upgrade()
+        self.get_event_loop(site_key, &webview_id).ok()?.upgrade()
     }
 
     fn get_or_create_event_loop_for_new_pipeline(
@@ -990,45 +1052,33 @@ where
         load_data: &LoadData,
         is_private: bool,
     ) -> Result<Rc<EventLoop>, SendError> {
-        let registered_domain_name = if load_data
-            .creation_sandboxing_flag_set
-            .contains(SandboxingFlagSet::SANDBOXED_ORIGIN_BROWSING_CONTEXT_FLAG)
-        {
-            None
-        } else {
-            registered_domain_name(&load_data.url)
-        };
+        let site_key = compute_process_site_key(load_data);
 
-        if let Some(event_loop) = self.get_event_loop_for_new_pipeline(
-            load_data,
-            webview_id,
-            parent_pipeline_id,
-            &registered_domain_name,
-        ) {
+        if let Some(event_loop) =
+            self.get_event_loop_for_new_pipeline(load_data, webview_id, parent_pipeline_id, &site_key)
+        {
             return Ok(event_loop);
         }
 
-        // Phase 13.3 Optimization A: Safe same-site `(is_private, eTLD+1 Host)` process reuse.
-        // Never merges cross-origin sites, sandboxed origins, opaque origins, or private/public tabs.
+        // Phase 13.4 Milestone 13.4.1: Strict schemeful+port same-site process reuse.
+        // Only http/https tuple origins with matching (is_private, scheme, eTLD+1, port) reuse.
         if is_same_site_process_reuse_enabled() &&
-            load_data.url.as_str() != "about:blank" &&
-            load_data.url.as_str() != "about:srcdoc" &&
-            let Some(ref host) = registered_domain_name &&
+            let Some(ref key) = site_key &&
             let Some(event_loop) = self
                 .site_event_loops
-                .get(&(is_private, host.clone()))
+                .get(&(is_private, key.clone()))
                 .and_then(Weak::upgrade)
         {
-            self.set_event_loop(&event_loop, host.clone(), &webview_id);
+            self.set_event_loop(&event_loop, key.clone(), &webview_id);
             return Ok(event_loop);
         }
 
         let event_loop = EventLoop::spawn(self, is_private)?;
-        if let Some(registered_domain_name) = registered_domain_name {
-            self.set_event_loop(&event_loop, registered_domain_name.clone(), &webview_id);
+        if let Some(key) = site_key {
+            self.set_event_loop(&event_loop, key.clone(), &webview_id);
             if is_same_site_process_reuse_enabled() {
                 self.site_event_loops
-                    .insert((is_private, registered_domain_name), Rc::downgrade(&event_loop));
+                    .insert((is_private, key), Rc::downgrade(&event_loop));
             }
         }
         Ok(event_loop)
@@ -6713,5 +6763,62 @@ where
                 error!("Could not send network online state to service worker: {error}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod process_site_key_tests {
+    use super::*;
+
+    fn fake_reg_suffix(domain: &str) -> String {
+        let parts: Vec<&str> = domain.trim_end_matches('.').split('.').collect();
+        if parts.len() >= 2 {
+            format!("{}.{}", parts[parts.len() - 2], parts[parts.len() - 1])
+        } else {
+            domain.to_owned()
+        }
+    }
+
+    fn key(url: &str, sandboxed: bool) -> Option<ProcessSiteKey> {
+        let parsed = ServoUrl::parse(url).unwrap();
+        compute_process_site_key_with(&parsed, sandboxed, fake_reg_suffix)
+    }
+
+    #[test]
+    fn separates_scheme_port_site_and_special_urls() {
+        let https_ex = key("https://example.com/", false);
+        let https_sub = key("https://sub.example.com/", false);
+        let https_8443 = key("https://example.com:8443/", false);
+        let http_ex = key("http://example.com/", false);
+        let https_net = key("https://example.net/", false);
+        let ip_8001 = key("http://127.0.0.1:8001/", false);
+        let ip_8002 = key("http://127.0.0.1:8002/", false);
+        let ip_8001_b = key("http://127.0.0.1:8001/page2", false);
+        let localhost_8001 = key("http://localhost:8001/", false);
+
+        assert!(https_ex.is_some());
+        // Same scheme + eTLD+1 + default port shares key
+        assert_eq!(https_ex, https_sub);
+        // Same IP + scheme + port shares key
+        assert_eq!(ip_8001, ip_8001_b);
+        // Cross-scheme MUST be isolated
+        assert_ne!(https_ex, http_ex);
+        // Cross-port MUST be isolated
+        assert_ne!(https_ex, https_8443);
+        assert_ne!(ip_8001, ip_8002);
+        // Cross-site / IP vs localhost MUST be isolated
+        assert_ne!(https_ex, https_net);
+        assert_ne!(ip_8001, localhost_8001);
+        // Sandboxed origin MUST never reuse
+        assert_eq!(key("https://example.com/", true), None);
+        // Non-http(s) and opaque schemes MUST never reuse
+        assert_eq!(key("about:blank", false), None);
+        assert_eq!(key("about:srcdoc", false), None);
+        assert_eq!(key("data:text/html,<h1>x</h1>", false), None);
+        assert_eq!(key("blob:https://example.com/550e8400-e29b-41d4-a716-446655440000", false), None);
+        assert_eq!(key("blob:http://example.com/550e8400-e29b-41d4-a716-446655440000", false), None);
+        assert_eq!(key("file:///C:/Windows/win.ini", false), None);
+        assert_eq!(key("javascript:alert(1)", false), None);
     }
 }

@@ -61,6 +61,15 @@ fn main() -> ExitCode {
             }
             "--headless" => cfg.headless = true,
             "--lifecycle-test" => cfg.lifecycle_test = true,
+            "--trace-resources" => cfg.trace_resources = true,
+            "--probe-js" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("Missing value for --probe-js");
+                    return ExitCode::from(2);
+                };
+                cfg.probe_js = Some(v.clone());
+            }
             "--multiprocess" | "-M" => cfg.enable_multiprocess = true,
             "--no-sandbox-dev-only" => {
                 eprintln!(

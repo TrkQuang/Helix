@@ -915,6 +915,21 @@ mod imp {
                     } => {
                         denied_navigations.push(format!("{tab_id} denied '{url}': {reason}"));
                     }
+                    ServoTabEvent::LoadStatusChanged { tab_id, status }
+                        if config.trace_resources =>
+                    {
+                        eprintln!(
+                            "[TRACE +{}ms] {tab_id} status={}",
+                            launch_start.elapsed().as_millis(),
+                            status.label()
+                        );
+                    }
+                    ServoTabEvent::UrlChanged { tab_id, url } if config.trace_resources => {
+                        eprintln!(
+                            "[TRACE +{}ms] {tab_id} url={url}",
+                            launch_start.elapsed().as_millis()
+                        );
+                    }
                     _ => {}
                 }
             }
@@ -929,6 +944,13 @@ mod imp {
                 break;
             }
             thread::sleep(Duration::from_millis(20));
+        }
+
+        if let Some(ref expr) = config.probe_js {
+            match shell.evaluate_active_js(expr, Duration::from_secs(10)) {
+                Ok(val) => println!("PROBE_JSON={val}"),
+                Err(err) => println!("PROBE_ERR={err}"),
+            }
         }
 
         let mut screenshot_saved = None;

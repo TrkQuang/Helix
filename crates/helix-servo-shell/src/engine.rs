@@ -92,6 +92,12 @@ struct DelegateState {
     self_delegate: Option<Rc<HelixWebViewDelegate>>,
     /// Next synthetic ID counter for auxiliary tabs pending registration.
     pending_tab_counter: u64,
+    /// Engine launch timestamp for relative resource tracing.
+    launch_start: Instant,
+    /// Optional bounded resource-request trace logging to stderr.
+    trace_resources: bool,
+    /// Number of resource requests logged so far (capped at 300).
+    resource_trace_count: usize,
 }
 
 impl DelegateState {
@@ -265,11 +271,22 @@ impl WebViewDelegate for HelixWebViewDelegate {
     }
 
     fn load_web_resource(&self, webview: WebView, load: WebResourceLoad) {
-        let should_cancel = {
+        let (should_cancel, trace_info) = {
             let st = self.state.borrow();
-            st.resolve_live_tab(webview.id())
-                .is_some_and(|tab_id| st.stop_requested.contains(&tab_id))
+            let tab_opt = st.resolve_live_tab(webview.id());
+            let cancel = tab_opt.is_some_and(|tab_id| st.stop_requested.contains(&tab_id));
+            let trace = if st.trace_resources && st.resource_trace_count < 300 {
+                tab_opt.map(|tab_id| (tab_id, st.launch_start.elapsed().as_millis()))
+            } else {
+                None
+            };
+            (cancel, trace)
         };
+        if let Some((tab_id, ms)) = trace_info {
+            let req = load.request();
+            eprintln!("[TRACE +{ms}ms] {tab_id} req {} {}", req.method, req.url);
+            self.state.borrow_mut().resource_trace_count += 1;
+        }
         if should_cancel {
             let url = load.request().url.clone().into_url();
             load.intercept(WebResourceResponse::new(url)).cancel();
@@ -591,6 +608,7 @@ impl ServoShell {
             .build();
 
         let gate = HelixNavigationGate::new(config.security_policy.clone());
+        let launch_start = Instant::now();
         let delegate_state = Rc::new(RefCell::new(DelegateState {
             webview_to_tab: HashMap::new(),
             destroyed_tabs: HashSet::new(),
@@ -606,6 +624,9 @@ impl ServoShell {
             shared_rc: Rc::clone(&rc),
             self_delegate: None,
             pending_tab_counter: 0,
+            launch_start,
+            trace_resources: config.trace_resources,
+            resource_trace_count: 0,
         }));
 
         let delegate = Rc::new(HelixWebViewDelegate {
@@ -614,7 +635,7 @@ impl ServoShell {
         delegate_state.borrow_mut().self_delegate = Some(Rc::clone(&delegate));
 
         Ok(Self {
-            launch_start: Instant::now(),
+            launch_start,
             servo: Some(servo),
             rendering_context: Some(rc),
             delegate_state,
@@ -1137,6 +1158,42 @@ impl ServoShell {
         }
     }
 
+    /// Evaluates JavaScript on the active tab and waits up to `timeout` for the result.
+    ///
+    /// # Errors
+    /// Returns [`ServoShellError`] if no active `WebView` exists, evaluation fails, or times out.
+    pub fn evaluate_active_js(
+        &mut self,
+        script: &str,
+        timeout: std::time::Duration,
+    ) -> Result<String, ServoShellError> {
+        let result_slot: Rc<RefCell<Option<Result<servo::JSValue, servo::JavaScriptEvaluationError>>>> =
+            Rc::new(RefCell::new(None));
+        let slot_cb = Rc::clone(&result_slot);
+        {
+            let Some(wv) = self.active_webview() else {
+                return Err(ServoShellError::Render(String::from(
+                    "no active webview for JS probe",
+                )));
+            };
+            wv.evaluate_javascript(script, move |res| {
+                *slot_cb.borrow_mut() = Some(res);
+            });
+        }
+        let start = Instant::now();
+        while start.elapsed() < timeout {
+            let _ = self.poll();
+            if let Some(res) = result_slot.borrow_mut().take() {
+                return match res {
+                    Ok(val) => Ok(js_value_to_string(&val)),
+                    Err(err) => Err(ServoShellError::Render(format!("JS eval error: {err:?}"))),
+                };
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        Err(ServoShellError::Timeout(String::from("JS probe timed out")))
+    }
+
     /// Captures a point-in-time resource & memory observability snapshot.
     pub fn snapshot_metrics(&self) -> ShellMetricsSnapshot {
         let (pids, verified, sid) = if self.sandbox_enabled {
@@ -1233,6 +1290,17 @@ impl ServoShell {
 impl Drop for ServoShell {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+fn js_value_to_string(val: &servo::JSValue) -> String {
+    match val {
+        servo::JSValue::Undefined => String::from("undefined"),
+        servo::JSValue::Null => String::from("null"),
+        servo::JSValue::Boolean(b) => b.to_string(),
+        servo::JSValue::Number(n) => n.to_string(),
+        servo::JSValue::String(s) => s.clone(),
+        other => format!("{other:?}"),
     }
 }
 
