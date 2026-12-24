@@ -787,6 +787,7 @@ dependencies = [
  "helix-events",
  "helix-gpu",
  "helix-html",
+ "helix-ipc",
  "helix-js",
  "helix-js-bindings",
  "helix-js-runtime",
@@ -794,6 +795,8 @@ dependencies = [
  "helix-network",
  "helix-paint",
  "helix-runtime",
+ "helix-sandbox",
+ "helix-security",
  "helix-style",
  "helix-window",
 ]
@@ -843,6 +846,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "helix-ipc"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "helix-security",
+ "url",
+]
+
+[[package]]
 name = "helix-js"
 version = "0.1.0"
 dependencies = [
@@ -869,6 +881,7 @@ dependencies = [
  "helix-js",
  "helix-js-bindings",
  "helix-network",
+ "helix-security",
  "helix-style",
 ]
 
@@ -888,6 +901,7 @@ name = "helix-network"
 version = "0.1.0"
 dependencies = [
  "helix-core",
+ "helix-security",
  "rcgen",
  "rustls",
  "rustls-pki-types",
@@ -924,7 +938,28 @@ dependencies = [
  "helix-layout",
  "helix-network",
  "helix-paint",
+ "helix-security",
  "helix-style",
+ "url",
+]
+
+[[package]]
+name = "helix-sandbox"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "helix-ipc",
+ "helix-security",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "helix-security"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "ring",
+ "url",
 ]
 
 [[package]]

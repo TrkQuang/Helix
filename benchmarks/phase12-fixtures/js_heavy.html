@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Helix Phase 12 Benchmark - JS Heavy</title>
+  <style>
+    body { font-family: monospace; background: #0f1115; color: #e5e7eb; padding: 24px; }
+    #out { padding: 16px; background: #1a1f29; border: 1px solid #30394a; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>JavaScript Heavy Workload</h1>
+  <div id="out">Running...</div>
+  <script>
+    (function () {
+      var t0 = Date.now();
+      var arr = [];
+      for (var i = 0; i < 60000; i++) {
+        arr.push({ id: i, value: (i * 2654435761) >>> 0, label: 'item-' + (i % 64) });
+      }
+      arr.sort(function (a, b) { return (a.value & 0xffff) - (b.value & 0xffff); });
+      var map = {};
+      var total = 0;
+      for (var j = 0; j < arr.length; j++) {
+        var key = arr[j].label;
+        map[key] = (map[key] || 0) + 1;
+        total += arr[j].id % 13;
+      }
+      var dt = Date.now() - t0;
+      var msg = 'JS_DONE | items=' + arr.length + ' | buckets=' + Object.keys(map).length + ' | total=' + total + ' | elapsed_ms=' + dt;
+      document.getElementById('out').textContent = msg;
+      console.log(msg);
+    })();
+  </script>
+</body>
+</html>

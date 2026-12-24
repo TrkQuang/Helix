@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Phase 13.0 Mixed Interactive</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #111318; color: #f2f4f8; line-height: 1.5; padding: 20px; }
+    header { padding: 14px 18px; background: #1c202a; border: 1px solid #2d3444; border-radius: 8px; margin-bottom: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+    .card { background: #191d26; border: 1px solid #2a3140; border-radius: 8px; padding: 12px; }
+    .row { padding: 10px 12px; border-bottom: 1px solid #232836; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Phase 13.0 Mixed Scrollable Page</h1>
+    <div id="status">init...</div>
+  </header>
+  <section class="grid" id="grid"></section>
+  <section id="feed"></section>
+  <script>
+    (function () {
+      var t0 = Date.now();
+      var g = document.getElementById('grid');
+      for (var i = 0; i < 12; i++) {
+        var c = document.createElement('div');
+        c.className = 'card';
+        c.textContent = 'Card #' + (i + 1) + ' — Grid item';
+        g.appendChild(c);
+      }
+      var f = document.getElementById('feed');
+      for (var j = 0; j < 180; j++) {
+        var r = document.createElement('div');
+        r.className = 'row';
+        r.textContent = 'Scroll row #' + (j + 1) + ' deterministic content for scroll and memory testing.';
+        f.appendChild(r);
+      }
+      document.getElementById('status').textContent = 'READY init_ms=' + (Date.now() - t0);
+    })();
+  </script>
+</body>
+</html>

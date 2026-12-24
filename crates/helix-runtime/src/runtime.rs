@@ -19,13 +19,17 @@ use helix_js_runtime::{
 };
 use helix_layout::{LayoutEngine, LayoutOutput};
 use helix_network::{
-    validate_js_fetch_cors_response, validate_js_fetch_request, FetchEvent, FetchOptions,
-    FetchRequest, HelixUrl, HttpMethod, NetworkError, ResourceKind, ResourceLoader, SchemePolicy,
-    WakeCallback,
+    validate_js_fetch_request, CorsFetchParams, FetchEvent, FetchOptions, FetchRequest, HelixUrl,
+    HttpMethod, NetworkError, ResourceKind, ResourceLoader, SchemePolicy, WakeCallback,
 };
 use helix_paint::{
     BorderRadii, ClipRegion, DisplayItem, DisplayList, DisplayListBuilder, PaintCommand,
     ParleyTextShaper, Transform2D,
+};
+use helix_security::{
+    classify_origin_address_space, evaluate_mixed_content, validate_cors_response, CorsMode,
+    CredentialsMode, CspPolicySet, CspViolation, MixedContentDecision, PrivateNetworkPolicy,
+    SubresourceCategory,
 };
 use helix_style::{ComputedStyleMap, StyleResolver, Viewport};
 
@@ -117,7 +121,7 @@ struct ActiveDocumentData {
     ordered_scripts: Vec<DiscoveredScript>,
     pending_scripts: HashMap<u64, PendingScript>,
     fetched_scripts: HashMap<usize, Result<String, String>>,
-    active_js_fetches: HashMap<u64, u64>, // request_id -> js fetch_id
+    active_js_fetches: HashMap<u64, (u64, CredentialsMode)>, // request_id -> (js fetch_id, creds)
     scripts_total: usize,
     scripts_received: usize,
     scripts_executed: usize,
@@ -126,6 +130,10 @@ struct ActiveDocumentData {
     waiting_blocking_script_req: Option<u64>,
     next_script_order: usize,
     fetch_linked_css: bool,
+    csp: CspPolicySet,
+    csp_violations: Vec<CspViolation>,
+    doc_origin: helix_core::SecurityOrigin,
+    meta_csp_synced: bool,
     warnings: Vec<String>,
 }
 
@@ -618,6 +626,13 @@ impl BrowserRuntime {
                 self.scheduler.invalidate(FrameUpdateKind::CompositeOnly);
             }
         }
+    }
+
+    /// Returns all CSP violations recorded for the active document (enforcing & report-only).
+    pub fn csp_violations(&self) -> &[CspViolation] {
+        self.doc_data
+            .as_ref()
+            .map_or(&[], |d| d.csp_violations.as_slice())
     }
 
     /// Returns the earliest pending JS timer deadline so `helix-window` can use `ControlFlow::WaitUntil`.
@@ -1298,7 +1313,7 @@ impl BrowserRuntime {
         let Some(ref mut data) = self.doc_data else {
             return;
         };
-        let Some(fetch_id) = data.active_js_fetches.remove(&ev.request_id) else {
+        let Some((fetch_id, creds)) = data.active_js_fetches.remove(&ev.request_id) else {
             return;
         };
         let Some(ref mut js) = data.js_runtime else {
@@ -1310,22 +1325,30 @@ impl BrowserRuntime {
             Ok(resp) => {
                 let doc_origin = js.origin.clone();
                 let resp_origin = resp.final_url.origin(&mut self.origin_gen);
-                if let Err(cors_err) =
-                    validate_js_fetch_cors_response(&doc_origin, &resp_origin, &resp.headers)
-                {
-                    Err(cors_err.to_string())
-                } else {
+                let pairs: Vec<(String, String)> = resp
+                    .headers
+                    .iter()
+                    .map(|h| (h.name.clone(), h.value.clone()))
+                    .collect();
+                let decision = validate_cors_response(
+                    &doc_origin,
+                    &resp_origin,
+                    CorsMode::Cors,
+                    creds,
+                    &pairs,
+                );
+                if decision.exposed_to_js {
                     Ok(helix_js_runtime::fetch_bindings::JsFetchOutcome {
                         url: resp.final_url.as_str().to_owned(),
                         status: resp.status,
                         status_text: resp.status_text,
-                        headers: resp
-                            .headers
-                            .into_iter()
-                            .map(|h| (h.name, h.value))
-                            .collect(),
+                        headers: decision.exposed_headers,
                         body: resp.body,
                     })
+                } else {
+                    Err(decision
+                        .denial_reason
+                        .unwrap_or_else(|| String::from("CORS blocked response")))
                 }
             }
         };
@@ -1377,12 +1400,24 @@ impl BrowserRuntime {
                 } else {
                     resp.text_lossy()
                 };
+                let mut csp = CspPolicySet::new();
+                for h in &resp.headers {
+                    if h.name.eq_ignore_ascii_case("content-security-policy") {
+                        csp.add_header(&h.value, false);
+                    } else if h
+                        .name
+                        .eq_ignore_ascii_case("content-security-policy-report-only")
+                    {
+                        csp.add_header(&h.value, true);
+                    }
+                }
                 self.install_html_document(
                     nav_id,
                     resp.final_url,
                     Some(resp.status),
                     &html,
                     Vec::new(),
+                    csp,
                     false,
                     true,
                 );
@@ -1398,6 +1433,7 @@ impl BrowserRuntime {
         status_code: Option<u16>,
         html: &str,
         initial_sheets: Vec<String>,
+        csp: CspPolicySet,
         is_error_page: bool,
         fetch_linked_css: bool,
     ) {
@@ -1459,6 +1495,10 @@ impl BrowserRuntime {
                 waiting_blocking_script_req: None,
                 next_script_order: 0,
                 fetch_linked_css: false,
+                csp: CspPolicySet::new(),
+                csp_violations: Vec::new(),
+                doc_origin: origin,
+                meta_csp_synced: true,
                 warnings,
             });
             self.finalize_document_resources();
@@ -1482,14 +1522,15 @@ impl BrowserRuntime {
                 nav_id.0,
                 Rc::clone(&shared_doc),
                 url.clone(),
-                origin,
+                origin.clone(),
                 tok,
                 self.limits.js,
             ) {
-                Ok(rt_js) => {
+                Ok(mut rt_js) => {
                     let sz = self.viewport.content_size_css();
                     rt_js.set_viewport_metrics(sz.width, sz.height, self.viewport.scale_factor);
                     rt_js.set_author_stylesheets(initial_parsed.clone());
+                    rt_js.set_csp_eval_allowed(csp.allows_eval());
                     js_runtime = Some(rt_js);
                 }
                 Err(err) => {
@@ -1531,6 +1572,10 @@ impl BrowserRuntime {
             waiting_blocking_script_req: None,
             next_script_order: 0,
             fetch_linked_css,
+            csp,
+            csp_violations: Vec::new(),
+            doc_origin: origin,
+            meta_csp_synced: false,
             warnings,
         });
 
@@ -1630,17 +1675,20 @@ impl BrowserRuntime {
                         }
                         continue;
                     }
-                    let (classified, url_for_fetch) = {
-                        let Some(ref data) = self.doc_data else {
+                    let (classified, script_nonce, url_for_fetch) = {
+                        let Some(ref mut data) = self.doc_data else {
                             return;
                         };
-                        let res = classify_script_element(
-                            &data.doc.borrow(),
-                            script_node,
-                            &data.html_url,
-                            next_order,
-                        );
-                        (res, data.html_url.clone())
+                        if !data.meta_csp_synced {
+                            sync_meta_csp(data);
+                        }
+                        let doc = data.doc.borrow();
+                        let nonce = doc
+                            .get_attribute(script_node, "nonce")
+                            .map(ToOwned::to_owned);
+                        let res =
+                            classify_script_element(&doc, script_node, &data.html_url, next_order);
+                        (res, nonce, data.html_url.clone())
                     };
                     let sc = match classified {
                         Ok(Some(s)) => s,
@@ -1660,11 +1708,34 @@ impl BrowserRuntime {
                     match sc.mode {
                         ScriptExecutionMode::ClassicInline => {
                             if let Some(ref mut data) = self.doc_data {
-                                execute_script_with_doc_write(data, &sc, None);
+                                let dec = data.csp.check_inline_script(
+                                    &sc.inline_source,
+                                    script_nonce.as_deref(),
+                                );
+                                data.csp_violations.extend(dec.violations);
+                                if dec.allowed {
+                                    execute_script_with_doc_write(data, &sc, None);
+                                } else {
+                                    let msg = String::from("CSP blocked inline <script> execution");
+                                    data.warnings.push(msg.clone());
+                                    if let Some(ref mut js) = data.js_runtime {
+                                        js.push_diagnostic(JsDiagnostic::new(
+                                            JsDiagnosticKind::ResourceLimitExceeded,
+                                            msg,
+                                        ));
+                                    }
+                                }
                             }
                         }
                         ScriptExecutionMode::ClassicExternal => {
-                            let Some(script_url) = sc.src_url.clone() else {
+                            let Some(raw_script_url) = sc.src_url.clone() else {
+                                continue;
+                            };
+                            let Some(script_url) = check_subresource_security(
+                                self.doc_data.as_mut(),
+                                &raw_script_url,
+                                SubresourceCategory::Script,
+                            ) else {
                                 continue;
                             };
                             if let Err(err) = helix_network::validate_subresource_url(
@@ -1730,7 +1801,14 @@ impl BrowserRuntime {
                             return;
                         }
                         ScriptExecutionMode::ClassicDefer | ScriptExecutionMode::ClassicAsync => {
-                            let Some(script_url) = sc.src_url.clone() else {
+                            let Some(raw_script_url) = sc.src_url.clone() else {
+                                continue;
+                            };
+                            let Some(script_url) = check_subresource_security(
+                                self.doc_data.as_mut(),
+                                &raw_script_url,
+                                SubresourceCategory::Script,
+                            ) else {
                                 continue;
                             };
                             if let Err(err) = helix_network::validate_subresource_url(
@@ -1851,7 +1929,14 @@ impl BrowserRuntime {
 
         let mut pending_css = HashMap::new();
         if fetch_css && !links.is_empty() {
-            for (order, css_url) in links.into_iter().enumerate() {
+            for (order, raw_css_url) in links.into_iter().enumerate() {
+                let Some(css_url) = check_subresource_security(
+                    self.doc_data.as_mut(),
+                    &raw_css_url,
+                    SubresourceCategory::Stylesheet,
+                ) else {
+                    continue;
+                };
                 if let Err(err) = helix_network::validate_subresource_url(
                     &doc_url,
                     &css_url,
@@ -2137,7 +2222,16 @@ impl BrowserRuntime {
         let _ = sess.transition(DocumentLifecycleState::Loading);
         sess.is_error_page = true;
         self.session = Some(sess);
-        self.install_html_document(nav_id, safe_url, None, &html, Vec::new(), true, false);
+        self.install_html_document(
+            nav_id,
+            safe_url,
+            None,
+            &html,
+            Vec::new(),
+            CspPolicySet::new(),
+            true,
+            false,
+        );
         self.chrome.set_url(raw_url, true);
         self.chrome.is_loading = false;
         self.chrome.is_new_tab = false;
@@ -2387,6 +2481,7 @@ impl BrowserRuntime {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn apply_js_invalidation(&mut self) {
         let (flags, pending_nav, pending_fetches) = self
             .doc_data
@@ -2433,7 +2528,23 @@ impl BrowserRuntime {
                 .as_ref()
                 .map_or_else(HelixUrl::about_blank, |d| d.html_url.clone());
             for pf in pending_fetches {
-                if let Err(err) = validate_js_fetch_request(&doc_url, &pf.url, self.loader.policy())
+                let Some(checked_url) = check_subresource_security(
+                    self.doc_data.as_mut(),
+                    &pf.url,
+                    SubresourceCategory::Fetch,
+                ) else {
+                    if let Some(ref mut js) =
+                        self.doc_data.as_mut().and_then(|d| d.js_runtime.as_mut())
+                    {
+                        js.complete_fetch(
+                            pf.fetch_id,
+                            Err(String::from("blocked by CSP or Mixed Content policy")),
+                        );
+                    }
+                    continue;
+                };
+                if let Err(err) =
+                    validate_js_fetch_request(&doc_url, &checked_url, self.loader.policy())
                 {
                     if let Some(ref mut js) =
                         self.doc_data.as_mut().and_then(|d| d.js_runtime.as_mut())
@@ -2443,13 +2554,20 @@ impl BrowserRuntime {
                     continue;
                 }
                 let req_id = self.alloc_req_id();
+                let doc_origin = self
+                    .doc_data
+                    .as_ref()
+                    .and_then(|d| d.js_runtime.as_ref())
+                    .map_or_else(|| self.origin_gen.new_opaque(), |js| js.origin.clone());
+                let doc_space = classify_origin_address_space(&doc_origin);
                 if let Some(ref mut data) = self.doc_data {
-                    data.active_js_fetches.insert(req_id, pf.fetch_id);
+                    data.active_js_fetches
+                        .insert(req_id, (pf.fetch_id, pf.credentials));
                 }
                 let req = FetchRequest {
                     nav_id,
                     request_id: req_id,
-                    url: pf.url,
+                    url: checked_url,
                     method: pf.method,
                     kind: ResourceKind::Fetch,
                     cancel: pf.cancel.token(),
@@ -2458,6 +2576,13 @@ impl BrowserRuntime {
                     headers: pf.headers,
                     body: pf.body,
                     origin_header: pf.origin_header,
+                    cors: Some(CorsFetchParams {
+                        doc_origin,
+                        cors_mode: CorsMode::Cors,
+                        credentials: pf.credentials,
+                        doc_address_space: doc_space,
+                        pna_policy: PrivateNetworkPolicy::Enforce,
+                    }),
                 };
                 if let Err(err) = self.loader.spawn_fetch_with_options(req, opts) {
                     if let Some(ref mut data) = self.doc_data {
@@ -2671,6 +2796,85 @@ impl BrowserRuntime {
         let cur_url = self.chrome.active_url.clone();
         self.chrome.is_bookmarked = self.chrome.bookmarks.iter().any(|b| b.url == cur_url);
     }
+}
+
+fn sync_meta_csp(data: &mut ActiveDocumentData) {
+    let mut found = Vec::new();
+    {
+        let doc = data.doc.borrow();
+        for node in doc.descendants_preorder(doc.root()) {
+            if matches!(
+                doc.element_name(node),
+                Some((helix_html::Namespace::Html, "meta"))
+            ) {
+                let is_csp = doc
+                    .get_attribute(node, "http-equiv")
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("content-security-policy"));
+                if is_csp {
+                    if let Some(content) = doc.get_attribute(node, "content") {
+                        found.push(content.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    if !found.is_empty() {
+        for raw in found {
+            data.csp.add_meta_policy(&raw);
+        }
+        let allow_eval = data.csp.allows_eval();
+        if let Some(ref mut js) = data.js_runtime {
+            js.set_csp_eval_allowed(allow_eval);
+        }
+    }
+    data.meta_csp_synced = true;
+}
+
+fn check_subresource_security(
+    data_opt: Option<&mut ActiveDocumentData>,
+    raw_url: &HelixUrl,
+    category: SubresourceCategory,
+) -> Option<HelixUrl> {
+    let data = data_opt?;
+    let parsed_raw = url::Url::parse(raw_url.as_str()).ok()?;
+    let effective_url = match evaluate_mixed_content(
+        &data.doc_origin,
+        &parsed_raw,
+        category,
+        data.csp.should_upgrade_insecure_requests(),
+    ) {
+        MixedContentDecision::Allow => raw_url.clone(),
+        MixedContentDecision::UpgradeToHttps(u) => HelixUrl::parse(u.as_str()).ok()?,
+        MixedContentDecision::Block(reason) => {
+            data.warnings.push(reason.clone());
+            if let Some(ref mut js) = data.js_runtime {
+                js.record_network_error(raw_url.as_str(), reason);
+            }
+            return None;
+        }
+    };
+    let parsed_eff = url::Url::parse(effective_url.as_str()).ok()?;
+    let dec = match category {
+        SubresourceCategory::Script => data.csp.check_script_url(&data.doc_origin, &parsed_eff),
+        SubresourceCategory::Stylesheet => data.csp.check_style_url(&data.doc_origin, &parsed_eff),
+        SubresourceCategory::Fetch => data.csp.check_connect(&data.doc_origin, &parsed_eff),
+        SubresourceCategory::Font => data.csp.check_font(&data.doc_origin, &parsed_eff),
+        SubresourceCategory::Image | SubresourceCategory::Media => {
+            data.csp.check_img(&data.doc_origin, &parsed_eff)
+        }
+        SubresourceCategory::Object => data.csp.check_object(&data.doc_origin, &parsed_eff),
+        SubresourceCategory::Navigation => return Some(effective_url),
+    };
+    data.csp_violations.extend(dec.violations);
+    if !dec.allowed {
+        let msg = format!("CSP blocked {category:?} resource '{effective_url}'");
+        data.warnings.push(msg.clone());
+        if let Some(ref mut js) = data.js_runtime {
+            js.record_network_error(effective_url.as_str(), msg);
+        }
+        return None;
+    }
+    Some(effective_url)
 }
 
 fn execute_script_with_doc_write(

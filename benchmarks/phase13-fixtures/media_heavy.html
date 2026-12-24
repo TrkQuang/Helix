@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Phase 13.0 Image Heavy</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #10141c; color: #f3f4f6; padding: 16px; }
+    .gallery { display: flex; flex-wrap: wrap; gap: 10px; }
+    .tile { width: 220px; background: #1c2230; border: 1px solid #30394d; border-radius: 6px; overflow: hidden; }
+    .tile img { display: block; width: 220px; height: 140px; object-fit: cover; }
+    .cap { padding: 6px 8px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Phase 13.0 Image Heavy Gallery</h1>
+  <div id="info">loading...</div>
+  <div class="gallery" id="gallery"></div>
+  <script>
+    (function () {
+      var g = document.getElementById('gallery');
+      var imgs = ['img_a.png', 'img_b.png', 'img_c.png'];
+      var html = '';
+      for (var i = 0; i < 24; i++) {
+        html += '<div class="tile"><img src="' + imgs[i % 3] + '?i=' + i + '" width="220" height="140" alt="tile ' + i + '"><div class="cap">Image #' + (i + 1) + '</div></div>';
+      }
+      g.innerHTML = html;
+      document.getElementById('info').textContent = 'IMAGES_ATTACHED=24';
+    })();
+  </script>
+</body>
+</html>

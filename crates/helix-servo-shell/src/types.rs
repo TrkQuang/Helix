@@ -1,0 +1,376 @@
+//! Public Helix-owned types isolating Servo behind a stable browser-shell API.
+
+use std::fmt;
+use std::path::PathBuf;
+
+use helix_network::SchemePolicy;
+
+use crate::metrics::ShellMetricsSnapshot;
+
+/// Monotonic, never-reused identifier for a browser tab owned by [`crate::TabRegistry`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ServoTabId(pub u64);
+
+impl fmt::Display for ServoTabId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "tab-{}", self.0)
+    }
+}
+
+/// Configuration for launching a Helix window or headless session backed by Servo.
+#[derive(Clone, Debug)]
+pub struct ServoShellConfig {
+    /// Initial window logical width in CSS pixels.
+    pub width: u32,
+    /// Initial window logical height in CSS pixels.
+    pub height: u32,
+    /// Logical-to-physical DPI scale factor.
+    pub scale_factor: f64,
+    /// Initial tab URLs opened in a single window (`helix://newtab` when empty).
+    pub initial_urls: Vec<String>,
+    /// Run without presenting an interactive OS window.
+    pub headless: bool,
+    /// Optional automatic exit delay in milliseconds (used by automated verification).
+    pub auto_close_after_ms: Option<u64>,
+    /// Maximum wait timeout for headless load completion in milliseconds.
+    pub load_timeout_ms: u64,
+    /// Optional PNG screenshot output path.
+    pub screenshot_path: Option<PathBuf>,
+    /// Optional JSON metrics output path.
+    pub metrics_json_path: Option<PathBuf>,
+    /// Enable Servo multiprocess mode (`-M`) when supported. Defaults to `false` (in-process threads).
+    pub enable_multiprocess: bool,
+    /// Browser-level navigation security policy.
+    pub security_policy: SchemePolicy,
+}
+
+impl Default for ServoShellConfig {
+    fn default() -> Self {
+        Self {
+            width: 1280,
+            height: 760,
+            scale_factor: 1.0,
+            initial_urls: vec![String::from("helix://newtab")],
+            headless: false,
+            auto_close_after_ms: None,
+            load_timeout_ms: 20_000,
+            screenshot_path: None,
+            metrics_json_path: None,
+            enable_multiprocess: false,
+            security_policy: SchemePolicy::browser_default(),
+        }
+    }
+}
+
+/// Normalized page loading state reported by the engine.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum TabLoadStatus {
+    /// Idle (initial, stopped, or internal page).
+    #[default]
+    Idle,
+    /// Navigation started, headers not yet parsed.
+    Started,
+    /// `<head>` parsed; body/subresources still loading.
+    HeadParsed,
+    /// Document and subresources finished loading.
+    Complete,
+    /// Navigation blocked or failed with a human-readable reason.
+    Failed(String),
+}
+
+impl TabLoadStatus {
+    /// True while the tab is actively loading network content.
+    pub const fn is_loading(&self) -> bool {
+        matches!(self, Self::Started | Self::HeadParsed)
+    }
+
+    /// Short label for diagnostics and JSON reports.
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Started => "started",
+            Self::HeadParsed => "head_parsed",
+            Self::Complete => "complete",
+            Self::Failed(_) => "failed",
+        }
+    }
+}
+
+/// A navigation request intercepted before Servo proceeds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServoNavigationRequest {
+    /// Tab requesting the navigation.
+    pub tab_id: ServoTabId,
+    /// Raw URL string requested.
+    pub url: String,
+    /// True when initiated directly by user chrome input rather than page script.
+    pub user_initiated: bool,
+}
+
+/// Decision produced by [`crate::HelixNavigationGate`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NavigationDecision {
+    /// Allow the engine to proceed.
+    Allow,
+    /// Allow Helix to handle internally (`helix://newtab`).
+    InternalPage,
+    /// Reject the navigation with a descriptive security or validation reason.
+    Deny(String),
+}
+
+/// Per-tab navigation and session-history snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServoNavigationState {
+    /// Current URL string.
+    pub url: String,
+    /// Current document title (empty if not yet reported).
+    pub title: String,
+    /// Current load status.
+    pub load_status: TabLoadStatus,
+    /// True when navigating backward in history is possible.
+    pub can_go_back: bool,
+    /// True when navigating forward in history is possible.
+    pub can_go_forward: bool,
+    /// Session history URL entries reported for this tab.
+    pub history_entries: Vec<String>,
+    /// Active index within `history_entries`.
+    pub history_index: usize,
+    /// Most recent navigation or crash error, if any.
+    pub last_error: Option<String>,
+    /// True when displaying an internal Helix page (`helix://newtab`).
+    pub is_internal_page: bool,
+}
+
+impl Default for ServoNavigationState {
+    fn default() -> Self {
+        Self {
+            url: String::from("helix://newtab"),
+            title: String::from("Th\u{1ebb} m\u{1edb}i"),
+            load_status: TabLoadStatus::Idle,
+            can_go_back: false,
+            can_go_forward: false,
+            history_entries: vec![String::from("helix://newtab")],
+            history_index: 0,
+            last_error: None,
+            is_internal_page: true,
+        }
+    }
+}
+
+/// Helix-owned metadata for one browser tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServoTab {
+    /// Unique tab identifier.
+    pub id: ServoTabId,
+    /// Independent navigation & history state.
+    pub nav: ServoNavigationState,
+    /// True when the web content inside this tab has keyboard focus.
+    pub focused: bool,
+    /// True when this tab is the active visible tab.
+    pub visible: bool,
+    /// Elapsed milliseconds from tab creation to its first rendered frame, if any.
+    pub first_render_ms: Option<u64>,
+    /// Total number of crashes observed on this tab.
+    pub crash_count: u32,
+    /// True once the tab has been closed (prevents stale updates).
+    pub destroyed: bool,
+}
+
+impl ServoTab {
+    /// Creates a new tab starting at `initial_url`.
+    pub fn new(id: ServoTabId, initial_url: &str) -> Self {
+        let is_internal = initial_url.eq_ignore_ascii_case("helix://newtab");
+        let nav = ServoNavigationState {
+            url: initial_url.to_owned(),
+            title: if is_internal {
+                String::from("Th\u{1ebb} m\u{1edb}i")
+            } else {
+                String::new()
+            },
+            load_status: TabLoadStatus::Idle,
+            can_go_back: false,
+            can_go_forward: false,
+            history_entries: vec![initial_url.to_owned()],
+            history_index: 0,
+            last_error: None,
+            is_internal_page: is_internal,
+        };
+        Self {
+            id,
+            nav,
+            focused: false,
+            visible: false,
+            first_render_ms: None,
+            crash_count: 0,
+            destroyed: false,
+        }
+    }
+}
+
+/// Normalized events emitted from the Servo backend to the Helix shell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServoTabEvent {
+    /// URL updated for `tab_id`.
+    UrlChanged {
+        /// Affected tab.
+        tab_id: ServoTabId,
+        /// New URL string.
+        url: String,
+    },
+    /// Page title updated for `tab_id`.
+    TitleChanged {
+        /// Affected tab.
+        tab_id: ServoTabId,
+        /// New title (`None` when page clears title).
+        title: Option<String>,
+    },
+    /// Load lifecycle state changed.
+    LoadStatusChanged {
+        /// Affected tab.
+        tab_id: ServoTabId,
+        /// New load status.
+        status: TabLoadStatus,
+    },
+    /// Session history list updated.
+    HistoryChanged {
+        /// Affected tab.
+        tab_id: ServoTabId,
+        /// Full URL history list.
+        entries: Vec<String>,
+        /// Active history index.
+        current: usize,
+    },
+    /// Engine produced a new frame ready for readback/present.
+    FrameReady {
+        /// Affected tab.
+        tab_id: ServoTabId,
+    },
+    /// Navigation was denied by [`crate::HelixNavigationGate`].
+    NavigationDenied {
+        /// Affected tab.
+        tab_id: ServoTabId,
+        /// Denied URL.
+        url: String,
+        /// Denial reason.
+        reason: String,
+    },
+    /// Page requested opening a new tab (e.g., `window.open`).
+    NewTabRequested {
+        /// Originating tab.
+        parent_tab_id: ServoTabId,
+        /// Target URL if provided.
+        url: Option<String>,
+    },
+    /// Page requested closing itself (`window.close`).
+    Closed {
+        /// Affected tab.
+        tab_id: ServoTabId,
+    },
+    /// Renderer pipeline crashed in `tab_id`.
+    Crashed {
+        /// Affected tab.
+        tab_id: ServoTabId,
+        /// Crash reason string.
+        reason: String,
+    },
+    /// Console API message logged by page script.
+    ConsoleMessage {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Console level label (`log`, `warn`, `error`, etc.).
+        level: String,
+        /// Message body.
+        message: String,
+    },
+    /// File download requested (not yet implemented in Phase 13.1).
+    DownloadUnsupported {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Target URL.
+        url: String,
+    },
+}
+
+/// Error returned by `helix-servo-shell` APIs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServoShellError {
+    /// Compiled without the `servo-engine` Cargo feature.
+    EngineNotCompiled(String),
+    /// URL failed parsing.
+    InvalidUrl(String),
+    /// Navigation rejected by Helix security policy.
+    PolicyDenied(String),
+    /// Referenced tab does not exist or has already been destroyed.
+    TabNotFound(ServoTabId),
+    /// Window or rendering-context initialization failure.
+    WindowInit(String),
+    /// Rendering or presentation failure.
+    Render(String),
+    /// Operation timed out waiting for page load.
+    Timeout(String),
+    /// Filesystem I/O failure (e.g., saving screenshot or metrics JSON).
+    Io(String),
+}
+
+impl fmt::Display for ServoShellError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EngineNotCompiled(m) => write!(f, "servo-engine unavailable: {m}"),
+            Self::InvalidUrl(m) => write!(f, "invalid URL: {m}"),
+            Self::PolicyDenied(m) => write!(f, "navigation denied by policy: {m}"),
+            Self::TabNotFound(id) => write!(f, "tab not found or destroyed: {id}"),
+            Self::WindowInit(m) => write!(f, "window/context init failed: {m}"),
+            Self::Render(m) => write!(f, "render error: {m}"),
+            Self::Timeout(m) => write!(f, "timeout: {m}"),
+            Self::Io(m) => write!(f, "I/O error: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for ServoShellError {}
+
+/// Per-tab summary emitted at the end of a shell run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabRunSummary {
+    /// Tab identifier.
+    pub id: ServoTabId,
+    /// Final URL.
+    pub url: String,
+    /// Final page title.
+    pub title: String,
+    /// Final load status label.
+    pub status: String,
+    /// Can navigate back.
+    pub can_go_back: bool,
+    /// Can navigate forward.
+    pub can_go_forward: bool,
+    /// Total history entries.
+    pub history_len: usize,
+    /// Time to first render in milliseconds, if captured.
+    pub first_render_ms: Option<u64>,
+    /// Last error, if any.
+    pub last_error: Option<String>,
+}
+
+/// Summary report returned when a Helix Servo window or headless run completes.
+#[derive(Clone, Debug)]
+pub struct ShellRunReport {
+    /// Final snapshots for all open tabs.
+    pub tabs: Vec<TabRunSummary>,
+    /// Total initialization latency in milliseconds.
+    pub init_ms: f64,
+    /// Total wall-clock run duration in milliseconds.
+    pub elapsed_ms: f64,
+    /// Total frames presented (or painted in headless mode).
+    pub frames_presented: u64,
+    /// Resource & memory observability snapshot.
+    pub metrics: ShellMetricsSnapshot,
+    /// Saved screenshot path, if requested and succeeded.
+    pub screenshot_saved: Option<PathBuf>,
+    /// Saved metrics JSON path, if requested and succeeded.
+    pub metrics_json_saved: Option<PathBuf>,
+    /// Captured console messages across tabs.
+    pub console_lines: Vec<String>,
+    /// Denied navigation messages.
+    pub denied_navigations: Vec<String>,
+}

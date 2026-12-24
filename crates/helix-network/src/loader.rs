@@ -10,12 +10,13 @@ use rustls::ClientConfig;
 
 use crate::cancel::CancellationToken;
 use crate::error::NetworkError;
-use crate::http::{http_fetch_with_options, HttpHeader, HttpMethod};
+use crate::http::{http_fetch_with_cors, CorsFetchParams, HttpHeader, HttpMethod};
 use crate::limits::NetworkLimits;
 use crate::mime::MimeType;
 use crate::security::SchemePolicy;
 use crate::tls::build_default_tls_config;
 use crate::url_util::HelixUrl;
+use helix_security::PreflightCache;
 
 /// Optional callback invoked on a worker thread after enqueueing a [`FetchEvent`]
 /// so a UI event loop (e.g. `winit::EventLoopProxy`) wakes immediately from `Wait`.
@@ -57,15 +58,17 @@ pub struct FetchRequest {
     pub cancel: CancellationToken,
 }
 
-/// Optional headers, body, and `Origin` header attached to a [`FetchRequest`] (used by JS `fetch()`).
+/// Optional headers, body, `Origin` header, and CORS/PNA configuration attached to a [`FetchRequest`].
 #[derive(Clone, Debug, Default)]
 pub struct FetchOptions {
     /// Custom validated request headers.
     pub headers: Vec<HttpHeader>,
-    /// Optional request body bytes (`POST`).
+    /// Optional request body bytes (`POST`/`PUT`/`PATCH`).
     pub body: Option<Vec<u8>>,
     /// Serialized document `Origin` header.
     pub origin_header: Option<String>,
+    /// Optional CORS preflight, redirect tainting, and PNA enforcement parameters.
+    pub cors: Option<CorsFetchParams>,
 }
 
 /// Completed resource response payload.
@@ -126,6 +129,7 @@ pub struct ResourceLoader {
     limits: NetworkLimits,
     policy: Arc<SchemePolicy>,
     tls_config: Arc<ClientConfig>,
+    preflight_cache: Arc<Mutex<PreflightCache>>,
     queue: Arc<SharedQueue>,
     in_flight_bytes: Arc<AtomicUsize>,
     event_tx: mpsc::Sender<FetchEvent>,
@@ -156,6 +160,7 @@ impl ResourceLoader {
         wake: Option<WakeCallback>,
     ) -> Self {
         let policy = Arc::new(policy);
+        let preflight_cache = Arc::new(Mutex::new(PreflightCache::default()));
         let in_flight_bytes = Arc::new(AtomicUsize::new(0));
         let queue = Arc::new(SharedQueue {
             tasks: Mutex::new(VecDeque::new()),
@@ -171,13 +176,14 @@ impl ResourceLoader {
             let q = Arc::clone(&queue);
             let p = Arc::clone(&policy);
             let tls = Arc::clone(&tls_config);
+            let pf = Arc::clone(&preflight_cache);
             let tx = event_tx.clone();
             let wk = wake.clone();
             let mem = Arc::clone(&in_flight_bytes);
             let lim = limits;
             if let Ok(handle) = thread::Builder::new()
                 .name(format!("helix-net-{i}"))
-                .spawn(move || worker_loop(&q, &p, &tls, lim, &mem, &tx, wk.as_ref()))
+                .spawn(move || worker_loop(&q, &p, &tls, &pf, lim, &mem, &tx, wk.as_ref()))
             {
                 workers.push(handle);
             }
@@ -187,6 +193,7 @@ impl ResourceLoader {
             limits,
             policy,
             tls_config,
+            preflight_cache,
             queue,
             in_flight_bytes,
             event_tx,
@@ -267,6 +274,7 @@ impl ResourceLoader {
             &FetchOptions::default(),
             &self.policy,
             &self.tls_config,
+            &self.preflight_cache,
             self.limits,
             &self.in_flight_bytes,
         )
@@ -311,10 +319,12 @@ impl Drop for ResourceLoader {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn worker_loop(
     queue: &SharedQueue,
     policy: &SchemePolicy,
     tls: &Arc<ClientConfig>,
+    preflight_cache: &Mutex<PreflightCache>,
     limits: NetworkLimits,
     in_flight_bytes: &AtomicUsize,
     tx: &mpsc::Sender<FetchEvent>,
@@ -345,7 +355,15 @@ fn worker_loop(
         let result = if req.cancel.is_cancelled() {
             Err(NetworkError::Cancelled)
         } else {
-            execute_request(&req, &task.opts, policy, tls, limits, in_flight_bytes)
+            execute_request(
+                &req,
+                &task.opts,
+                policy,
+                tls,
+                preflight_cache,
+                limits,
+                in_flight_bytes,
+            )
         };
         let _ = tx.send(FetchEvent {
             nav_id: req.nav_id,
@@ -376,6 +394,7 @@ fn execute_request(
     opts: &FetchOptions,
     policy: &SchemePolicy,
     tls: &Arc<ClientConfig>,
+    preflight_cache: &Mutex<PreflightCache>,
     limits: NetworkLimits,
     in_flight_bytes: &AtomicUsize,
 ) -> Result<FetchResponse, NetworkError> {
@@ -438,12 +457,14 @@ fn execute_request(
         });
     }
 
-    let resp = http_fetch_with_options(
+    let resp = http_fetch_with_cors(
         &req.url,
         req.method,
         &opts.headers,
         opts.body.as_deref(),
         opts.origin_header.as_deref(),
+        opts.cors.as_ref(),
+        Some(preflight_cache),
         max_body,
         limits,
         policy,

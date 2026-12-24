@@ -544,3 +544,99 @@ Each significant architectural decision is recorded using the standard template 
 - **Reasons**: Real interactive web behavior with fail-closed security and zero fake DOM appending.
 - **Trade-offs**: Full cookie jar, streaming bodies, and `document.open()` replacement remain deferred to later phases.
 - **Testing Requirements**: GET/POST/JSON/`ArrayBuffer` fetch tests, `AbortController` pre-abort and in-flight abort tests, SOP/CORS allow & reject tests, `document.write()` insertion-point ordering tests, nested depth cap tests, and navigation cancellation during paused external script load.
+
+---
+
+## ADR-0037: Independent `helix-security` Crate for Origin/Site, CORS, CSP (via `ring`), PNA & Mixed Content
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: Security policy logic (origin/site matching, CORS preflight/ACEH/credentials/redirects, CSP Level 3 hashing/enforcement, Private Network Access IP checks, Mixed Content, renderer capabilities) was scattered or absent across `helix-network` and `helix-runtime`.
+- **Selected Approach**: Create zero-`unsafe` (`#![forbid(unsafe_code)]`), zero-regex `crates/helix-security` depending only on `helix-core`, `url = "2"`, and `ring = "0.17"` (already in `Cargo.lock`, zero custom cryptography). Keep `helix-security` independent of DOM/JS/network transport so both broker and renderer worker can enforce identical policies.
+- **Reasons**: Single auditable source of truth for security decisions, zero new crypto dependencies, clean acyclic DAG.
+- **Trade-offs**: `registrable_domain` uses a curated multi-label PSL subset until full PSL ingestion is justified.
+- **Testing Requirements**: Unit/conformance tests for opaque/`about:blank`/`blob:`/`file://`, schemeful same-site, IPv4-mapped IPv6 PNA checks, CORS preflight/ACEH/credentials/redirect tainting, CSP nonce/SHA-256/eval/report-only, and vendored WPT security fixtures.
+
+---
+
+## ADR-0038: Zero-Unsafe Hand-Audited Binary IPC Protocol (`helix-ipc`, `HLXI` v1)
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: Adding a general-purpose reflection/deserialization framework (`serde`/`bincode`) increases supply-chain and parser-DoS surface when reading untrusted messages from a compromised renderer process.
+- **Selected Approach**: Implement a minimal, explicit little-endian framed binary protocol (`HLXI` magic, `u16` version 1, `u32` length prefix) inside `#![forbid(unsafe_code)]` `crates/helix-ipc`. Validate magic, version, and `length <= IpcLimits::max_message_bytes` strictly **before** allocating any buffer, forbid trailing bytes, bound headers/strings/bodies, and enforce `CorrelationTracker` + `BrokerCapabilityGate`.
+- **Reasons**: Tiny attack surface, zero extra dependencies, immune to `u32::MAX` length-prefix OOM attacks, and trivial to fuzz deterministically.
+- **Trade-offs**: Adding new IPC message fields requires updating explicit encoder/decoder arms.
+- **Testing Requirements**: Roundtrip tests for all variants, malformed/truncated/trailing/huge-length rejection tests, 1,000-case deterministic byte fuzzer, and capability denial tests.
+
+---
+
+## ADR-0039: Brokered Out-of-Process `helix renderer-worker` with Crash Recovery
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: In single-process mode, any renderer hang, memory spike, or compromise shares the OS process with user chrome, network sockets, and filesystem privileges.
+- **Selected Approach**: Add a `helix renderer-worker` subcommand (keeping `#![forbid(unsafe_code)]` in `helix-browser`) communicating exclusively over piped `stdin`/`stdout` via `helix-ipc`, managed by `RendererProcessHost` in `helix-sandbox`. The worker never creates `ResourceLoader`, opens sockets, or reads files; every fetch goes through `BrokerCapabilityGate`. Detect crashes on EOF/exit and support clean `recover()`.
+- **Reasons**: Establishes real OS process isolation, verifiable PID separation, and crash resilience without bloating the interactive window with premature multi-process GPU texture sharing on 8 GB hosts.
+- **Trade-offs**: Full tab-per-process compositing for the interactive `winit` window remains a follow-up milestone.
+- **Testing Requirements**: Live spawn test (`worker_pid != browser_pid`), HTML/JS IPC roundtrip, unauthorized `file://` fetch denial at broker, real OS process kill + `recover()` verification, and release OS memory comparison.
+
+---
+
+## ADR-0040: Isolated `crates/helix-sandbox` (`#![deny(unsafe_code)]`) for Windows OS-Level Sandbox
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Problem**: Enforcing Windows OS-level Job Objects, `SetProcessMitigationPolicy`, `CreateRestrictedToken`, and `GetProcessMemoryInfo` requires Win32 FFI (`windows-sys 0.61.2`), which cannot run under `#![forbid(unsafe_code)]`.
+- **Selected Approach**: Isolate **all** Win32 FFI inside a single dedicated crate `crates/helix-sandbox` configured with `unsafe_code = "deny"`, using `#[allow(unsafe_code)]` with explicit `// SAFETY:` comments solely around minimal audited Win32 calls wrapped in RAII `OwnedHandle`. Keep all 18 other workspace crates strictly `#![forbid(unsafe_code)]`. Report every active/inactive mitigation truthfully in `SandboxEnforcementReport` (explicitly marking `appcontainer_active: false`).
+- **Reasons**: Preserves maximum memory safety across the entire engine while delivering real, OS-enforced Job Object limits (memory cap, `ActiveProcessLimit = 1`, `KILL_ON_JOB_CLOSE`, UI restrictions) and process mitigations on Windows.
+- **Trade-offs**: Full Windows AppContainer profile provisioning (kernel ACLs for network/filesystem + inherited pipe SIDs) is documented honestly as deferred rather than faked.
+- **Testing Requirements**: Real Windows OS enforcement test proving child-process spawn fails inside the sandbox Job Object, handle cleanup tests, and honest `SandboxEnforcementReport` verification.
+
+---
+
+## ADR-0041: Phase 12 Architectural Decision — Adopt Servo (`libservo` LTS) as Single Web Engine Inside Helix Shell (Gated on Windows MSVC Toolchain Migration & Windows Sandbox Hardening)
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted (Conditional on Phase 13.0 Go/No-Go Gate)
+- **Evidence Base**: [docs/phase-12/PHASE-12-REPORT.md](docs/phase-12/PHASE-12-REPORT.md), [docs/phase-12/ENGINE-COMPARISON.md](docs/phase-12/ENGINE-COMPARISON.md), [docs/phase-12/COMPATIBILITY-GAP-ANALYSIS.md](docs/phase-12/COMPATIBILITY-GAP-ANALYSIS.md), [docs/phase-12/POC-RESULTS.md](docs/phase-12/POC-RESULTS.md), [docs/phase-12/BENCHMARK-RESULTS.md](docs/phase-12/BENCHMARK-RESULTS.md), [docs/phase-12/MEMORY-ARCHITECTURE-ANALYSIS.md](docs/phase-12/MEMORY-ARCHITECTURE-ANALYSIS.md).
+- **Problem**: After 11 phases (~58,458 `src` LOC across 19 crates, `318` passing tests), Helix Engine still lacks ~70–80% of the web-platform surface required by real websites (CSS Grid, Transforms/Animations, SVG, image/video/audio codecs, MSE, Cookies, `localStorage`/`IndexedDB`, HTTP/2+3/Brotli, ES Modules, JIT JS, WebSockets, Web Workers, Service Workers, WebRTC, Form UI, Accessibility). Empirical Phase 12 comparison scored **Option A (Servo `v0.9.0`+ LTS + Helix Shell/Sandbox) = `7.45 / 10`**, **Option C (Controlled Hybrid) = `6.23 / 10`**, **Option B (Helix Custom) = `5.93 / 10`**, and **Option D (Ladybird) = `5.70 / 10`**.
+- **Supersedes (in Phase 13 only, after parity gate)**: `ADR-0003` (zero-engine-embedding policy) is superseded *specifically* to allow embedding Rust-native `servo` (`MPL-2.0`, 100% Chromium-free). No existing Helix crate is deleted in Phase 12.
+
+### Explicit Answers to the Ten Mandatory Architectural Questions
+
+1. **Continue the custom Helix engine as primary web engine?**
+   **No.** Continuing alone requires multi-year engineering across CSS Grid/Animations, SVG, media codecs, storage, networking, WebRTC, 500+ WebIDLs, and a JIT JS compiler while QuickJS-NG measured `5.5×–7.8×` slower than SpiderMonkey JIT (`149 ms` vs `19–27 ms` on `js_heavy.html`).
+2. **Adopt Servo?**
+   **Yes — `servo` crate (`v0.9.0`+ LTS line, `MPL-2.0`)**, gated on **Phase 13.0** proving clean `x86_64-pc-windows-msvc` + LLVM source builds and a single-shared-GPU multi-tab RAM benchmark rivaling Brave (`~+30 MB/tab` private commit).
+3. **Which Helix crates will be replaced/archived (ONLY after Phase 13.1 parity)?**
+   `helix-html`, `helix-dom`, `helix-events`, `helix-css`, `helix-style`, `helix-layout`, `helix-paint`, `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-network`, and `helix-gpu` (slimmed or retired once Chrome UI renders via the single shared `wgpu`/WebRender context).
+4. **Which Helix crates should be kept & strengthened?**
+   `helix-core`, `helix-window` (`winit 0.30` directly matches `servo/examples/winit_minimal.rs`), `helix-browser`, shell/chrome/tabs/bookmarks/history modules from `helix-runtime`, **`helix-sandbox`** (closes Servo's verified Windows `Process::Unsandboxed` gap!), **`helix-security`** (shell navigation/PNA/Origin policy oracle), and **`helix-ipc`** (broker/service control channel).
+5. **Can existing UI, navigation, and browser shell be reused?**
+   **Yes.** `helix-window` already runs `winit 0.30`, and `helix-runtime::chrome_ui` owns tab bars, omnibox, bookmarks, history, search resolution, and error pages cleanly separated from web-content rendering.
+6. **Which JavaScript engine is most suitable?**
+   **SpiderMonkey via Servo's `mozjs` (`js_jit` feature, `MPL-2.0`)** — 100% Chromium-free, full ES Modules + WASM, verified **`19–27 ms`** vs QuickJS-NG **`149 ms`**. V8 is rejected to maintain the strict Chromium-free guarantee.
+7. **How should process & sandbox architecture be designed?**
+   One shared browser shell + GPU/compositor process (avoiding the measured `10×` VRAM/RAM blowup from separate GPU contexts per window), plus site-grouped content processes wrapped with **Helix's `helix-sandbox`** (Windows Job Objects + `SetProcessMitigationPolicy` + Phase 13 `AppContainer` provisioning) — because Servo `v0.9.0`'s `components/constellation/sandboxing.rs` disables `gaol` on Windows and spawns `Process::Unsandboxed`. Also remove or upgrade EOL OpenSSL 1.1.x DLLs (`libcrypto-1_1-x64.dll` / `libssl-1_1-x64.dll`) found in Servo's GStreamer Windows bundle.
+8. **How do we avoid duplicate DOM / CSS / Layout / Rendering?**
+   Strict single-engine boundary: every browser tab maps 1-to-1 to a single `servo::WebView` attached to the shared `RenderingContext`. Zero Helix DOM, CSS, Layout, Paint, or JS objects are created for web documents. Legacy engine crates are moved out of the production dependency graph once Phase 13.1 passes parity.
+9. **How do we guarantee 100% Chromium-free?**
+   Zero Chromium, Blink, CEF, WebView2, Electron, or V8 anywhere in the dependency graph. Verified licenses: `servo`/`stylo`/`webrender`/`mozjs` (`MPL-2.0`), `html5ever`/`parley`/`rustls`/`quinn`/`image` (`MIT OR Apache-2.0`), `taffy`/`rquickjs`/`h3` (`MIT`).
+10. **What is the realistic roadmap to modern web compatibility?**
+    See [docs/phase-12/PHASE-13-ROADMAP.md](docs/phase-12/PHASE-13-ROADMAP.md): Phase 13.0 (Windows MSVC+LLVM build & multi-tab RAM go/no-go gate) → 13.1 (`libservo` multi-tab Helix shell + retire duplicate crates) → 13.2 (Windows `AppContainer` sandbox wrapping Servo content procs & OpenSSL 1.1.x cleanup) → 13.3 (low-RAM budgets & 3-state tab suspension) → 13.4 (upstream/shell compatibility: `IntersectionObserver`, AV1/modern codecs, HTTP/3, Service Workers) → 13.5 (WPT & real-site regression suite across Google, GitHub, Facebook, YouTube, Discord, Gmail).
+
+- **Trade-offs & Open Risks**:
+  - Switching Windows builds from `x86_64-pc-windows-gnu` to `x86_64-pc-windows-msvc` + LLVM/Clang increases toolchain setup and compile cost (`748` locked crates in `servo 0.9.0`).
+  - Official Servo Windows zip ships `275.88 MB` (>130 MB FFmpeg/GStreamer DLLs + EOL OpenSSL 1.1.x); Phase 13 must trim optional media features or replace the GStreamer bundle cleanly.
+  - Upstream `servo` LTS APIs still evolve between major versions, requiring disciplined upgrade checkpoints.
+- **Revisit / Fallback Trigger**: If Phase 13.0 fails to build cleanly with MSVC+LLVM on Windows or fails to stay within `1.5×` Brave's 10-tab Private Commit (`<= 800 MB`) in single-shared-GPU mode, re-evaluate Option C (`Stylo` + `Taffy` + `html5ever` + selective crates) via a new ADR.
+
+---
+
+## ADR-0042: `helix-servo-shell` Isolation Layer & Shared `SoftwareRenderingContext` Strategy (Phase 13.1)
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Full Decision Record**: [docs/PHASE-13.1/ADR-0042-SERVO-SHELL-INTEGRATION.md](docs/PHASE-13.1/ADR-0042-SERVO-SHELL-INTEGRATION.md) and [docs/PHASE-13.1/ARCHITECTURE.md](docs/PHASE-13.1/ARCHITECTURE.md).
+- **Summary**: Isolates pinned `servo = "=0.9.0"` (`default-features = false`, `aws-lc-rs`, `bundled`, `js_jit`, `harfrust`, zero GStreamer/OpenSSL 1.1.x) behind optional Cargo feature `servo-engine` in new `#![forbid(unsafe_code)]` crate `crates/helix-servo-shell`. Uses **one** shared `Rc<SoftwareRenderingContext>` across all `WebView` tabs, composited cleanly beneath Helix's owned `chrome_ui` inside a single `winit 0.30` / `softbuffer` window (avoiding `HWND` swapchain collision and avoiding `surfman::declare_surfman!()` unsafe statics). Preserves all 19 existing Helix crates and `--engine legacy` during Phase 13.1; `G7` (Windows `AppContainer`) remains explicitly open for Phase 13.2.

@@ -16,6 +16,7 @@ helix-html = { path = "../helix-html" }
 helix-js = { path = "../helix-js" }
 helix-js-bindings = { path = "../helix-js-bindings" }
 helix-network = { path = "../helix-network" }
+helix-security = { path = "../helix-security" }
 helix-style = { path = "../helix-style" }
 
 [lints]

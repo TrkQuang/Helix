@@ -19,7 +19,9 @@ helix-js-runtime = { path = "../helix-js-runtime" }
 helix-layout = { path = "../helix-layout" }
 helix-network = { path = "../helix-network" }
 helix-paint = { path = "../helix-paint" }
+helix-security = { path = "../helix-security" }
 helix-style = { path = "../helix-style" }
+url = "2"
 
 [lints]
 workspace = true

@@ -1,0 +1,974 @@
+//! Servo `0.9.0` engine adapter isolated behind `#![forbid(unsafe_code)]`.
+//!
+//! Owns exactly one `Servo` instance and one shared `Rc<SoftwareRenderingContext>`
+//! reused across all browser tabs (`WebView`s).
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Instant;
+
+use dpi::PhysicalSize;
+use servo::{
+    Code, ConsoleLogLevel, Cursor, DeviceIntPoint, DeviceIntRect, DeviceIntSize, DevicePoint,
+    EventLoopWaker, InputEvent, Key, KeyState, LoadStatus, Location, Modifiers, MouseButton,
+    MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, NamedKey,
+    NavigationRequest, RenderingContext, Servo, ServoBuilder, SoftwareRenderingContext,
+    WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WebViewId,
+    WebViewPoint, WheelDelta, WheelEvent, WheelMode,
+};
+use url::Url;
+use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta};
+use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey as WinitNamedKey};
+
+use crate::metrics::ShellMetricsSnapshot;
+use crate::security::HelixNavigationGate;
+use crate::tabs::TabRegistry;
+use crate::types::{
+    NavigationDecision, ServoShellConfig, ServoShellError, ServoTabEvent, ServoTabId, TabLoadStatus,
+};
+
+/// Shared wake signal triggered by Servo's background threads.
+#[derive(Clone)]
+pub(crate) struct SignalWaker {
+    flag: Arc<AtomicBool>,
+    callback: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl SignalWaker {
+    pub(crate) fn new(
+        flag: Arc<AtomicBool>,
+        callback: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Self {
+        Self { flag, callback }
+    }
+}
+
+impl EventLoopWaker for SignalWaker {
+    fn clone_box(&self) -> Box<dyn EventLoopWaker> {
+        Box::new(Self {
+            flag: Arc::clone(&self.flag),
+            callback: self.callback.clone(),
+        })
+    }
+
+    fn wake(&self) {
+        self.flag.store(true, Ordering::Release);
+        if let Some(ref cb) = self.callback {
+            cb();
+        }
+    }
+}
+
+/// Shared interior state accessible from [`HelixWebViewDelegate`] callbacks.
+struct DelegateState {
+    webview_to_tab: HashMap<WebViewId, ServoTabId>,
+    destroyed_tabs: HashSet<ServoTabId>,
+    stop_requested: HashSet<ServoTabId>,
+    pending_events: VecDeque<ServoTabEvent>,
+    pending_popups: Vec<(ServoTabId, WebView, Option<String>)>,
+    gate: HelixNavigationGate,
+    dirty_frame: bool,
+    last_cursor: Cursor,
+    frame_ready_tabs: HashSet<ServoTabId>,
+    first_render_at: HashMap<ServoTabId, Instant>,
+    /// Shared rendering context reused when handling `window.open` auxiliary tabs.
+    shared_rc: Rc<SoftwareRenderingContext>,
+    /// Reference to this delegate populated immediately after creation.
+    self_delegate: Option<Rc<HelixWebViewDelegate>>,
+    /// Next synthetic ID counter for auxiliary tabs pending registration.
+    pending_tab_counter: u64,
+}
+
+impl DelegateState {
+    fn resolve_live_tab(&self, webview_id: WebViewId) -> Option<ServoTabId> {
+        let tab_id = *self.webview_to_tab.get(&webview_id)?;
+        if self.destroyed_tabs.contains(&tab_id) {
+            return None;
+        }
+        Some(tab_id)
+    }
+}
+
+struct HelixWebViewDelegate {
+    state: Rc<RefCell<DelegateState>>,
+}
+
+impl WebViewDelegate for HelixWebViewDelegate {
+    fn notify_url_changed(&self, webview: WebView, url: Url) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            st.pending_events.push_back(ServoTabEvent::UrlChanged {
+                tab_id,
+                url: url.to_string(),
+            });
+        }
+    }
+
+    fn notify_page_title_changed(&self, webview: WebView, title: Option<String>) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            st.pending_events
+                .push_back(ServoTabEvent::TitleChanged { tab_id, title });
+        }
+    }
+
+    fn notify_load_status_changed(&self, webview: WebView, status: LoadStatus) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            let mapped = match status {
+                LoadStatus::Started => TabLoadStatus::Started,
+                LoadStatus::HeadParsed => TabLoadStatus::HeadParsed,
+                LoadStatus::Complete | LoadStatus::Stopped => {
+                    st.stop_requested.remove(&tab_id);
+                    if matches!(status, LoadStatus::Complete) {
+                        TabLoadStatus::Complete
+                    } else {
+                        TabLoadStatus::Idle
+                    }
+                }
+            };
+            st.pending_events
+                .push_back(ServoTabEvent::LoadStatusChanged {
+                    tab_id,
+                    status: mapped,
+                });
+        }
+    }
+
+    fn notify_history_changed(&self, webview: WebView, entries: Vec<Url>, current: usize) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            st.pending_events.push_back(ServoTabEvent::HistoryChanged {
+                tab_id,
+                entries: entries.into_iter().map(|u| u.to_string()).collect(),
+                current,
+            });
+        }
+    }
+
+    fn notify_cursor_changed(&self, webview: WebView, cursor: Cursor) {
+        let mut st = self.state.borrow_mut();
+        if st.resolve_live_tab(webview.id()).is_some() {
+            st.last_cursor = cursor;
+        }
+    }
+
+    fn notify_new_frame_ready(&self, webview: WebView) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            st.dirty_frame = true;
+            st.frame_ready_tabs.insert(tab_id);
+            st.first_render_at
+                .entry(tab_id)
+                .or_insert_with(Instant::now);
+            st.pending_events
+                .push_back(ServoTabEvent::FrameReady { tab_id });
+        }
+    }
+
+    fn notify_closed(&self, webview: WebView) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            st.pending_events
+                .push_back(ServoTabEvent::Closed { tab_id });
+        }
+    }
+
+    fn notify_crashed(&self, webview: WebView, reason: String, _backtrace: Option<String>) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            st.pending_events
+                .push_back(ServoTabEvent::Crashed { tab_id, reason });
+        }
+    }
+
+    fn request_navigation(&self, webview: WebView, request: NavigationRequest) {
+        let (tab_id_opt, decision, raw_url) = {
+            let st = self.state.borrow();
+            let raw = request.url.to_string();
+            let dec = st.gate.evaluate_url_str(&raw);
+            (st.resolve_live_tab(webview.id()), dec, raw)
+        };
+        let Some(tab_id) = tab_id_opt else {
+            request.deny();
+            return;
+        };
+        match decision {
+            NavigationDecision::Allow => request.allow(),
+            NavigationDecision::InternalPage => {
+                request.deny();
+                let mut st = self.state.borrow_mut();
+                st.pending_events.push_back(ServoTabEvent::UrlChanged {
+                    tab_id,
+                    url: raw_url,
+                });
+            }
+            NavigationDecision::Deny(reason) => {
+                request.deny();
+                let mut st = self.state.borrow_mut();
+                st.pending_events
+                    .push_back(ServoTabEvent::NavigationDenied {
+                        tab_id,
+                        url: raw_url,
+                        reason,
+                    });
+            }
+        }
+    }
+
+    fn request_create_new(&self, parent_webview: WebView, request: servo::CreateNewWebViewRequest) {
+        let (parent_id, rc, delegate_opt) = {
+            let st = self.state.borrow();
+            let Some(pid) = st.resolve_live_tab(parent_webview.id()) else {
+                return;
+            };
+            (pid, Rc::clone(&st.shared_rc), st.self_delegate.clone())
+        };
+        let Some(delegate) = delegate_opt else {
+            return;
+        };
+        // Attach the new auxiliary WebView to the SAME shared SoftwareRenderingContext.
+        let rc_dyn: Rc<dyn RenderingContext> = rc;
+        let del_dyn: Rc<dyn WebViewDelegate> = delegate;
+        let new_wv = request.builder(rc_dyn).delegate(del_dyn).build();
+        let initial_url = new_wv.url().map(|u| u.to_string());
+        let mut st = self.state.borrow_mut();
+        st.pending_tab_counter += 1;
+        st.pending_popups.push((parent_id, new_wv, initial_url));
+    }
+
+    fn load_web_resource(&self, webview: WebView, load: WebResourceLoad) {
+        let should_cancel = {
+            let st = self.state.borrow();
+            st.resolve_live_tab(webview.id())
+                .is_some_and(|tab_id| st.stop_requested.contains(&tab_id))
+        };
+        if should_cancel {
+            let url = load.request().url.clone().into_url();
+            load.intercept(WebResourceResponse::new(url)).cancel();
+        }
+    }
+
+    fn show_console_message(&self, webview: WebView, level: ConsoleLogLevel, message: String) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            let label = match level {
+                ConsoleLogLevel::Log => "log",
+                ConsoleLogLevel::Debug => "debug",
+                ConsoleLogLevel::Info => "info",
+                ConsoleLogLevel::Warn => "warn",
+                ConsoleLogLevel::Error => "error",
+                _ => "other",
+            };
+            st.pending_events.push_back(ServoTabEvent::ConsoleMessage {
+                tab_id,
+                level: label.to_owned(),
+                message,
+            });
+        }
+    }
+}
+
+/// Ensures `rustls` has `aws-lc-rs` installed as the process-wide crypto provider once.
+fn ensure_crypto_provider() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
+}
+
+/// High-level Helix browser shell owning one `Servo` instance, one shared
+/// `SoftwareRenderingContext`, and all per-tab `WebView` handles.
+pub struct ServoShell {
+    launch_start: Instant,
+    servo: Option<Servo>,
+    rendering_context: Option<Rc<SoftwareRenderingContext>>,
+    delegate_state: Rc<RefCell<DelegateState>>,
+    delegate: Rc<HelixWebViewDelegate>,
+    webviews: HashMap<ServoTabId, WebView>,
+    tab_created_at: HashMap<ServoTabId, Instant>,
+    /// Ordered Helix tab registry.
+    pub tabs: TabRegistry,
+    gate: HelixNavigationGate,
+    content_size: PhysicalSize<u32>,
+    hidpi_scale: f32,
+    woke: Arc<AtomicBool>,
+    frames_presented: u64,
+    first_render_ms: Cell<Option<u64>>,
+    multiprocess_enabled: bool,
+    shut_down: bool,
+}
+
+impl ServoShell {
+    /// Initializes one `Servo` instance and one shared `SoftwareRenderingContext`.
+    ///
+    /// # Errors
+    /// Returns [`ServoShellError::WindowInit`] if the shared software rendering context fails.
+    pub fn new(
+        config: &ServoShellConfig,
+        content_width: u32,
+        content_height: u32,
+        wake_callback: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Result<Self, ServoShellError> {
+        ensure_crypto_provider();
+
+        let safe_size = PhysicalSize::new(content_width.max(1), content_height.max(1));
+        let rc = Rc::new(SoftwareRenderingContext::new(safe_size).map_err(|e| {
+            ServoShellError::WindowInit(format!("SoftwareRenderingContext: {e:?}"))
+        })?);
+        let _ = rc.make_current();
+
+        let woke = Arc::new(AtomicBool::new(false));
+        let waker = SignalWaker::new(Arc::clone(&woke), wake_callback);
+
+        let opts = servo::Opts {
+            multiprocess: config.enable_multiprocess,
+            ..servo::Opts::default()
+        };
+
+        let servo = ServoBuilder::default()
+            .opts(opts)
+            .event_loop_waker(Box::new(waker))
+            .build();
+
+        let gate = HelixNavigationGate::new(config.security_policy.clone());
+        let delegate_state = Rc::new(RefCell::new(DelegateState {
+            webview_to_tab: HashMap::new(),
+            destroyed_tabs: HashSet::new(),
+            stop_requested: HashSet::new(),
+            pending_events: VecDeque::new(),
+            pending_popups: Vec::new(),
+            gate: gate.clone(),
+            dirty_frame: false,
+            last_cursor: Cursor::Default,
+            frame_ready_tabs: HashSet::new(),
+            first_render_at: HashMap::new(),
+            shared_rc: Rc::clone(&rc),
+            self_delegate: None,
+            pending_tab_counter: 0,
+        }));
+
+        let delegate = Rc::new(HelixWebViewDelegate {
+            state: Rc::clone(&delegate_state),
+        });
+        delegate_state.borrow_mut().self_delegate = Some(Rc::clone(&delegate));
+
+        Ok(Self {
+            launch_start: Instant::now(),
+            servo: Some(servo),
+            rendering_context: Some(rc),
+            delegate_state,
+            delegate,
+            webviews: HashMap::new(),
+            tab_created_at: HashMap::new(),
+            tabs: TabRegistry::new(),
+            gate,
+            content_size: safe_size,
+            hidpi_scale: (config.scale_factor as f32).max(1.0),
+            woke,
+            frames_presented: 0,
+            first_render_ms: Cell::new(None),
+            multiprocess_enabled: config.enable_multiprocess,
+            shut_down: false,
+        })
+    }
+
+    /// Creates a new browser tab attached to the single shared `SoftwareRenderingContext`.
+    ///
+    /// Internal `helix://newtab` tabs stay lightweight without forcing an external network load.
+    ///
+    /// # Errors
+    /// Returns [`ServoShellError`] if the URL fails parsing or `WebView` creation fails.
+    pub fn open_tab(
+        &mut self,
+        raw_url: &str,
+        activate: bool,
+    ) -> Result<ServoTabId, ServoShellError> {
+        let decision = self.gate.evaluate(raw_url);
+        let tab_id = self.tabs.create_tab(raw_url, activate);
+        self.tab_created_at.insert(tab_id, Instant::now());
+
+        if let NavigationDecision::Deny(reason) = decision {
+            let _ = self.tabs.apply_event(&ServoTabEvent::NavigationDenied {
+                tab_id,
+                url: raw_url.to_owned(),
+                reason,
+            });
+            return Ok(tab_id);
+        }
+
+        if decision == NavigationDecision::Allow {
+            self.ensure_webview_for_tab(tab_id, raw_url)?;
+        }
+
+        if activate {
+            self.sync_active_webview_visibility();
+        }
+        Ok(tab_id)
+    }
+
+    fn ensure_webview_for_tab(
+        &mut self,
+        tab_id: ServoTabId,
+        initial_url: &str,
+    ) -> Result<(), ServoShellError> {
+        if self.webviews.contains_key(&tab_id) {
+            return Ok(());
+        }
+        let parsed = Url::parse(initial_url)
+            .map_err(|e| ServoShellError::InvalidUrl(format!("{initial_url}: {e}")))?;
+        let (Some(servo), Some(rc)) = (self.servo.as_ref(), self.rendering_context.as_ref()) else {
+            return Err(ServoShellError::WindowInit(String::from(
+                "engine shut down",
+            )));
+        };
+        let scale = euclid_scale(self.hidpi_scale);
+        let rc_dyn: Rc<dyn RenderingContext> = rc.clone();
+        let del_dyn: Rc<dyn WebViewDelegate> = self.delegate.clone();
+        let wv = WebViewBuilder::new(servo, rc_dyn)
+            .delegate(del_dyn)
+            .hidpi_scale_factor(scale)
+            .url(parsed)
+            .build();
+        wv.resize(self.content_size);
+        let wv_id = wv.id();
+        self.delegate_state
+            .borrow_mut()
+            .webview_to_tab
+            .insert(wv_id, tab_id);
+        self.webviews.insert(tab_id, wv);
+        Ok(())
+    }
+
+    /// Navigates an existing tab to `raw_url` after enforcing [`HelixNavigationGate`].
+    ///
+    /// # Errors
+    /// Returns [`ServoShellError`] if `tab_id` is missing or `raw_url` fails URL parsing.
+    pub fn navigate(
+        &mut self,
+        tab_id: ServoTabId,
+        raw_url: &str,
+    ) -> Result<NavigationDecision, ServoShellError> {
+        if self.tabs.get(tab_id).is_none() {
+            return Err(ServoShellError::TabNotFound(tab_id));
+        }
+        let decision = self.gate.evaluate(raw_url);
+        self.delegate_state
+            .borrow_mut()
+            .stop_requested
+            .remove(&tab_id);
+
+        match &decision {
+            NavigationDecision::InternalPage => {
+                if let Some(tab) = self.tabs.get_mut(tab_id) {
+                    raw_url.clone_into(&mut tab.nav.url);
+                    tab.nav.title = String::from("Th\u{1ebb} m\u{1edb}i");
+                    tab.nav.is_internal_page = true;
+                    tab.nav.load_status = TabLoadStatus::Idle;
+                    tab.nav.last_error = None;
+                }
+                if let Some(wv) = self.webviews.get(&tab_id) {
+                    wv.hide();
+                    wv.set_focused(false);
+                }
+            }
+            NavigationDecision::Deny(reason) => {
+                let _ = self.tabs.apply_event(&ServoTabEvent::NavigationDenied {
+                    tab_id,
+                    url: raw_url.to_owned(),
+                    reason: reason.clone(),
+                });
+            }
+            NavigationDecision::Allow => {
+                let parsed = Url::parse(raw_url)
+                    .map_err(|e| ServoShellError::InvalidUrl(format!("{raw_url}: {e}")))?;
+                if let Some(tab) = self.tabs.get_mut(tab_id) {
+                    tab.nav.url = parsed.to_string();
+                    tab.nav.is_internal_page = false;
+                    tab.nav.load_status = TabLoadStatus::Started;
+                    tab.nav.last_error = None;
+                }
+                if let Some(wv) = self.webviews.get(&tab_id) {
+                    wv.load(parsed);
+                } else {
+                    self.ensure_webview_for_tab(tab_id, raw_url)?;
+                }
+                self.sync_active_webview_visibility();
+            }
+        }
+        Ok(decision)
+    }
+
+    /// Selects and activates `tab_id` (hides previous `WebView`, shows and focuses new one).
+    pub fn select_tab(&mut self, tab_id: ServoTabId, content_focused: bool) -> bool {
+        if !self.tabs.select_tab(tab_id) {
+            return false;
+        }
+        self.sync_active_webview_visibility();
+        self.set_content_focused(content_focused);
+        true
+    }
+
+    /// Selects a tab by index.
+    pub fn select_index(&mut self, index: usize, content_focused: bool) -> Option<ServoTabId> {
+        let id = self.tabs.select_index(index)?;
+        self.sync_active_webview_visibility();
+        self.set_content_focused(content_focused);
+        Some(id)
+    }
+
+    /// Cycles active tab forward or backward.
+    pub fn cycle_tab(&mut self, forward: bool, content_focused: bool) -> Option<ServoTabId> {
+        let id = self.tabs.cycle_tab(forward)?;
+        self.sync_active_webview_visibility();
+        self.set_content_focused(content_focused);
+        Some(id)
+    }
+
+    /// Closes `tab_id`, marks it destroyed (suppressing stale events), and drops its `WebView`.
+    pub fn close_tab(&mut self, tab_id: ServoTabId) -> Option<ServoTabId> {
+        let (closed, next_active) = self.tabs.close_tab(tab_id);
+        if !closed {
+            return next_active;
+        }
+        {
+            let mut st = self.delegate_state.borrow_mut();
+            st.destroyed_tabs.insert(tab_id);
+            st.stop_requested.remove(&tab_id);
+            st.frame_ready_tabs.remove(&tab_id);
+            if let Some(wv) = self.webviews.remove(&tab_id) {
+                st.webview_to_tab.remove(&wv.id());
+                drop(wv);
+            }
+        }
+        self.tab_created_at.remove(&tab_id);
+        self.sync_active_webview_visibility();
+        next_active
+    }
+
+    /// Navigates back in history for `tab_id`.
+    pub fn go_back(&self, tab_id: ServoTabId) {
+        if let Some(wv) = self.webviews.get(&tab_id) {
+            if wv.can_go_back() {
+                wv.go_back(1);
+            }
+        }
+    }
+
+    /// Navigates forward in history for `tab_id`.
+    pub fn go_forward(&self, tab_id: ServoTabId) {
+        if let Some(wv) = self.webviews.get(&tab_id) {
+            if wv.can_go_forward() {
+                wv.go_forward(1);
+            }
+        }
+    }
+
+    /// Reloads `tab_id`.
+    pub fn reload(&mut self, tab_id: ServoTabId) {
+        self.delegate_state
+            .borrow_mut()
+            .stop_requested
+            .remove(&tab_id);
+        if let Some(wv) = self.webviews.get(&tab_id) {
+            wv.reload();
+        }
+    }
+
+    /// Best-effort stop for `tab_id` (cancels queued resource loads in `load_web_resource`).
+    pub fn stop(&mut self, tab_id: ServoTabId) {
+        self.delegate_state
+            .borrow_mut()
+            .stop_requested
+            .insert(tab_id);
+        let _ = self.tabs.apply_event(&ServoTabEvent::LoadStatusChanged {
+            tab_id,
+            status: TabLoadStatus::Idle,
+        });
+    }
+
+    /// Sets zoom factor on active `WebView` (`0.5..=2.0`).
+    pub fn set_active_zoom(&self, zoom: f32) {
+        if let Some(wv) = self.active_webview() {
+            wv.set_page_zoom(zoom.clamp(0.5, 2.0));
+        }
+    }
+
+    /// Updates keyboard focus on the active `WebView`.
+    pub fn set_content_focused(&self, focused: bool) {
+        let active_id = self.tabs.active_tab_id();
+        for (id, wv) in &self.webviews {
+            wv.set_focused(focused && Some(*id) == active_id);
+        }
+    }
+
+    /// Resizes the single shared `SoftwareRenderingContext` and all live `WebView`s.
+    pub fn resize_content(&mut self, width: u32, height: u32) {
+        let safe = PhysicalSize::new(width.max(1), height.max(1));
+        if self.content_size == safe {
+            return;
+        }
+        self.content_size = safe;
+        if let Some(ref rc) = self.rendering_context {
+            rc.resize(safe);
+        }
+        for wv in self.webviews.values() {
+            wv.resize(safe);
+        }
+        self.delegate_state.borrow_mut().dirty_frame = true;
+    }
+
+    /// Updates `HiDPI` scale factor across all live `WebView`s.
+    pub fn set_hidpi_scale_factor(&mut self, scale_factor: f64) {
+        let f = (scale_factor as f32).max(1.0);
+        self.hidpi_scale = f;
+        let scale = euclid_scale(f);
+        for wv in self.webviews.values() {
+            wv.set_hidpi_scale_factor(scale);
+        }
+    }
+
+    /// Pumps Servo's event loop, adopts any auxiliary popups, and returns drained [`ServoTabEvent`]s.
+    pub fn poll(&mut self) -> Vec<ServoTabEvent> {
+        self.woke.store(false, Ordering::Release);
+        if let Some(ref servo) = self.servo {
+            servo.spin_event_loop();
+        }
+
+        // Adopt auxiliary WebViews requested via `window.open` onto the shared RenderingContext.
+        let popups = std::mem::take(&mut self.delegate_state.borrow_mut().pending_popups);
+        for (parent_id, wv, url_opt) in popups {
+            let init_url = url_opt.unwrap_or_else(|| String::from("about:blank"));
+            let new_id = self.tabs.create_tab(&init_url, true);
+            self.tab_created_at.insert(new_id, Instant::now());
+            wv.resize(self.content_size);
+            self.delegate_state
+                .borrow_mut()
+                .webview_to_tab
+                .insert(wv.id(), new_id);
+            self.webviews.insert(new_id, wv);
+            self.delegate_state.borrow_mut().pending_events.push_back(
+                ServoTabEvent::NewTabRequested {
+                    parent_tab_id: parent_id,
+                    url: Some(init_url),
+                },
+            );
+            self.sync_active_webview_visibility();
+        }
+
+        let (mut events, ready_times) = {
+            let mut st = self.delegate_state.borrow_mut();
+            let evs: Vec<ServoTabEvent> = st.pending_events.drain(..).collect();
+            let times: Vec<(ServoTabId, Instant)> = st.first_render_at.drain().collect();
+            (evs, times)
+        };
+
+        for (tab_id, instant) in ready_times {
+            if let Some(created) = self.tab_created_at.get(&tab_id) {
+                let ms = instant.duration_since(*created).as_millis() as u64;
+                if let Some(tab) = self.tabs.get_mut(tab_id) {
+                    if tab.first_render_ms.is_none() {
+                        tab.first_render_ms = Some(ms);
+                    }
+                }
+            }
+        }
+
+        events.retain(|ev| {
+            // Apply live events; drop stale events targeting destroyed tabs.
+            self.tabs.apply_event(ev)
+        });
+
+        events
+    }
+
+    /// True if Servo has painted a dirty frame waiting to be presented.
+    pub fn has_dirty_frame(&self) -> bool {
+        self.delegate_state.borrow().dirty_frame
+    }
+
+    /// Last cursor hint reported by Servo for the active `WebView`.
+    pub fn cursor_hint(&self) -> crate::chrome::CursorHint {
+        match self.delegate_state.borrow().last_cursor {
+            Cursor::Pointer | Cursor::ContextMenu | Cursor::Grab | Cursor::Grabbing => {
+                crate::chrome::CursorHint::Pointer
+            }
+            Cursor::Text | Cursor::VerticalText => crate::chrome::CursorHint::Text,
+            Cursor::NsResize | Cursor::NResize | Cursor::SResize | Cursor::RowResize => {
+                crate::chrome::CursorHint::ResizeNS
+            }
+            Cursor::EwResize | Cursor::EResize | Cursor::WResize | Cursor::ColResize => {
+                crate::chrome::CursorHint::ResizeEW
+            }
+            Cursor::NeswResize | Cursor::NeResize | Cursor::SwResize => {
+                crate::chrome::CursorHint::ResizeNESW
+            }
+            Cursor::NwseResize | Cursor::NwResize | Cursor::SeResize => {
+                crate::chrome::CursorHint::ResizeNWSE
+            }
+            _ => crate::chrome::CursorHint::Default,
+        }
+    }
+
+    /// Paints the active `WebView` and reads back top-down RGBA8 pixels from the shared context.
+    pub fn paint_active_to_rgba(&mut self) -> Option<(u32, u32, Vec<u8>)> {
+        let active_id = self.tabs.active_tab_id()?;
+        if self.tabs.get(active_id)?.nav.is_internal_page {
+            return None;
+        }
+        let wv = self.webviews.get(&active_id)?;
+        let rc = self.rendering_context.as_ref()?;
+        let _ = rc.make_current();
+        wv.paint();
+        let sz = rc.size();
+        let rect = DeviceIntRect::from_origin_and_size(
+            DeviceIntPoint::new(0, 0),
+            DeviceIntSize::new(sz.width as i32, sz.height as i32),
+        );
+        let img = rc.read_to_image(rect)?;
+        self.delegate_state.borrow_mut().dirty_frame = false;
+        self.frames_presented += 1;
+        if self.first_render_ms.get().is_none() {
+            self.first_render_ms
+                .set(Some(self.launch_start.elapsed().as_millis() as u64));
+        }
+        let (w, h) = img.dimensions();
+        Some((w, h, img.into_raw()))
+    }
+
+    /// Forwards a translated pointer-move event to the active `WebView`.
+    pub fn forward_mouse_move(&self, local_x: f64, local_y: f64) {
+        if let Some(wv) = self.active_webview() {
+            wv.notify_input_event(InputEvent::MouseMove(MouseMoveEvent::new(
+                WebViewPoint::Device(DevicePoint::new(local_x as f32, local_y as f32)),
+            )));
+        }
+    }
+
+    /// Notifies the active `WebView` that the pointer left the content viewport.
+    pub fn forward_mouse_leave(&self) {
+        if let Some(wv) = self.active_webview() {
+            wv.notify_input_event(InputEvent::MouseLeftViewport(
+                MouseLeftViewportEvent::default(),
+            ));
+        }
+    }
+
+    /// Forwards a mouse button press/release at content-local physical coordinates.
+    pub fn forward_mouse_button(
+        &self,
+        button: WinitButton,
+        state: ElementState,
+        local_x: f64,
+        local_y: f64,
+    ) {
+        if let Some(wv) = self.active_webview() {
+            let mapped_btn = match button {
+                WinitButton::Left => MouseButton::Primary,
+                WinitButton::Right => MouseButton::Secondary,
+                WinitButton::Middle => MouseButton::Auxiliary,
+                WinitButton::Back => MouseButton::Back,
+                WinitButton::Forward => MouseButton::Forward,
+                WinitButton::Other(n) => MouseButton::Other(n),
+            };
+            let action = match state {
+                ElementState::Pressed => MouseButtonAction::Down,
+                ElementState::Released => MouseButtonAction::Up,
+            };
+            wv.notify_input_event(InputEvent::MouseButton(MouseButtonEvent::new(
+                action,
+                mapped_btn,
+                WebViewPoint::Device(DevicePoint::new(local_x as f32, local_y as f32)),
+            )));
+        }
+    }
+
+    /// Forwards a wheel/touchpad scroll event at content-local physical coordinates.
+    pub fn forward_wheel(
+        &self,
+        delta: MouseScrollDelta,
+        mods: ModifiersState,
+        local_x: f64,
+        local_y: f64,
+    ) {
+        if let Some(wv) = self.active_webview() {
+            let (delta_x, delta_y, wheel_mode) = match delta {
+                MouseScrollDelta::LineDelta(x, y) => {
+                    (f64::from(x), f64::from(y), WheelMode::DeltaLine)
+                }
+                MouseScrollDelta::PixelDelta(pos) => (pos.x, pos.y, WheelMode::DeltaPixel),
+            };
+            let pt = WebViewPoint::Device(DevicePoint::new(local_x as f32, local_y as f32));
+            wv.notify_input_event(InputEvent::Wheel(WheelEvent::new(
+                WheelDelta {
+                    x: delta_x,
+                    y: delta_y,
+                    z: 0.0,
+                    mode: wheel_mode,
+                },
+                pt,
+                map_winit_modifiers(mods),
+            )));
+        }
+    }
+
+    /// Forwards a keyboard event to the active `WebView`.
+    pub fn forward_key(
+        &self,
+        logical_key: &WinitKey,
+        state: ElementState,
+        mods: ModifiersState,
+        repeat: bool,
+    ) {
+        if let Some(wv) = self.active_webview() {
+            let key_state = match state {
+                ElementState::Pressed => KeyState::Down,
+                ElementState::Released => KeyState::Up,
+            };
+            let key = map_winit_key(logical_key);
+            let ev = servo::KeyboardEvent::new_without_event(
+                key_state,
+                key,
+                Code::Unidentified,
+                Location::Standard,
+                map_winit_modifiers(mods),
+                repeat,
+                false,
+            );
+            wv.notify_input_event(InputEvent::Keyboard(ev));
+        }
+    }
+
+    /// Forwards committed IME text directly to the active `WebView`.
+    pub fn forward_ime_commit(&self, text: String) {
+        if let Some(wv) = self.active_webview() {
+            wv.notify_input_event(InputEvent::Ime(servo::ImeEvent::Commit(text)));
+        }
+    }
+
+    /// Captures a point-in-time resource & memory observability snapshot.
+    pub fn snapshot_metrics(&self) -> ShellMetricsSnapshot {
+        let mut snap = ShellMetricsSnapshot {
+            gpu_memory_bytes: None,
+            gpu_memory_note: String::from("software-gl-readback (no dedicated VRAM allocation)"),
+            webview_count: self.webviews.len(),
+            tab_count: self.tabs.len(),
+            content_process_count: usize::from(self.multiprocess_enabled) * self.webviews.len(),
+            rendering_context_count: usize::from(self.rendering_context.is_some()),
+            image_cache_bytes: None,
+            first_render_ms: self.first_render_ms.get(),
+            frames_presented: self.frames_presented,
+            tabs_created: self.tabs.total_created(),
+            tabs_closed: self.tabs.total_closed(),
+            multiprocess_enabled: self.multiprocess_enabled,
+            ..ShellMetricsSnapshot::default()
+        };
+        snap.sample_current_process();
+        snap
+    }
+
+    /// Runs a deterministic shutdown: drops all `WebView`s, spins once, drops `Servo` & context.
+    pub fn shutdown(&mut self) {
+        if self.shut_down {
+            return;
+        }
+        self.shut_down = true;
+        {
+            let mut st = self.delegate_state.borrow_mut();
+            for (tab_id, wv) in self.webviews.drain() {
+                st.destroyed_tabs.insert(tab_id);
+                st.webview_to_tab.remove(&wv.id());
+                drop(wv);
+            }
+            st.pending_popups.clear();
+            st.self_delegate = None;
+        }
+        if let Some(ref servo) = self.servo {
+            servo.spin_event_loop();
+        }
+        drop(self.servo.take());
+        drop(self.rendering_context.take());
+    }
+
+    fn active_webview(&self) -> Option<&WebView> {
+        let id = self.tabs.active_tab_id()?;
+        if self.tabs.get(id)?.nav.is_internal_page {
+            return None;
+        }
+        self.webviews.get(&id)
+    }
+
+    fn sync_active_webview_visibility(&self) {
+        let active_id = self.tabs.active_tab_id();
+        let active_is_internal = active_id
+            .and_then(|id| self.tabs.get(id))
+            .is_some_and(|t| t.nav.is_internal_page);
+        for (id, wv) in &self.webviews {
+            if Some(*id) == active_id && !active_is_internal {
+                wv.resize(self.content_size);
+                wv.show();
+            } else {
+                wv.hide();
+                wv.set_focused(false);
+            }
+        }
+        self.delegate_state.borrow_mut().dirty_frame = true;
+    }
+}
+
+impl Drop for ServoShell {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn euclid_scale(
+    scale: f32,
+) -> euclid::Scale<f32, servo::DeviceIndependentPixel, servo::DevicePixel> {
+    euclid::Scale::new(scale)
+}
+
+fn map_winit_modifiers(mods: ModifiersState) -> Modifiers {
+    let mut out = Modifiers::empty();
+    if mods.shift_key() {
+        out |= Modifiers::SHIFT;
+    }
+    if mods.control_key() {
+        out |= Modifiers::CONTROL;
+    }
+    if mods.alt_key() {
+        out |= Modifiers::ALT;
+    }
+    if mods.super_key() {
+        out |= Modifiers::META;
+    }
+    out
+}
+
+fn map_winit_key(key: &WinitKey) -> Key {
+    match key {
+        WinitKey::Character(s) => Key::Character(s.to_string()),
+        WinitKey::Named(WinitNamedKey::Enter) => Key::Named(NamedKey::Enter),
+        WinitKey::Named(WinitNamedKey::Tab) => Key::Named(NamedKey::Tab),
+        WinitKey::Named(WinitNamedKey::Space) => Key::Character(String::from(" ")),
+        WinitKey::Named(WinitNamedKey::ArrowDown) => Key::Named(NamedKey::ArrowDown),
+        WinitKey::Named(WinitNamedKey::ArrowLeft) => Key::Named(NamedKey::ArrowLeft),
+        WinitKey::Named(WinitNamedKey::ArrowRight) => Key::Named(NamedKey::ArrowRight),
+        WinitKey::Named(WinitNamedKey::ArrowUp) => Key::Named(NamedKey::ArrowUp),
+        WinitKey::Named(WinitNamedKey::End) => Key::Named(NamedKey::End),
+        WinitKey::Named(WinitNamedKey::Home) => Key::Named(NamedKey::Home),
+        WinitKey::Named(WinitNamedKey::PageDown) => Key::Named(NamedKey::PageDown),
+        WinitKey::Named(WinitNamedKey::PageUp) => Key::Named(NamedKey::PageUp),
+        WinitKey::Named(WinitNamedKey::Backspace) => Key::Named(NamedKey::Backspace),
+        WinitKey::Named(WinitNamedKey::Delete) => Key::Named(NamedKey::Delete),
+        WinitKey::Named(WinitNamedKey::Escape) => Key::Named(NamedKey::Escape),
+        WinitKey::Named(WinitNamedKey::Shift) => Key::Named(NamedKey::Shift),
+        WinitKey::Named(WinitNamedKey::Control) => Key::Named(NamedKey::Control),
+        WinitKey::Named(WinitNamedKey::Alt) => Key::Named(NamedKey::Alt),
+        WinitKey::Named(WinitNamedKey::Super) => Key::Named(NamedKey::Meta),
+        _ => Key::Named(NamedKey::Unidentified),
+    }
+}

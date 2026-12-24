@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Helix Phase 12 Benchmark - Interactive Page</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #111318; color: #f2f4f8; line-height: 1.5; padding: 24px; }
+    header { padding: 16px 20px; background: #1c202a; border: 1px solid #2d3444; border-radius: 10px; margin-bottom: 18px; }
+    h1 { font-size: 22px; margin-bottom: 6px; }
+    .meta { color: #9aa4b8; font-size: 13px; }
+    .toolbar { display: flex; gap: 10px; margin-bottom: 18px; }
+    button { background: #3b82f6; color: #ffffff; border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+    .card { background: #191d26; border: 1px solid #2a3140; border-radius: 8px; padding: 14px; }
+    .card h2 { font-size: 15px; margin-bottom: 6px; color: #93c5fd; }
+    .list-item { padding: 10px 14px; border-bottom: 1px solid #232836; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Helix Engine — Phase 12 Local Benchmark</h1>
+    <div class="meta" id="status">Initializing DOM and JavaScript benchmark...</div>
+  </header>
+  <div class="toolbar">
+    <button id="btn-mutate" type="button">Mutate DOM (100 nodes)</button>
+    <button id="btn-compute" type="button">Compute JS Check</button>
+  </div>
+  <section class="grid" id="cards"></section>
+  <section id="scroll-feed"></section>
+  <script>
+    (function () {
+      var t0 = Date.now();
+      var cards = document.getElementById('cards');
+      for (var i = 0; i < 12; i++) {
+        var el = document.createElement('div');
+        el.className = 'card';
+        el.innerHTML = '<h2>Card #' + (i + 1) + '</h2><p>Layout + DOM + style workload item ' + (i * 17 % 97) + '</p>';
+        cards.appendChild(el);
+      }
+      var feed = document.getElementById('scroll-feed');
+      for (var j = 0; j < 120; j++) {
+        var row = document.createElement('div');
+        row.className = 'list-item';
+        row.textContent = 'Scrollable row #' + (j + 1) + ' — deterministic benchmark content for layout and paint.';
+        feed.appendChild(row);
+      }
+      var sum = 0;
+      for (var k = 0; k < 50000; k++) { sum += (k * 3) % 97; }
+      var dt = Date.now() - t0;
+      document.getElementById('status').textContent = 'READY | checksum=' + sum + ' | init_ms=' + dt;
+      document.getElementById('btn-mutate').addEventListener('click', function () {
+        var m0 = Date.now();
+        for (var n = 0; n < 100; n++) {
+          var node = document.createElement('div');
+          node.className = 'list-item';
+          node.textContent = 'Inserted node #' + n;
+          feed.appendChild(node);
+        }
+        document.getElementById('status').textContent = 'MUTATED | +100 nodes in ' + (Date.now() - m0) + ' ms';
+      });
+      document.getElementById('btn-compute').addEventListener('click', function () {
+        var c0 = Date.now();
+        var acc = 0;
+        for (var x = 0; x < 200000; x++) { acc += (x ^ (x >> 3)) & 255; }
+        document.getElementById('status').textContent = 'COMPUTED | acc=' + acc + ' in ' + (Date.now() - c0) + ' ms';
+      });
+    })();
+  </script>
+</body>
+</html>

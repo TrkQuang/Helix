@@ -1,0 +1,37 @@
+[package]
+name = "helix-sandbox"
+description = "OS-level renderer sandbox (Windows Job Object, UI restrictions, Process Mitigation Policies, Restricted Token probe) and brokered out-of-process RendererProcessHost with crash recovery for Helix Engine (Phase 11)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-ipc = { path = "../helix-ipc" }
+helix-security = { path = "../helix-security" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_JobObjects",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }
+
+# ONLY crate allowed audited `unsafe` Win32 FFI blocks (ADR-0040).
+# All 18 other workspace crates remain strictly `#![forbid(unsafe_code)]`.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
