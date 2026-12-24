@@ -14,12 +14,33 @@ use helix_servo_shell::{
 #[allow(clippy::too_many_lines)]
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // Handle Servo multiprocess content-process entry FIRST before any browser UI setup.
+    if let Some(pos) = args.iter().position(|a| a == "--content-process") {
+        let Some(token) = args.get(pos + 1).cloned() else {
+            eprintln!("Missing IPC token for --content-process");
+            return ExitCode::from(2);
+        };
+        #[cfg(feature = "servo-engine")]
+        {
+            helix_servo_shell::run_content_process_entry(token);
+            return ExitCode::SUCCESS;
+        }
+        #[cfg(not(feature = "servo-engine"))]
+        {
+            let _ = token;
+            eprintln!("helix-servo built without servo-engine feature");
+            return ExitCode::FAILURE;
+        }
+    }
+
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
             "helix-servo 0.1.0 (servo-engine={})\n\
              Usage: helix-servo [url] [--tab <url>]... [--headless] [--multiprocess|-M]\n\
-             \x20      [--width W] [--height H] [--auto-close-ms MS] [--timeout-ms MS]\n\
-             \x20      [--screenshot <file.png>] [--metrics-json <file.json>] [--allow-file-root <dir>]",
+             \x20      [--no-sandbox-dev-only] [--width W] [--height H]\n\
+             \x20      [--auto-close-ms MS] [--timeout-ms MS] [--screenshot <file.png>]\n\
+             \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]",
             is_servo_engine_compiled()
         );
         return ExitCode::SUCCESS;
@@ -39,7 +60,15 @@ fn main() -> ExitCode {
                 tabs.push(v.clone());
             }
             "--headless" => cfg.headless = true,
+            "--lifecycle-test" => cfg.lifecycle_test = true,
             "--multiprocess" | "-M" => cfg.enable_multiprocess = true,
+            "--no-sandbox-dev-only" => {
+                eprintln!(
+                    "WARNING: --no-sandbox-dev-only disables AppContainer isolation. FOR CONTROLLED BENCHMARKS/DEBUG ONLY."
+                );
+                cfg.enable_sandbox = false;
+                cfg.allow_unsandboxed_dev_only = true;
+            }
             "--width" | "-w" => {
                 i += 1;
                 let Some(v) = args.get(i) else {

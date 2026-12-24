@@ -38,6 +38,14 @@ pub struct ShellMetricsSnapshot {
     pub tabs_closed: u64,
     /// True when Servo was compiled with `multiprocess` enabled at runtime.
     pub multiprocess_enabled: bool,
+    /// True when `AppContainer` sandboxing was enforced for content processes.
+    pub sandbox_enabled: bool,
+    /// Live content process IDs spawned by the custom `AppContainer` spawner.
+    pub content_process_pids: Vec<u32>,
+    /// Number of spawned content processes independently verified inside `AppContainer`.
+    pub sandbox_verified_count: usize,
+    /// Exact Windows `AppContainer` SID (`S-1-15-2-...`) when active.
+    pub appcontainer_sid: Option<String>,
 }
 
 impl ShellMetricsSnapshot {
@@ -87,12 +95,28 @@ impl ShellMetricsSnapshot {
         }
         let _ = write!(
             out,
-            "\"frames_presented\":{},\"tabs_created\":{},\"tabs_closed\":{},\"multiprocess_enabled\":{},\"init_ms\":{init_ms:.2},\"elapsed_ms\":{elapsed_ms:.2},\"tabs\":[",
+            "\"frames_presented\":{},\"tabs_created\":{},\"tabs_closed\":{},\"multiprocess_enabled\":{},\"sandbox_enabled\":{},\"sandbox_verified_count\":{},",
             self.frames_presented,
             self.tabs_created,
             self.tabs_closed,
-            self.multiprocess_enabled
+            self.multiprocess_enabled,
+            self.sandbox_enabled,
+            self.sandbox_verified_count
         );
+        match self.appcontainer_sid {
+            Some(ref sid) => {
+                let _ = write!(out, "\"appcontainer_sid\":\"{}\",", json_escape(sid));
+            }
+            None => out.push_str("\"appcontainer_sid\":null,"),
+        }
+        out.push_str("\"content_process_pids\":[");
+        for (i, pid) in self.content_process_pids.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let _ = write!(out, "{pid}");
+        }
+        let _ = write!(out, "],\"init_ms\":{init_ms:.2},\"elapsed_ms\":{elapsed_ms:.2},\"tabs\":[");
         for (i, tab) in tabs.iter().enumerate() {
             if i > 0 {
                 out.push(',');

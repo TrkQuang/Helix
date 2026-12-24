@@ -5,12 +5,20 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use dpi::PhysicalSize;
+use helix_core::OriginGenerator;
+use helix_sandbox::{
+    apply_renderer_self_hardening, AppContainerProcessSpawner, AppContainerProfile,
+    AppContainerProfileConfig, ContentProcessSpawnRequest, SandboxConfig, SpawnedSandboxedProcess,
+};
+use helix_security::RendererCapabilities;
 use servo::{
     Code, ConsoleLogLevel, Cursor, DeviceIntPoint, DeviceIntRect, DeviceIntSize, DevicePoint,
     EventLoopWaker, InputEvent, Key, KeyState, LoadStatus, Location, Modifiers, MouseButton,
@@ -62,10 +70,14 @@ impl EventLoopWaker for SignalWaker {
     }
 }
 
+const MAX_PENDING_EVENTS: usize = 4096;
+const MAX_DESTROYED_TRACKED: usize = 512;
+
 /// Shared interior state accessible from [`HelixWebViewDelegate`] callbacks.
 struct DelegateState {
     webview_to_tab: HashMap<WebViewId, ServoTabId>,
     destroyed_tabs: HashSet<ServoTabId>,
+    destroyed_order: VecDeque<ServoTabId>,
     stop_requested: HashSet<ServoTabId>,
     pending_events: VecDeque<ServoTabEvent>,
     pending_popups: Vec<(ServoTabId, WebView, Option<String>)>,
@@ -90,6 +102,24 @@ impl DelegateState {
         }
         Some(tab_id)
     }
+
+    fn push_event(&mut self, ev: ServoTabEvent) {
+        if self.pending_events.len() >= MAX_PENDING_EVENTS {
+            let _ = self.pending_events.pop_front();
+        }
+        self.pending_events.push_back(ev);
+    }
+
+    fn mark_destroyed(&mut self, tab_id: ServoTabId) {
+        if self.destroyed_tabs.insert(tab_id) {
+            self.destroyed_order.push_back(tab_id);
+            while self.destroyed_order.len() > MAX_DESTROYED_TRACKED {
+                if let Some(old) = self.destroyed_order.pop_front() {
+                    self.destroyed_tabs.remove(&old);
+                }
+            }
+        }
+    }
 }
 
 struct HelixWebViewDelegate {
@@ -100,7 +130,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
     fn notify_url_changed(&self, webview: WebView, url: Url) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
-            st.pending_events.push_back(ServoTabEvent::UrlChanged {
+            st.push_event(ServoTabEvent::UrlChanged {
                 tab_id,
                 url: url.to_string(),
             });
@@ -110,8 +140,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
     fn notify_page_title_changed(&self, webview: WebView, title: Option<String>) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
-            st.pending_events
-                .push_back(ServoTabEvent::TitleChanged { tab_id, title });
+            st.push_event(ServoTabEvent::TitleChanged { tab_id, title });
         }
     }
 
@@ -130,8 +159,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
                     }
                 }
             };
-            st.pending_events
-                .push_back(ServoTabEvent::LoadStatusChanged {
+            st.push_event(ServoTabEvent::LoadStatusChanged {
                     tab_id,
                     status: mapped,
                 });
@@ -141,7 +169,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
     fn notify_history_changed(&self, webview: WebView, entries: Vec<Url>, current: usize) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
-            st.pending_events.push_back(ServoTabEvent::HistoryChanged {
+            st.push_event(ServoTabEvent::HistoryChanged {
                 tab_id,
                 entries: entries.into_iter().map(|u| u.to_string()).collect(),
                 current,
@@ -164,24 +192,21 @@ impl WebViewDelegate for HelixWebViewDelegate {
             st.first_render_at
                 .entry(tab_id)
                 .or_insert_with(Instant::now);
-            st.pending_events
-                .push_back(ServoTabEvent::FrameReady { tab_id });
+            st.push_event(ServoTabEvent::FrameReady { tab_id });
         }
     }
 
     fn notify_closed(&self, webview: WebView) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
-            st.pending_events
-                .push_back(ServoTabEvent::Closed { tab_id });
+            st.push_event(ServoTabEvent::Closed { tab_id });
         }
     }
 
     fn notify_crashed(&self, webview: WebView, reason: String, _backtrace: Option<String>) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
-            st.pending_events
-                .push_back(ServoTabEvent::Crashed { tab_id, reason });
+            st.push_event(ServoTabEvent::Crashed { tab_id, reason });
         }
     }
 
@@ -201,7 +226,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
             NavigationDecision::InternalPage => {
                 request.deny();
                 let mut st = self.state.borrow_mut();
-                st.pending_events.push_back(ServoTabEvent::UrlChanged {
+                st.push_event(ServoTabEvent::UrlChanged {
                     tab_id,
                     url: raw_url,
                 });
@@ -209,8 +234,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
             NavigationDecision::Deny(reason) => {
                 request.deny();
                 let mut st = self.state.borrow_mut();
-                st.pending_events
-                    .push_back(ServoTabEvent::NavigationDenied {
+                st.push_event(ServoTabEvent::NavigationDenied {
                         tab_id,
                         url: raw_url,
                         reason,
@@ -263,7 +287,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
                 ConsoleLogLevel::Error => "error",
                 _ => "other",
             };
-            st.pending_events.push_back(ServoTabEvent::ConsoleMessage {
+            st.push_event(ServoTabEvent::ConsoleMessage {
                 tab_id,
                 level: label.to_owned(),
                 message,
@@ -278,6 +302,195 @@ fn ensure_crypto_provider() {
     INIT.call_once(|| {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     });
+}
+
+/// Entry point invoked inside a Servo multiprocess `--content-process <token>` child.
+///
+/// Applies Windows process-level self-hardening (`ProcessStrictHandleCheckPolicy`,
+/// `ProcessChildProcessPolicy`) before initializing `SpiderMonkey` or handling untrusted web content.
+pub fn run_content_process_entry(token: String) {
+    ensure_crypto_provider();
+    let _mitigations = apply_renderer_self_hardening();
+    // Inside a zero-capability AppContainer, global `\\.\pipe\` creation is denied;
+    // route newly created pipes to the kernel-isolated `\\.\pipe\LOCAL\` namespace
+    // while keeping `IpcSender::connect(token)` pointed at the Browser's bootstrap pipe.
+    #[cfg(windows)]
+    ipc_channel::set_windows_use_local_pipe_namespace(true);
+    servo::run_content_process(token);
+}
+
+#[derive(Default)]
+struct SpawnedChildrenTracker {
+    appcontainer_sid: Option<String>,
+    live_pids: Vec<u32>,
+    verified_count: usize,
+    spawned_count: usize,
+}
+
+fn global_tracker() -> &'static Arc<Mutex<SpawnedChildrenTracker>> {
+    static TRACKER: OnceLock<Arc<Mutex<SpawnedChildrenTracker>>> = OnceLock::new();
+    TRACKER.get_or_init(|| Arc::new(Mutex::new(SpawnedChildrenTracker::default())))
+}
+
+struct HelixSandboxedHandle {
+    inner: SpawnedSandboxedProcess,
+    tracker: Arc<Mutex<SpawnedChildrenTracker>>,
+}
+
+impl servo_constellation::SandboxedProcessHandle for HelixSandboxedHandle {
+    fn pid(&self) -> u32 {
+        self.inner.pid()
+    }
+
+    fn wait(&mut self) {
+        let pid = self.inner.pid();
+        let _ = self.inner.wait();
+        if let Ok(mut tr) = self.tracker.lock() {
+            tr.live_pids.retain(|&p| p != pid);
+        }
+    }
+
+    fn terminate(&mut self) {
+        let pid = self.inner.pid();
+        self.inner.terminate(1);
+        if let Ok(mut tr) = self.tracker.lock() {
+            tr.live_pids.retain(|&p| p != pid);
+        }
+    }
+}
+
+struct HelixAppContainerSpawner {
+    profile: AppContainerProfile,
+    scoped_local_app_data: PathBuf,
+    scoped_temp_dir: PathBuf,
+    tracker: Arc<Mutex<SpawnedChildrenTracker>>,
+}
+
+impl servo_constellation::ContentProcessSpawner for HelixAppContainerSpawner {
+    fn spawn(
+        &self,
+        spec: &servo_constellation::ContentProcessLaunchSpec,
+    ) -> Result<Box<dyn servo_constellation::SandboxedProcessHandle>, String> {
+        let mut env: Vec<(OsString, OsString)> = vec![
+            (
+                OsString::from("SystemRoot"),
+                std::env::var_os("SystemRoot").unwrap_or_else(|| OsString::from(r"C:\Windows")),
+            ),
+            (
+                OsString::from("WINDIR"),
+                std::env::var_os("WINDIR").unwrap_or_else(|| OsString::from(r"C:\Windows")),
+            ),
+            (
+                OsString::from("LOCALAPPDATA"),
+                self.scoped_local_app_data.clone().into_os_string(),
+            ),
+            (
+                OsString::from("TEMP"),
+                self.scoped_temp_dir.clone().into_os_string(),
+            ),
+            (
+                OsString::from("TMP"),
+                self.scoped_temp_dir.clone().into_os_string(),
+            ),
+        ];
+        for (k, v) in &spec.env {
+            env.push((k.clone(), v.clone()));
+        }
+
+        let mut gen = OriginGenerator::new();
+        let origin = gen.new_opaque();
+        let sb_cfg = SandboxConfig::web_renderer(RendererCapabilities::web_renderer(origin));
+        let req = ContentProcessSpawnRequest {
+            executable: spec.executable.clone(),
+            args: spec.args.clone(),
+            env,
+            working_dir: None,
+            inherited_handles: Vec::new(),
+            sandbox_config: sb_cfg,
+        };
+
+        let mut child = AppContainerProcessSpawner::spawn(&self.profile, &req)
+            .map_err(|e| format!("AppContainer spawn failed: {e}"))?;
+
+        // Fail-closed kernel token verification immediately after launch.
+        let insp = match child.inspect_sandbox() {
+            Ok(i) => i,
+            Err(e) => {
+                child.terminate(1);
+                return Err(format!("AppContainer token inspection failed: {e}"));
+            }
+        };
+        let expected_sid = self.profile.identity().sid_string.as_str();
+        if !insp.is_app_container
+            || insp.app_container_sid.as_deref() != Some(expected_sid)
+            || insp.integrity_level_rid != 0x1000
+            || !insp.capability_sids.is_empty()
+            || !insp.in_job_object
+        {
+            child.terminate(1);
+            return Err(format!(
+                "AppContainer verification failed (is_ac={}, sid={:?}, il=0x{:x}, caps={}, in_job={})",
+                insp.is_app_container,
+                insp.app_container_sid,
+                insp.integrity_level_rid,
+                insp.capability_sids.len(),
+                insp.in_job_object
+            ));
+        }
+
+        if let Ok(mut tr) = self.tracker.lock() {
+            tr.appcontainer_sid = Some(expected_sid.to_owned());
+            tr.live_pids.push(child.pid());
+            tr.verified_count += 1;
+            tr.spawned_count += 1;
+        }
+
+        Ok(Box::new(HelixSandboxedHandle {
+            inner: child,
+            tracker: Arc::clone(&self.tracker),
+        }))
+    }
+}
+
+fn configure_windows_appcontainer_spawner() -> Result<(), ServoShellError> {
+    let profile_cfg = AppContainerProfileConfig::helix_renderer();
+    let scoped_local_app_data = profile_cfg
+        .scoped_temp_dir
+        .as_ref()
+        .and_then(|p| p.parent())
+        .map_or_else(std::env::temp_dir, PathBuf::from);
+    let profile = AppContainerProfile::ensure(profile_cfg)
+        .map_err(|e| ServoShellError::WindowInit(format!("AppContainerProfile::ensure: {e}")))?;
+    let (temp_opt, _cache_opt) = profile
+        .prepare_scoped_directories()
+        .map_err(|e| ServoShellError::WindowInit(format!("prepare_scoped_directories: {e}")))?;
+    let scoped_temp_dir = temp_opt.unwrap_or_else(|| scoped_local_app_data.join("temp"));
+
+    let exe_path = std::env::current_exe()
+        .map_err(|e| ServoShellError::WindowInit(format!("current_exe: {e}")))?;
+    profile
+        .grant_executable_read_access(&exe_path)
+        .map_err(|e| ServoShellError::WindowInit(format!("grant_executable_read_access: {e}")))?;
+
+    #[cfg(windows)]
+    ipc_channel::set_windows_pipe_appcontainer_sid(Some(profile.identity().sid_string.clone()))
+        .map_err(|e| ServoShellError::WindowInit(format!("ipc pipe SID config: {e}")))?;
+
+    let tracker = Arc::clone(global_tracker());
+    if let Ok(mut tr) = tracker.lock() {
+        tr.appcontainer_sid = Some(profile.identity().sid_string.clone());
+    }
+
+    if !servo_constellation::has_content_process_spawner() {
+        let spawner = Arc::new(HelixAppContainerSpawner {
+            profile,
+            scoped_local_app_data,
+            scoped_temp_dir,
+            tracker,
+        });
+        let _ = servo_constellation::set_content_process_spawner(spawner);
+    }
+    Ok(())
 }
 
 /// High-level Helix browser shell owning one `Servo` instance, one shared
@@ -299,6 +512,7 @@ pub struct ServoShell {
     frames_presented: u64,
     first_render_ms: Cell<Option<u64>>,
     multiprocess_enabled: bool,
+    sandbox_enabled: bool,
     shut_down: bool,
 }
 
@@ -306,7 +520,8 @@ impl ServoShell {
     /// Initializes one `Servo` instance and one shared `SoftwareRenderingContext`.
     ///
     /// # Errors
-    /// Returns [`ServoShellError::WindowInit`] if the shared software rendering context fails.
+    /// Returns [`ServoShellError::WindowInit`] if the shared software rendering context
+    /// or mandatory Windows `AppContainer` sandbox initialization fails.
     pub fn new(
         config: &ServoShellConfig,
         content_width: u32,
@@ -314,6 +529,17 @@ impl ServoShell {
         wake_callback: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Result<Self, ServoShellError> {
         ensure_crypto_provider();
+
+        let sandbox_enabled = config.enable_multiprocess && !config.allow_unsandboxed_dev_only;
+        if config.enable_multiprocess && !config.enable_sandbox && !config.allow_unsandboxed_dev_only
+        {
+            return Err(ServoShellError::WindowInit(String::from(
+                "refusing unsandboxed multiprocess launch without --no-sandbox-dev-only",
+            )));
+        }
+        if sandbox_enabled {
+            configure_windows_appcontainer_spawner()?;
+        }
 
         let safe_size = PhysicalSize::new(content_width.max(1), content_height.max(1));
         let rc = Rc::new(SoftwareRenderingContext::new(safe_size).map_err(|e| {
@@ -324,13 +550,43 @@ impl ServoShell {
         let woke = Arc::new(AtomicBool::new(false));
         let waker = SignalWaker::new(Arc::clone(&woke), wake_callback);
 
+        // NOTE: Keep Servo's built-in `sandbox = false` because Servo 0.9.0's `gaol` path panics
+        // on Windows. Helix enforces Windows AppContainer via `HelixAppContainerSpawner` and
+        // child-side `apply_renderer_self_hardening()` before `servo::run_content_process()`.
         let opts = servo::Opts {
             multiprocess: config.enable_multiprocess,
+            sandbox: false,
             ..servo::Opts::default()
+        };
+
+        // Phase 13.3 Optimization B: 8GB-host tuned Servo preferences (keeps compacting GC off per Servo #47577).
+        let prefs = servo::Preferences {
+            layout_threads: 2,
+            thread_pool_workers_max: 2,
+            thread_pool_async_runtime_workers_max: 3,
+            thread_pool_webrender_workers_max: 2,
+            thread_pool_canvas_workers: 1,
+            js_mem_gc_empty_chunk_count_min: 0,
+            js_mem_gc_malloc_threshold_base_mb: 16,
+            js_mem_gc_high_frequency_low_limit_mb: 32,
+            js_mem_gc_high_frequency_high_limit_mb: 128,
+            js_mem_gc_high_frequency_heap_growth_max: 150,
+            js_mem_gc_low_frequency_heap_growth: 125,
+            js_mem_gc_urgent_threshold_mb: 8,
+            js_mem_gc_incremental_enabled: true,
+            js_mem_gc_per_zone_enabled: true,
+            network_http_cache_size: 500,
+            session_history_max_length: 10,
+            dom_webxr_enabled: false,
+            dom_webxr_glwindow_enabled: false,
+            dom_webxr_hands_enabled: false,
+            dom_webxr_openxr_enabled: false,
+            ..servo::Preferences::default()
         };
 
         let servo = ServoBuilder::default()
             .opts(opts)
+            .preferences(prefs)
             .event_loop_waker(Box::new(waker))
             .build();
 
@@ -338,6 +594,7 @@ impl ServoShell {
         let delegate_state = Rc::new(RefCell::new(DelegateState {
             webview_to_tab: HashMap::new(),
             destroyed_tabs: HashSet::new(),
+            destroyed_order: VecDeque::new(),
             stop_requested: HashSet::new(),
             pending_events: VecDeque::new(),
             pending_popups: Vec::new(),
@@ -372,6 +629,7 @@ impl ServoShell {
             frames_presented: 0,
             first_render_ms: Cell::new(None),
             multiprocess_enabled: config.enable_multiprocess,
+            sandbox_enabled,
             shut_down: false,
         })
     }
@@ -404,8 +662,12 @@ impl ServoShell {
             self.ensure_webview_for_tab(tab_id, raw_url)?;
         }
 
+        // Phase 13.3 Optimization B: immediately hide & throttle background tabs opened with `activate = false`.
         if activate {
             self.sync_active_webview_visibility();
+        } else if let Some(wv) = self.webviews.get(&tab_id) {
+            wv.hide();
+            wv.set_focused(false);
         }
         Ok(tab_id)
     }
@@ -536,17 +798,43 @@ impl ServoShell {
         }
         {
             let mut st = self.delegate_state.borrow_mut();
-            st.destroyed_tabs.insert(tab_id);
+            st.mark_destroyed(tab_id);
             st.stop_requested.remove(&tab_id);
             st.frame_ready_tabs.remove(&tab_id);
+            st.first_render_at.remove(&tab_id);
             if let Some(wv) = self.webviews.remove(&tab_id) {
                 st.webview_to_tab.remove(&wv.id());
                 drop(wv);
             }
         }
         self.tab_created_at.remove(&tab_id);
+        if let Some(ref servo) = self.servo {
+            servo.spin_event_loop();
+        }
+        if self.webviews.is_empty() {
+            self.reclaim_memory();
+        }
         self.sync_active_webview_visibility();
         next_active
+    }
+
+    /// Reclaims idle browser-side caches and shrinks empty shell buffers without weakening security.
+    pub fn reclaim_memory(&mut self) {
+        if let Some(ref servo) = self.servo {
+            servo.network_manager().clear_cache();
+        }
+        let mut st = self.delegate_state.borrow_mut();
+        if self.webviews.is_empty() {
+            st.webview_to_tab.shrink_to_fit();
+            st.pending_events.shrink_to_fit();
+            st.frame_ready_tabs.shrink_to_fit();
+            st.first_render_at.shrink_to_fit();
+        }
+        drop(st);
+        if self.webviews.is_empty() {
+            self.webviews.shrink_to_fit();
+            self.tab_created_at.shrink_to_fit();
+        }
     }
 
     /// Navigates back in history for `tab_id`.
@@ -650,7 +938,7 @@ impl ServoShell {
                 .webview_to_tab
                 .insert(wv.id(), new_id);
             self.webviews.insert(new_id, wv);
-            self.delegate_state.borrow_mut().pending_events.push_back(
+            self.delegate_state.borrow_mut().push_event(
                 ServoTabEvent::NewTabRequested {
                     parent_tab_id: parent_id,
                     url: Some(init_url),
@@ -851,12 +1139,31 @@ impl ServoShell {
 
     /// Captures a point-in-time resource & memory observability snapshot.
     pub fn snapshot_metrics(&self) -> ShellMetricsSnapshot {
+        let (pids, verified, sid) = if self.sandbox_enabled {
+            global_tracker().lock().map_or_else(
+                |_| (Vec::new(), 0, None),
+                |tr| {
+                    (
+                        tr.live_pids.clone(),
+                        tr.verified_count,
+                        tr.appcontainer_sid.clone(),
+                    )
+                },
+            )
+        } else {
+            (Vec::new(), 0, None)
+        };
+        let proc_count = if self.sandbox_enabled {
+            pids.len()
+        } else {
+            usize::from(self.multiprocess_enabled) * self.webviews.len()
+        };
         let mut snap = ShellMetricsSnapshot {
             gpu_memory_bytes: None,
             gpu_memory_note: String::from("software-gl-readback (no dedicated VRAM allocation)"),
             webview_count: self.webviews.len(),
             tab_count: self.tabs.len(),
-            content_process_count: usize::from(self.multiprocess_enabled) * self.webviews.len(),
+            content_process_count: proc_count,
             rendering_context_count: usize::from(self.rendering_context.is_some()),
             image_cache_bytes: None,
             first_render_ms: self.first_render_ms.get(),
@@ -864,6 +1171,10 @@ impl ServoShell {
             tabs_created: self.tabs.total_created(),
             tabs_closed: self.tabs.total_closed(),
             multiprocess_enabled: self.multiprocess_enabled,
+            sandbox_enabled: self.sandbox_enabled,
+            content_process_pids: pids,
+            sandbox_verified_count: verified,
+            appcontainer_sid: sid,
             ..ShellMetricsSnapshot::default()
         };
         snap.sample_current_process();
@@ -879,7 +1190,7 @@ impl ServoShell {
         {
             let mut st = self.delegate_state.borrow_mut();
             for (tab_id, wv) in self.webviews.drain() {
-                st.destroyed_tabs.insert(tab_id);
+                st.mark_destroyed(tab_id);
                 st.webview_to_tab.remove(&wv.id());
                 drop(wv);
             }

@@ -144,7 +144,11 @@ mod imp {
                 return;
             };
             match cmd {
-                WindowCommand::Minimize => win.set_minimized(true),
+                WindowCommand::Minimize => {
+                    self.last_rgba = None;
+                    self.last_composite = None;
+                    win.set_minimized(true);
+                }
                 WindowCommand::ToggleMaximize => {
                     let next = !win.is_maximized();
                     win.set_maximized(next);
@@ -284,6 +288,14 @@ mod imp {
                     self.shell
                         .select_index(idx, self.focus == FocusTarget::WebContent);
                     self.last_rgba = None;
+                    if self
+                        .shell
+                        .tabs
+                        .active_tab()
+                        .is_some_and(|t| t.nav.is_internal_page)
+                    {
+                        self.last_composite = None;
+                    }
                 }
                 ChromeAction::CloseTab(idx) => {
                     if let Some(id) = self.shell.tabs.tabs().get(idx).map(|t| t.id) {
@@ -811,6 +823,58 @@ mod imp {
         })
     }
 
+    fn run_lifecycle_checkpoints(
+        shell: &mut ServoShell,
+        launch_start: Instant,
+        multiprocess: bool,
+    ) {
+        let self_pid = helix_sandbox::current_pid();
+        let s0 = crate::memory_profiler::MemoryProfiler::sample_tree(
+            self_pid,
+            None,
+            "lifecycle_open_all",
+            launch_start.elapsed().as_millis() as u64,
+            multiprocess,
+        );
+        println!("LIFECYCLE_JSON={}", s0.to_json());
+
+        let all_ids: Vec<_> = shell.tabs.tabs().iter().map(|t| t.id).collect();
+        let half = all_ids.len() / 2;
+        for &id in &all_ids[..half] {
+            shell.close_tab(id);
+        }
+        let w1 = Instant::now();
+        while w1.elapsed() < Duration::from_secs(15) {
+            let _ = shell.poll();
+            thread::sleep(Duration::from_millis(100));
+        }
+        let s1 = crate::memory_profiler::MemoryProfiler::sample_tree(
+            self_pid,
+            None,
+            "lifecycle_closed_half_15s",
+            launch_start.elapsed().as_millis() as u64,
+            multiprocess,
+        );
+        println!("LIFECYCLE_JSON={}", s1.to_json());
+
+        for &id in &all_ids[half..] {
+            shell.close_tab(id);
+        }
+        let w2 = Instant::now();
+        while w2.elapsed() < Duration::from_secs(15) {
+            let _ = shell.poll();
+            thread::sleep(Duration::from_millis(100));
+        }
+        let s2 = crate::memory_profiler::MemoryProfiler::sample_tree(
+            self_pid,
+            None,
+            "lifecycle_closed_all_15s",
+            launch_start.elapsed().as_millis() as u64,
+            multiprocess,
+        );
+        println!("LIFECYCLE_JSON={}", s2.to_json());
+    }
+
     #[allow(clippy::needless_pass_by_value)]
     pub fn run_headless(config: ServoShellConfig) -> Result<ShellRunReport, ServoShellError> {
         let launch_start = Instant::now();
@@ -880,6 +944,10 @@ mod imp {
             if !remaining.is_zero() {
                 thread::sleep(remaining);
             }
+        }
+
+        if config.lifecycle_test {
+            run_lifecycle_checkpoints(&mut shell, launch_start, config.enable_multiprocess);
         }
 
         let elapsed_ms = launch_start.elapsed().as_secs_f64() * 1000.0;

@@ -9,8 +9,11 @@ use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle;
 use std::ptr;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Security::{CreateRestrictedToken, DISABLE_MAX_PRIVILEGE};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicUIRestrictions,
     JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_BASIC_UI_RESTRICTIONS,
@@ -20,14 +23,18 @@ use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_UILIMIT_GLOBALATOMS, JOB_OBJECT_UILIMIT_HANDLES, JOB_OBJECT_UILIMIT_READCLIPBOARD,
     JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
 };
-use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+use windows_sys::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, OpenProcessToken, SetProcessMitigationPolicy,
-    PROCESS_MITIGATION_POLICY,
+    GetCurrentProcess, GetCurrentProcessId, GetProcessHandleCount, GetProcessTimes, OpenProcess,
+    OpenProcessToken, SetProcessMitigationPolicy, PROCESS_MITIGATION_POLICY,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 use crate::config::{
-    ProcessMemorySnapshot, ProcessMitigationReport, SandboxConfig, SandboxEnforcementReport,
+    DetailedProcessMemory, ProcessMemorySnapshot, ProcessMitigationReport, SandboxConfig,
+    SandboxEnforcementReport,
 };
 
 // Win32 mitigation policy structs matching Microsoft SDK (`processthreadsapi.h` / `winnt.h`).
@@ -47,9 +54,16 @@ struct ChildProcessPolicy {
 /// RAII wrapper ensuring Win32 `HANDLE` values are always closed exactly once.
 pub struct OwnedHandle(HANDLE);
 
+// SAFETY: Win32 kernel handles (`HANDLE`) are opaque process-wide descriptors safe to send across threads.
+#[allow(unsafe_code)]
+unsafe impl Send for OwnedHandle {}
+// SAFETY: Shared references only expose immutable handle value for read/query syscalls.
+#[allow(unsafe_code)]
+unsafe impl Sync for OwnedHandle {}
+
 impl OwnedHandle {
     /// Wraps a non-null, non-invalid Win32 handle.
-    fn from_raw(h: HANDLE) -> Option<Self> {
+    pub(crate) fn from_raw(h: HANDLE) -> Option<Self> {
         if h.is_null() {
             None
         } else {
@@ -180,8 +194,15 @@ impl WindowsJobObject {
     /// # Errors
     /// Returns an error if `AssignProcessToJobObject` fails (e.g., incompatible parent job).
     pub fn assign_child(&self, child: &std::process::Child) -> Result<(), String> {
-        let proc_handle = child.as_raw_handle();
-        // SAFETY: `self.handle` is a valid Job handle and `proc_handle` belongs to live `child`.
+        self.assign_raw_handle(child.as_raw_handle())
+    }
+
+    /// Assigns a raw Win32 process handle into this Job Object.
+    ///
+    /// # Errors
+    /// Returns an error if `AssignProcessToJobObject` fails.
+    pub(crate) fn assign_raw_handle(&self, proc_handle: HANDLE) -> Result<(), String> {
+        // SAFETY: `self.handle` is a valid Job handle and `proc_handle` belongs to a live process.
         #[allow(unsafe_code)]
         let ok = unsafe { AssignProcessToJobObject(self.handle.as_raw(), proc_handle) };
         if ok == 0 {
@@ -278,7 +299,7 @@ pub fn query_child_process_memory(child: &std::process::Child) -> Option<Process
     query_handle_memory(child.as_raw_handle())
 }
 
-fn query_handle_memory(handle: HANDLE) -> Option<ProcessMemorySnapshot> {
+pub(crate) fn query_handle_memory(handle: HANDLE) -> Option<ProcessMemorySnapshot> {
     // SAFETY: Plain Win32 POD struct; `cb` initialized immediately below.
     #[allow(unsafe_code)]
     let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
@@ -304,4 +325,185 @@ pub fn current_pid() -> u32 {
     unsafe {
         GetCurrentProcessId()
     }
+}
+
+/// Win32 `PROCESS_MEMORY_COUNTERS_EX2` layout (Windows 10 20H1+ / Windows 11).
+#[repr(C)]
+struct ProcessMemoryCountersEx2 {
+    cb: u32,
+    page_fault_count: u32,
+    peak_working_set_size: usize,
+    working_set_size: usize,
+    quota_peak_paged_pool_usage: usize,
+    quota_paged_pool_usage: usize,
+    quota_peak_non_paged_pool_usage: usize,
+    quota_non_paged_pool_usage: usize,
+    pagefile_usage: usize,
+    peak_pagefile_usage: usize,
+    private_usage: usize,
+    private_working_set_size: usize,
+    shared_commit_usage: u64,
+}
+
+fn filetime_to_ms(ft: FILETIME) -> u64 {
+    let ticks = (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime);
+    ticks / 10_000
+}
+
+/// Enumerates direct child PIDs and thread counts via `CreateToolhelp32Snapshot`.
+pub fn enumerate_child_pids(parent_pid: u32) -> Vec<u32> {
+    let mut out = Vec::new();
+    // SAFETY: Snapshot handle validated against `INVALID_HANDLE_VALUE` and wrapped in `OwnedHandle`.
+    #[allow(unsafe_code)]
+    let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if raw == INVALID_HANDLE_VALUE || raw.is_null() {
+        return out;
+    }
+    let Some(snap) = OwnedHandle::from_raw(raw) else {
+        return out;
+    };
+    // SAFETY: POD Win32 struct with `dwSize` initialized before calling `Process32FirstW`.
+    #[allow(unsafe_code)]
+    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    entry.dwSize = u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0);
+    // SAFETY: `snap` is a valid ToolHelp process snapshot; `entry` is correctly sized.
+    #[allow(unsafe_code)]
+    let mut ok = unsafe { Process32FirstW(snap.as_raw(), &raw mut entry) };
+    while ok != 0 {
+        if entry.th32ParentProcessID == parent_pid && entry.th32ProcessID != parent_pid {
+            out.push(entry.th32ProcessID);
+        }
+        // SAFETY: Advances iterator on valid snapshot handle.
+        #[allow(unsafe_code)]
+        {
+            ok = unsafe { Process32NextW(snap.as_raw(), &raw mut entry) };
+        }
+    }
+    out
+}
+
+fn query_thread_count(target_pid: u32) -> u32 {
+    // SAFETY: Snapshot handle validated and closed via `OwnedHandle`.
+    #[allow(unsafe_code)]
+    let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if raw == INVALID_HANDLE_VALUE || raw.is_null() {
+        return 0;
+    }
+    let Some(snap) = OwnedHandle::from_raw(raw) else {
+        return 0;
+    };
+    // SAFETY: POD Win32 struct with `dwSize` initialized below.
+    #[allow(unsafe_code)]
+    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    entry.dwSize = u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0);
+    // SAFETY: Valid ToolHelp snapshot and correctly sized entry struct.
+    #[allow(unsafe_code)]
+    let mut ok = unsafe { Process32FirstW(snap.as_raw(), &raw mut entry) };
+    while ok != 0 {
+        if entry.th32ProcessID == target_pid {
+            return entry.cntThreads;
+        }
+        // SAFETY: Advances iterator on valid snapshot handle.
+        #[allow(unsafe_code)]
+        {
+            ok = unsafe { Process32NextW(snap.as_raw(), &raw mut entry) };
+        }
+    }
+    0
+}
+
+/// Queries detailed Windows memory, handle, thread, and CPU metrics for `pid`.
+///
+/// Prefers `PROCESS_MEMORY_COUNTERS_EX2` for kernel-exact `PrivateWorkingSetSize` and
+/// falls back to `PROCESS_MEMORY_COUNTERS_EX` on older Windows builds.
+pub fn query_process_memory_detailed(pid: u32) -> Option<DetailedProcessMemory> {
+    // SAFETY: Least-privilege handle query wrapped in `OwnedHandle`.
+    #[allow(unsafe_code)]
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    let proc_handle = OwnedHandle::from_raw(raw)?;
+    let mut out = DetailedProcessMemory {
+        pid,
+        thread_count: query_thread_count(pid),
+        ..DetailedProcessMemory::default()
+    };
+
+    // SAFETY: `ProcessMemoryCountersEx2` matches Win32 `PROCESS_MEMORY_COUNTERS_EX2` ABI.
+    #[allow(unsafe_code)]
+    let mut ex2: ProcessMemoryCountersEx2 = unsafe { std::mem::zeroed() };
+    ex2.cb = u32::try_from(std::mem::size_of::<ProcessMemoryCountersEx2>()).ok()?;
+    // SAFETY: `proc_handle` is valid and `ex2` is sized accurately; kernel checks `cb`.
+    #[allow(unsafe_code)]
+    let ok_ex2 = unsafe {
+        GetProcessMemoryInfo(
+            proc_handle.as_raw(),
+            (&raw mut ex2).cast::<PROCESS_MEMORY_COUNTERS>(),
+            ex2.cb,
+        )
+    };
+    if ok_ex2 != 0 {
+        let ws = ex2.working_set_size as u64;
+        let pws = ex2.private_working_set_size as u64;
+        out.working_set_bytes = ws;
+        out.working_set_private_bytes = pws;
+        out.working_set_shared_bytes = ws.saturating_sub(pws);
+        out.peak_working_set_bytes = ex2.peak_working_set_size as u64;
+        out.private_bytes = ex2.private_usage as u64;
+        out.commit_size_bytes = ex2.pagefile_usage as u64;
+        out.shared_commit_bytes = ex2.shared_commit_usage;
+        out.exact_private_ws = true;
+    } else {
+        // SAFETY: Fallback to `PROCESS_MEMORY_COUNTERS_EX` on older OS versions.
+        #[allow(unsafe_code)]
+        let mut ex: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+        ex.cb = u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>()).ok()?;
+        // SAFETY: `proc_handle` is valid and `ex` is correctly sized.
+        #[allow(unsafe_code)]
+        let ok_ex = unsafe {
+            GetProcessMemoryInfo(
+                proc_handle.as_raw(),
+                (&raw mut ex).cast::<PROCESS_MEMORY_COUNTERS>(),
+                ex.cb,
+            )
+        };
+        if ok_ex == 0 {
+            return None;
+        }
+        out.working_set_bytes = ex.WorkingSetSize as u64;
+        out.peak_working_set_bytes = ex.PeakWorkingSetSize as u64;
+        out.private_bytes = ex.PrivateUsage as u64;
+        out.commit_size_bytes = ex.PagefileUsage as u64;
+    }
+
+    let mut handles = 0_u32;
+    // SAFETY: Queries open handle count for valid `proc_handle`.
+    #[allow(unsafe_code)]
+    if unsafe { GetProcessHandleCount(proc_handle.as_raw(), &raw mut handles) } != 0 {
+        out.handle_count = handles;
+    }
+
+    // SAFETY: Plain Win32 FILETIME structs filled by `GetProcessTimes`.
+    #[allow(unsafe_code)]
+    let (mut creation, mut exit, mut kernel, mut user): (
+        FILETIME,
+        FILETIME,
+        FILETIME,
+        FILETIME,
+    ) = unsafe { std::mem::zeroed() };
+    // SAFETY: Queries cumulative CPU times for valid `proc_handle`.
+    #[allow(unsafe_code)]
+    if unsafe {
+        GetProcessTimes(
+            proc_handle.as_raw(),
+            &raw mut creation,
+            &raw mut exit,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    } != 0
+    {
+        out.cpu_kernel_ms = filetime_to_ms(kernel);
+        out.cpu_user_ms = filetime_to_ms(user);
+    }
+
+    Some(out)
 }

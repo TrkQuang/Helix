@@ -640,3 +640,12 @@ Each significant architectural decision is recorded using the standard template 
 - **Status**: Accepted
 - **Full Decision Record**: [docs/PHASE-13.1/ADR-0042-SERVO-SHELL-INTEGRATION.md](docs/PHASE-13.1/ADR-0042-SERVO-SHELL-INTEGRATION.md) and [docs/PHASE-13.1/ARCHITECTURE.md](docs/PHASE-13.1/ARCHITECTURE.md).
 - **Summary**: Isolates pinned `servo = "=0.9.0"` (`default-features = false`, `aws-lc-rs`, `bundled`, `js_jit`, `harfrust`, zero GStreamer/OpenSSL 1.1.x) behind optional Cargo feature `servo-engine` in new `#![forbid(unsafe_code)]` crate `crates/helix-servo-shell`. Uses **one** shared `Rc<SoftwareRenderingContext>` across all `WebView` tabs, composited cleanly beneath Helix's owned `chrome_ui` inside a single `winit 0.30` / `softbuffer` window (avoiding `HWND` swapchain collision and avoiding `surfman::declare_surfman!()` unsafe statics). Preserves all 19 existing Helix crates and `--engine legacy` during Phase 13.1; `G7` (Windows `AppContainer`) remains explicitly open for Phase 13.2.
+
+---
+
+## ADR-0043: Windows AppContainer Content-Process Isolation via `helix-sandbox` & Minimal Local Servo/IPC Patches (Phase 13.2)
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Full Decision Record**: [docs/PHASE-13.2/ADR-0043-WINDOWS-APPCONTAINER.md](docs/PHASE-13.2/ADR-0043-WINDOWS-APPCONTAINER.md) and [docs/PHASE-13.2/SECURITY-ARCHITECTURE-AUDIT.md](docs/PHASE-13.2/SECURITY-ARCHITECTURE-AUDIT.md).
+- **Summary**: Implements genuine Windows AppContainer content-process isolation (`CapabilityCount = 0`, `Low` integrity `0x1000`, `STARTUPINFOEXW` + `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` + explicit `HANDLE_LIST` + `CREATE_SUSPENDED` → Job Object → `ResumeThread`) exclusively inside `crates/helix-sandbox` (`#![deny(unsafe_code)]`), keeping `#![forbid(unsafe_code)]` across `helix-servo-shell` and all 18 other crates. Uses two minimal, tracked local `[patch.crates-io]` patches in `crates/helix-servo-shell/patches/` (`servo-constellation-0.9.0` for `ContentProcessSpawner` hook; `ipc-channel-0.23.2` for exact-SID pipe DACLs, transferred receiver PID tracking, and `GetNamedPipeClientProcessId`-verified Broker-Pull handle transfer). Fail-closed: zero unsandboxed fallback in production multiprocess mode.

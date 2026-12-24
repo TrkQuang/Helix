@@ -19,7 +19,7 @@ path = "src/main.rs"
 
 [features]
 default = []
-servo-engine = ["dep:dpi", "dep:euclid", "dep:rustls", "dep:servo", "dep:softbuffer", "dep:winit"]
+servo-engine = ["dep:dpi", "dep:euclid", "dep:ipc-channel", "dep:rustls", "dep:servo", "dep:servo-constellation", "dep:softbuffer", "dep:winit"]
 
 [dependencies]
 helix-core = { path = "../helix-core" }
@@ -31,10 +31,16 @@ url = "2"
 
 dpi = { version = "0.1", optional = true }
 euclid = { version = "0.22", optional = true }
+ipc-channel = { version = "0.23.2", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"], optional = true }
-servo = { version = "=0.9.0", default-features = false, features = ["aws-lc-rs", "bundled", "js_jit", "harfrust"], optional = true }
+servo = { version = "=0.9.0", default-features = false, features = ["aws-lc-rs", "bundled", "js_jit", "harfrust", "multiprocess"], optional = true }
+servo-constellation = { version = "=0.9.0", default-features = false, features = ["multiprocess"], optional = true }
 softbuffer = { version = "0.4", optional = true }
 winit = { version = "0.30", optional = true }
+
+[patch.crates-io]
+ipc-channel = { path = "patches/ipc-channel-0.23.2" }
+servo-constellation = { path = "patches/servo-constellation-0.9.0" }
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -51,3 +57,13 @@ cast_possible_wrap = "allow"
 cast_sign_loss = "allow"
 struct_excessive_bools = "allow"
 many_single_char_names = "allow"
+
+# Phase 13.3 Milestone 13.3.7: Optimized release profile (dev profile remains untouched).
+# Keeps panic = "unwind" because Servo installs custom panic hooks.
+[profile.release]
+opt-level = 3
+debug = false
+strip = "symbols"
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
