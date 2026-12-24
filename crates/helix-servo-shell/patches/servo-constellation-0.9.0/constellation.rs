@@ -92,6 +92,7 @@ use std::marker::PhantomData;
 use std::mem::replace;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::{process, thread};
 
@@ -247,6 +248,22 @@ struct WebRenderWGPU {
 
 /// A browsing context group.
 ///
+/// Enables same-site (`(is_private, eTLD+1 Host)`) script `EventLoop` process reuse across tabs.
+///
+/// Cross-origin sites, sandboxed origins, opaque origins, and public vs private sessions
+/// **always** receive distinct renderer processes. Site Isolation and AppContainer remain intact.
+static SAME_SITE_PROCESS_REUSE: AtomicBool = AtomicBool::new(true);
+
+/// Configures whether same-site (`(is_private, Host)`) tabs reuse an existing `EventLoop`.
+pub fn set_same_site_process_reuse(enabled: bool) {
+    SAME_SITE_PROCESS_REUSE.store(enabled, Ordering::Release);
+}
+
+/// Returns `true` if same-site `EventLoop` process reuse is enabled.
+pub fn is_same_site_process_reuse_enabled() -> bool {
+    SAME_SITE_PROCESS_REUSE.load(Ordering::Acquire)
+}
+
 /// <https://html.spec.whatwg.org/multipage/#browsing-context-group>
 #[derive(Default)]
 pub(crate) struct BrowsingContextGroup {
@@ -553,6 +570,12 @@ pub struct Constellation<STF, SWF> {
     /// Timestamp when `handle_exit` began so unresponsive crashed pipelines time out cleanly.
     shutdown_started_at: Option<std::time::Instant>,
 
+    /// Same-site (`(is_private, eTLD+1 Host)`) process-reuse table.
+    ///
+    /// Strictly keyed by `(is_private, registered_domain_name)` so unrelated origins,
+    /// sandboxed origins, opaque origins, and private/public windows never share a process.
+    site_event_loops: HashMap<(bool, Host), Weak<EventLoop>>,
+
     /// Whether Servo is online or not. This is controlled by the embedder.
     online: bool,
 }
@@ -777,6 +800,7 @@ where
                     )),
                     user_contents_for_manager_id: Default::default(),
                     shutdown_started_at: None,
+                    site_event_loops: HashMap::new(),
                     // Servo is online by default.
                     online: true,
                 };
@@ -811,6 +835,8 @@ where
             .retain(|join_handle| !join_handle.is_finished());
         self.event_loops
             .retain(|event_loop| event_loop.upgrade().is_some());
+        self.site_event_loops
+            .retain(|_, event_loop| event_loop.upgrade().is_some());
     }
 
     /// The main event loop for the constellation.
@@ -982,9 +1008,28 @@ where
             return Ok(event_loop);
         }
 
+        // Phase 13.3 Optimization A: Safe same-site `(is_private, eTLD+1 Host)` process reuse.
+        // Never merges cross-origin sites, sandboxed origins, opaque origins, or private/public tabs.
+        if is_same_site_process_reuse_enabled() &&
+            load_data.url.as_str() != "about:blank" &&
+            load_data.url.as_str() != "about:srcdoc" &&
+            let Some(ref host) = registered_domain_name &&
+            let Some(event_loop) = self
+                .site_event_loops
+                .get(&(is_private, host.clone()))
+                .and_then(Weak::upgrade)
+        {
+            self.set_event_loop(&event_loop, host.clone(), &webview_id);
+            return Ok(event_loop);
+        }
+
         let event_loop = EventLoop::spawn(self, is_private)?;
         if let Some(registered_domain_name) = registered_domain_name {
-            self.set_event_loop(&event_loop, registered_domain_name, &webview_id);
+            self.set_event_loop(&event_loop, registered_domain_name.clone(), &webview_id);
+            if is_same_site_process_reuse_enabled() {
+                self.site_event_loops
+                    .insert((is_private, registered_domain_name), Rc::downgrade(&event_loop));
+            }
         }
         Ok(event_loop)
     }

@@ -70,10 +70,14 @@ impl EventLoopWaker for SignalWaker {
     }
 }
 
+const MAX_PENDING_EVENTS: usize = 4096;
+const MAX_DESTROYED_TRACKED: usize = 512;
+
 /// Shared interior state accessible from [`HelixWebViewDelegate`] callbacks.
 struct DelegateState {
     webview_to_tab: HashMap<WebViewId, ServoTabId>,
     destroyed_tabs: HashSet<ServoTabId>,
+    destroyed_order: VecDeque<ServoTabId>,
     stop_requested: HashSet<ServoTabId>,
     pending_events: VecDeque<ServoTabEvent>,
     pending_popups: Vec<(ServoTabId, WebView, Option<String>)>,
@@ -98,6 +102,24 @@ impl DelegateState {
         }
         Some(tab_id)
     }
+
+    fn push_event(&mut self, ev: ServoTabEvent) {
+        if self.pending_events.len() >= MAX_PENDING_EVENTS {
+            let _ = self.pending_events.pop_front();
+        }
+        self.pending_events.push_back(ev);
+    }
+
+    fn mark_destroyed(&mut self, tab_id: ServoTabId) {
+        if self.destroyed_tabs.insert(tab_id) {
+            self.destroyed_order.push_back(tab_id);
+            while self.destroyed_order.len() > MAX_DESTROYED_TRACKED {
+                if let Some(old) = self.destroyed_order.pop_front() {
+                    self.destroyed_tabs.remove(&old);
+                }
+            }
+        }
+    }
 }
 
 struct HelixWebViewDelegate {
@@ -108,7 +130,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
     fn notify_url_changed(&self, webview: WebView, url: Url) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
-            st.pending_events.push_back(ServoTabEvent::UrlChanged {
+            st.push_event(ServoTabEvent::UrlChanged {
                 tab_id,
                 url: url.to_string(),
             });
@@ -118,8 +140,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
     fn notify_page_title_changed(&self, webview: WebView, title: Option<String>) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
-            st.pending_events
-                .push_back(ServoTabEvent::TitleChanged { tab_id, title });
+            st.push_event(ServoTabEvent::TitleChanged { tab_id, title });
         }
     }
 
@@ -138,8 +159,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
                     }
                 }
             };
-            st.pending_events
-                .push_back(ServoTabEvent::LoadStatusChanged {
+            st.push_event(ServoTabEvent::LoadStatusChanged {
                     tab_id,
                     status: mapped,
                 });
@@ -149,7 +169,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
     fn notify_history_changed(&self, webview: WebView, entries: Vec<Url>, current: usize) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
-            st.pending_events.push_back(ServoTabEvent::HistoryChanged {
+            st.push_event(ServoTabEvent::HistoryChanged {
                 tab_id,
                 entries: entries.into_iter().map(|u| u.to_string()).collect(),
                 current,
@@ -172,24 +192,21 @@ impl WebViewDelegate for HelixWebViewDelegate {
             st.first_render_at
                 .entry(tab_id)
                 .or_insert_with(Instant::now);
-            st.pending_events
-                .push_back(ServoTabEvent::FrameReady { tab_id });
+            st.push_event(ServoTabEvent::FrameReady { tab_id });
         }
     }
 
     fn notify_closed(&self, webview: WebView) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
-            st.pending_events
-                .push_back(ServoTabEvent::Closed { tab_id });
+            st.push_event(ServoTabEvent::Closed { tab_id });
         }
     }
 
     fn notify_crashed(&self, webview: WebView, reason: String, _backtrace: Option<String>) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
-            st.pending_events
-                .push_back(ServoTabEvent::Crashed { tab_id, reason });
+            st.push_event(ServoTabEvent::Crashed { tab_id, reason });
         }
     }
 
@@ -209,7 +226,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
             NavigationDecision::InternalPage => {
                 request.deny();
                 let mut st = self.state.borrow_mut();
-                st.pending_events.push_back(ServoTabEvent::UrlChanged {
+                st.push_event(ServoTabEvent::UrlChanged {
                     tab_id,
                     url: raw_url,
                 });
@@ -217,8 +234,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
             NavigationDecision::Deny(reason) => {
                 request.deny();
                 let mut st = self.state.borrow_mut();
-                st.pending_events
-                    .push_back(ServoTabEvent::NavigationDenied {
+                st.push_event(ServoTabEvent::NavigationDenied {
                         tab_id,
                         url: raw_url,
                         reason,
@@ -271,7 +287,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
                 ConsoleLogLevel::Error => "error",
                 _ => "other",
             };
-            st.pending_events.push_back(ServoTabEvent::ConsoleMessage {
+            st.push_event(ServoTabEvent::ConsoleMessage {
                 tab_id,
                 level: label.to_owned(),
                 message,
@@ -543,8 +559,34 @@ impl ServoShell {
             ..servo::Opts::default()
         };
 
+        // Phase 13.3 Optimization B: 8GB-host tuned Servo preferences (keeps compacting GC off per Servo #47577).
+        let prefs = servo::Preferences {
+            layout_threads: 2,
+            thread_pool_workers_max: 2,
+            thread_pool_async_runtime_workers_max: 3,
+            thread_pool_webrender_workers_max: 2,
+            thread_pool_canvas_workers: 1,
+            js_mem_gc_empty_chunk_count_min: 0,
+            js_mem_gc_malloc_threshold_base_mb: 16,
+            js_mem_gc_high_frequency_low_limit_mb: 32,
+            js_mem_gc_high_frequency_high_limit_mb: 128,
+            js_mem_gc_high_frequency_heap_growth_max: 150,
+            js_mem_gc_low_frequency_heap_growth: 125,
+            js_mem_gc_urgent_threshold_mb: 8,
+            js_mem_gc_incremental_enabled: true,
+            js_mem_gc_per_zone_enabled: true,
+            network_http_cache_size: 500,
+            session_history_max_length: 10,
+            dom_webxr_enabled: false,
+            dom_webxr_glwindow_enabled: false,
+            dom_webxr_hands_enabled: false,
+            dom_webxr_openxr_enabled: false,
+            ..servo::Preferences::default()
+        };
+
         let servo = ServoBuilder::default()
             .opts(opts)
+            .preferences(prefs)
             .event_loop_waker(Box::new(waker))
             .build();
 
@@ -552,6 +594,7 @@ impl ServoShell {
         let delegate_state = Rc::new(RefCell::new(DelegateState {
             webview_to_tab: HashMap::new(),
             destroyed_tabs: HashSet::new(),
+            destroyed_order: VecDeque::new(),
             stop_requested: HashSet::new(),
             pending_events: VecDeque::new(),
             pending_popups: Vec::new(),
@@ -619,8 +662,12 @@ impl ServoShell {
             self.ensure_webview_for_tab(tab_id, raw_url)?;
         }
 
+        // Phase 13.3 Optimization B: immediately hide & throttle background tabs opened with `activate = false`.
         if activate {
             self.sync_active_webview_visibility();
+        } else if let Some(wv) = self.webviews.get(&tab_id) {
+            wv.hide();
+            wv.set_focused(false);
         }
         Ok(tab_id)
     }
@@ -751,17 +798,43 @@ impl ServoShell {
         }
         {
             let mut st = self.delegate_state.borrow_mut();
-            st.destroyed_tabs.insert(tab_id);
+            st.mark_destroyed(tab_id);
             st.stop_requested.remove(&tab_id);
             st.frame_ready_tabs.remove(&tab_id);
+            st.first_render_at.remove(&tab_id);
             if let Some(wv) = self.webviews.remove(&tab_id) {
                 st.webview_to_tab.remove(&wv.id());
                 drop(wv);
             }
         }
         self.tab_created_at.remove(&tab_id);
+        if let Some(ref servo) = self.servo {
+            servo.spin_event_loop();
+        }
+        if self.webviews.is_empty() {
+            self.reclaim_memory();
+        }
         self.sync_active_webview_visibility();
         next_active
+    }
+
+    /// Reclaims idle browser-side caches and shrinks empty shell buffers without weakening security.
+    pub fn reclaim_memory(&mut self) {
+        if let Some(ref servo) = self.servo {
+            servo.network_manager().clear_cache();
+        }
+        let mut st = self.delegate_state.borrow_mut();
+        if self.webviews.is_empty() {
+            st.webview_to_tab.shrink_to_fit();
+            st.pending_events.shrink_to_fit();
+            st.frame_ready_tabs.shrink_to_fit();
+            st.first_render_at.shrink_to_fit();
+        }
+        drop(st);
+        if self.webviews.is_empty() {
+            self.webviews.shrink_to_fit();
+            self.tab_created_at.shrink_to_fit();
+        }
     }
 
     /// Navigates back in history for `tab_id`.
@@ -865,7 +938,7 @@ impl ServoShell {
                 .webview_to_tab
                 .insert(wv.id(), new_id);
             self.webviews.insert(new_id, wv);
-            self.delegate_state.borrow_mut().pending_events.push_back(
+            self.delegate_state.borrow_mut().push_event(
                 ServoTabEvent::NewTabRequested {
                     parent_tab_id: parent_id,
                     url: Some(init_url),
@@ -1117,7 +1190,7 @@ impl ServoShell {
         {
             let mut st = self.delegate_state.borrow_mut();
             for (tab_id, wv) in self.webviews.drain() {
-                st.destroyed_tabs.insert(tab_id);
+                st.mark_destroyed(tab_id);
                 st.webview_to_tab.remove(&wv.id());
                 drop(wv);
             }

@@ -144,7 +144,11 @@ mod imp {
                 return;
             };
             match cmd {
-                WindowCommand::Minimize => win.set_minimized(true),
+                WindowCommand::Minimize => {
+                    self.last_rgba = None;
+                    self.last_composite = None;
+                    win.set_minimized(true);
+                }
                 WindowCommand::ToggleMaximize => {
                     let next = !win.is_maximized();
                     win.set_maximized(next);
@@ -284,6 +288,14 @@ mod imp {
                     self.shell
                         .select_index(idx, self.focus == FocusTarget::WebContent);
                     self.last_rgba = None;
+                    if self
+                        .shell
+                        .tabs
+                        .active_tab()
+                        .is_some_and(|t| t.nav.is_internal_page)
+                    {
+                        self.last_composite = None;
+                    }
                 }
                 ChromeAction::CloseTab(idx) => {
                     if let Some(id) = self.shell.tabs.tabs().get(idx).map(|t| t.id) {
