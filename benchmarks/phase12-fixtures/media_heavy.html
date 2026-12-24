@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Helix Phase 12 Benchmark - Media & Dynamic Heavy</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #10141c; color: #f3f4f6; padding: 20px; }
+    .gallery { display: flex; flex-wrap: wrap; gap: 12px; }
+    .tile { width: 220px; background: #1c2230; border: 1px solid #30394d; border-radius: 8px; overflow: hidden; }
+    .tile svg { display: block; width: 220px; height: 140px; }
+    .caption { padding: 8px 10px; font-size: 12px; color: #cbd5e1; }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; background: #2563eb; color: #fff; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <h1>Media & Dynamic Content Fixture</h1>
+  <p id="summary">Building 36 SVG graphic tiles...</p>
+  <div class="gallery" id="gallery"></div>
+  <script>
+    (function () {
+      var t0 = Date.now();
+      var g = document.getElementById('gallery');
+      var colors = ['#2563eb', '#7c3aed', '#059669', '#d97706', '#dc2626', '#0891b2'];
+      var html = '';
+      for (var i = 0; i < 36; i++) {
+        var c1 = colors[i % colors.length];
+        var c2 = colors[(i + 2) % colors.length];
+        html += '<div class="tile">' +
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140">' +
+          '<rect width="220" height="140" fill="' + c1 + '"/>' +
+          '<circle cx="' + (40 + (i * 19) % 140) + '" cy="70" r="42" fill="' + c2 + '" opacity="0.85"/>' +
+          '<rect x="16" y="96" width="188" height="24" rx="4" fill="#0f172a" opacity="0.55"/>' +
+          '<text x="26" y="112" fill="#ffffff" font-size="13">Tile #' + (i + 1) + '</text>' +
+          '</svg>' +
+          '<div class="caption"><span class="badge">SVG</span> Dynamic card ' + (i + 1) + '</div>' +
+          '</div>';
+      }
+      g.innerHTML = html;
+      document.getElementById('summary').textContent = 'MEDIA_DONE | tiles=36 | init_ms=' + (Date.now() - t0);
+    })();
+  </script>
+</body>
+</html>
