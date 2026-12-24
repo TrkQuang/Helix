@@ -55,14 +55,14 @@ mod win_negative {
         PathBuf::from(env!("CARGO_BIN_EXE_sandbox_probe"))
     }
 
+    #[allow(clippy::too_many_lines)]
     #[test]
     fn appcontainer_denies_unauthorized_fs_pipe_network_process_and_allows_scoped_temp() {
         let pid = std::process::id();
         let profile_name = format!("Helix.Test.Negative.{pid}");
         let base_dir = std::env::temp_dir().join(format!("helix-ac-neg-{pid}"));
         let user_profile = std::env::var_os("USERPROFILE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Users\Default"));
+            .map_or_else(|| PathBuf::from(r"C:\Users\Default"), PathBuf::from);
 
         // Disposable fixtures (cleaned up unconditionally via Drop).
         let secret_file = user_profile.join(format!("helix-sandbox-probe-secret-{pid}.txt"));
@@ -109,7 +109,7 @@ mod win_negative {
         profile
             .grant_executable_read_access(&probe_exe)
             .expect("grant RX-only on sandbox_probe.exe");
-        let _acl_guard = AclRevokeGuard {
+        let acl_guard = AclRevokeGuard {
             profile: &profile,
             exe: probe_exe.clone(),
         };
@@ -162,7 +162,7 @@ mod win_negative {
         let insp = child.inspect_sandbox().expect("inspect probe token");
         assert!(insp.is_app_container);
         assert_eq!(insp.integrity_level_rid, 0x1000);
-        assert!(insp.capability_sids.is_empty());
+        assert_eq!(insp.capability_sids, [] as [String; 0]);
         assert!(insp.in_job_object);
 
         let exit_code = child.wait();
@@ -216,7 +216,7 @@ mod win_negative {
             "RX-only exe ACL MUST deny write access: {report}"
         );
 
-        drop(_acl_guard);
+        drop(acl_guard);
         drop(listener);
         profile
             .try_delete_profile()

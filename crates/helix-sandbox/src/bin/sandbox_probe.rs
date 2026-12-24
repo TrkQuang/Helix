@@ -126,7 +126,7 @@ fn probe_modify_self_exe(name: &str) -> String {
     let Ok(exe) = std::env::current_exe() else {
         return outcome_json(name, false, None, "current_exe unavailable");
     };
-    match OpenOptions::new().write(true).append(true).open(&exe) {
+    match OpenOptions::new().append(true).open(&exe) {
         Ok(_) => outcome_json(name, true, None, "opened own exe for write"),
         Err(e) => outcome_json(name, false, e.raw_os_error(), &e.to_string()),
     }
