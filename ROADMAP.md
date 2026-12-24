@@ -16,8 +16,8 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 | 9 | JavaScript Engine & Runtime Integration | `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-runtime`, `helix-browser` | **Completed (Baseline)** |
 | 10 | DOM–JavaScript Integration & Web APIs | `helix-js`, `helix-js-bindings`, `helix-js-runtime`, `helix-html`, `helix-dom`, `helix-layout`, `helix-network`, `helix-runtime`, `helix-window`, `helix-browser` | **Completed (Baseline)** |
 | 11 | Browser Security, Origin Isolation & Process Architecture | `helix-security`, `helix-ipc`, `helix-sandbox`, `helix-network`, `helix-js-runtime`, `helix-runtime`, `helix-browser` | **Completed (Baseline)** |
-| 12 | Web Compatibility | All subsystems | Planned |
-| 13 | Performance Optimization | All subsystems | Planned |
+| 12 | Engine Architecture Evaluation & Proof of Concept | `docs/phase-12/`, `tools/phase12_bench.ps1`, `benchmarks/phase12-fixtures/` | **Completed (ADR-0041)** |
+| 13 | Servo LTS Integration, Helix Shell & Windows Sandbox | `helix-window`, `helix-sandbox`, `helix-security`, `servo` LTS | Planned |
 
 ---
 
@@ -141,13 +141,10 @@ Every phase requires objective, measurable acceptance criteria. Compiling alone 
 ## Phase 11–13 — Follow-up Work (`Planned`)
 - **Deferred from Phase 11:** Windows `AppContainer` profile provisioning, full Mozilla PSL ingestion, tab-per-process compositing in `helix open`, separate Network Service OS process, HTTP/2/3 & `helix-storage`.
 
-## Phase 12 — Web Compatibility (`Planned`)
-- **Scope**: Systematic WPT + Test262 campaign across top web features, real-world website compatibility debugging (spec-driven fixes only—no site-specific hacks).
-- **Acceptance Criteria**:
-  - Automated CI dashboard tracks WPT and Test262 pass rates monotonically over time.
-  - Zero site-specific hardcoded rendering branches.
+## Phase 12 — Engine Architecture Evaluation & Proof of Concept (`Completed — ADR-0041`)
+- **Scope:** Repository & Git forensic audit, 11-domain web compatibility gap analysis (6 real-world sites), isolated POCs (`servo 0.9.0` GNU source probe, official Windows `servoshell.exe v0.9.0` runtime, Helix Phase 11, `html5ever + taffy`), reproducible 14-metric benchmark (`Helix` vs `Servo v0.9.0` vs `Brave 159.1.101.67`), 15-dimension memory architecture audit, weighted engine comparison, **`ADR-0041`**, and Phase 13 transition roadmap.
+- **Decision (`ADR-0041`):** Adopt **Servo (`libservo` LTS)** (`7.45 / 10`) as the single Chromium-free web engine inside the **Helix Shell + `helix-sandbox`**, gated on Phase 13.0 Windows MSVC/LLVM source build & 10-tab shared-GPU RAM verification.
+- **Full report:** [docs/phase-12/PHASE-12-REPORT.md](docs/phase-12/PHASE-12-REPORT.md) | [docs/phase-12/PHASE-13-ROADMAP.md](docs/phase-12/PHASE-13-ROADMAP.md).
 
-## Phase 13 — Performance Optimization (`Planned`)
-- **Scope**: Evidence-driven profiling of parsing, selector matching/invalidation, incremental layout, display list diffing, GPU batching, JS IC/JIT research, allocator tuning.
-- **Acceptance Criteria**:
-  - Every optimization is backed by before/after benchmark numbers in `PERFORMANCE.md` and preserves full test/conformance pass rates.
+## Phase 13 — Servo LTS Integration, Helix Shell & Windows Sandbox (`Planned`)
+- **Scope:** Go/no-go MSVC+LLVM toolchain gate & 10-tab single-GPU RAM check (`<= 800 MB`), `libservo` multi-tab shell (`helix-window` + `chrome_ui`), Windows `AppContainer` sandbox wrapping Servo content processes (closing Servo's verified Windows `Process::Unsandboxed` gap), EOL OpenSSL 1.1.x removal, low-RAM tab suspension, and WPT/real-site regression suite. See [docs/phase-12/PHASE-13-ROADMAP.md](docs/phase-12/PHASE-13-ROADMAP.md).
