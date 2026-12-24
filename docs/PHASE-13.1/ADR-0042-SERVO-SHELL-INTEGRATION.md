@@ -20,12 +20,14 @@ Integrating Servo directly across `helix-window`, `helix-runtime`, and `helix-br
    - Create `crates/helix-servo-shell` with `#![forbid(unsafe_code)]`.
    - It is the **only** crate allowed to depend on `servo = "=0.9.0"`.
    - All public types (`ServoShell`, `ServoTab`, `ServoTabId`, `ServoShellConfig`, `ServoNavigationRequest`, `ServoNavigationState`, `ServoTabEvent`, `ServoShellError`, `ShellMetricsSnapshot`) are Helix-owned.
-2. **Optional Feature Gate (`servo-engine`):**
-   - Guard the `servo` dependency behind Cargo feature `servo-engine` (propagated by `helix-browser --features servo-engine`).
+2. **Standalone Sub-Workspace + Optional Feature Gate (`servo-engine`):**
+   - During implementation, Cargo resolved an irreconcilable `2.x` conflict inside a single workspace: `servo = "=0.9.0"` (`mozjs_sys v153.8.0-0` → `icu_capi = "=2.1.2"`) requires `icu_normalizer ~2.1.1`, while `helix-paint` (`parley = "0.14"`) requires `icu_normalizer ^2.4.0`.
+   - Therefore, `crates/helix-servo-shell` is isolated as its own **standalone Cargo sub-workspace** (`[workspace]` + `exclude = ["crates/helix-servo-shell"]` in root `Cargo.toml`) producing `helix-servo.exe`, reusing `helix-core`, `helix-network`, `helix-security`, and `helix-sandbox` with a self-contained `#![forbid(unsafe_code)]` dark modern Chrome UI (`chrome.rs` + `png`) and **zero** legacy engine dependencies (`helix-paint`, `helix-runtime`, `parley`).
+   - `helix-browser` (`helix open --engine servo`) dispatches cleanly to `helix-servo.exe` while keeping root `Cargo.lock` and all 19 legacy crates 100% untouched.
    - Feature set pinned to verified zero-GStreamer / zero-OpenSSL-1.1.x profile:
      `servo = { version = "=0.9.0", default-features = false, features = ["aws-lc-rs", "bundled", "js_jit", "harfrust"], optional = true }`.
-   - GNU builds remain 100% green and execute all non-engine `helix-servo-shell` unit tests (tab registry, security gate, input/event router, lifecycle invariants).
-   - MSVC builds with `--target x86_64-pc-windows-msvc --features servo-engine` compile and run the real Servo-backed `helix.exe`.
+   - GNU builds remain 100% green across both the 19-crate root workspace and `helix-servo-shell`'s non-engine unit tests.
+   - MSVC builds with `--target x86_64-pc-windows-msvc --features servo-engine` compile and run the real Servo-backed `helix-servo.exe`.
 3. **Single Shared `SoftwareRenderingContext` Composited Below Helix Chrome UI:**
    - One `Servo` instance + one `Rc<SoftwareRenderingContext>` shared across all `WebView` tabs inside **one** frameless `winit 0.30` window owned by Helix.
    - Helix rasterizes its Chrome UI (`helix-runtime::chrome_render`) and blits the active `WebView`'s `read_to_image()` RGBA8 buffer directly into the content rectangle, presenting via `softbuffer`.

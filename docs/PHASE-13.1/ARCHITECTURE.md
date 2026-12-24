@@ -38,10 +38,14 @@ Helix Application (helix-browser)
               run_servo_headless()        (no display, multi-tab & lifecycle stress harness)
 ```
 
-### Dual-Toolchain Feature Gate
-- Default Cargo feature set in `helix-servo-shell` compiles **without** `servo` (`servo-engine` off), allowing `stable-x86_64-pc-windows-gnu` to run `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `helix self-check` across all 20 crates cleanly.
-- Building with `1.99.1-x86_64-pc-windows-msvc` and `--features servo-engine` links real `servo = "=0.9.0"` (`default-features = false`, `features = ["aws-lc-rs", "bundled", "js_jit", "harfrust"]`) — zero `media-gstreamer`, zero OpenSSL 1.1.x EOL DLLs, zero Chromium/WebView2/CEF.
-- All 19 pre-existing Helix crates remain intact (zero deletion/archiving in Phase 13.1).
+### Dual-Toolchain & Isolated Sub-Workspace Strategy
+- **Empirical Dependency Finding:** `servo = "=0.9.0"` (`mozjs_sys v153.8.0-0` → `icu_capi = "=2.1.2"`) pins **`icu_normalizer ~2.1.1`** (plus `icu_collections 2.1.1`, `icu_properties 2.1.2`, `icu_segmenter 2.1.2`), whereas the root workspace's `helix-paint` (`parley = "0.14"`) requires **`icu_normalizer ^2.4.0`**. Because Cargo unifies `2.x.y` versions across an entire workspace even for optional features, `crates/helix-servo-shell` is configured as a **standalone Cargo sub-workspace** (`[workspace]` inside `crates/helix-servo-shell/Cargo.toml`, `exclude = ["crates/helix-servo-shell"]` in root `Cargo.toml`).
+- **Benefits:**
+  1. Zero changes to `helix-paint` or any of the 19 original Helix crates, and zero root `Cargo.lock` churn.
+  2. Zero legacy HTML/DOM/CSS/Layout/Paint/JS crates linked into `helix-servo.exe` (only `helix-core`, `helix-network`, `helix-security`, `helix-sandbox` + self-contained dark modern `chrome.rs` + `png`).
+  3. Root GNU workspace (`stable-x86_64-pc-windows-gnu`) stays 100% green (`cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `helix self-check 28/28`).
+  4. `helix-servo-shell` compiles and tests its pure Rust logic on GNU *and* builds `helix-servo.exe` powered by real `servo = "=0.9.0"` on `1.99.1-x86_64-pc-windows-msvc --features servo-engine --target x86_64-pc-windows-msvc`.
+  5. `helix open --engine servo` in `crates/helix-browser` seamlessly delegates to sibling/built `helix-servo.exe`, while `--engine legacy` retains the original custom engine path intact.
 
 ## 2. Public Helix-Owned Interfaces
 

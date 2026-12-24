@@ -1,0 +1,401 @@
+//! Multi-tab registry with independent state, history mirror, and stale-event suppression.
+
+use std::collections::HashSet;
+
+use crate::chrome::{BrowserChromeState, TabUiInfo, NEW_TAB_TITLE, NEW_TAB_URL};
+
+use crate::types::{ServoTab, ServoTabEvent, ServoTabId, TabLoadStatus, TabRunSummary};
+
+/// Manages ordered browser tabs, active tab selection, and tombstones for destroyed tabs.
+#[derive(Clone, Debug)]
+pub struct TabRegistry {
+    next_id: u64,
+    tabs: Vec<ServoTab>,
+    active_index: usize,
+    destroyed_ids: HashSet<ServoTabId>,
+    total_created: u64,
+    total_closed: u64,
+}
+
+impl Default for TabRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TabRegistry {
+    /// Creates an empty registry ready for tab creation.
+    pub fn new() -> Self {
+        Self {
+            next_id: 1,
+            tabs: Vec::new(),
+            active_index: 0,
+            destroyed_ids: HashSet::new(),
+            total_created: 0,
+            total_closed: 0,
+        }
+    }
+
+    /// Creates a new tab starting at `initial_url`, optionally activating it immediately.
+    pub fn create_tab(&mut self, initial_url: &str, activate: bool) -> ServoTabId {
+        let id = ServoTabId(self.next_id);
+        self.next_id += 1;
+        let tab = ServoTab::new(id, initial_url);
+        self.tabs.push(tab);
+        self.total_created += 1;
+        if activate || self.tabs.len() == 1 {
+            let idx = self.tabs.len() - 1;
+            self.set_active_index(idx);
+        }
+        id
+    }
+
+    /// Closes `id`, marks it destroyed in the tombstone set, and returns whether it was open.
+    ///
+    /// Returns `(closed_ok, new_active_tab_id)`.
+    pub fn close_tab(&mut self, id: ServoTabId) -> (bool, Option<ServoTabId>) {
+        let Some(pos) = self.tabs.iter().position(|t| t.id == id) else {
+            return (false, self.active_tab_id());
+        };
+        let mut removed = self.tabs.remove(pos);
+        removed.destroyed = true;
+        self.destroyed_ids.insert(id);
+        self.total_closed += 1;
+
+        if self.tabs.is_empty() {
+            self.active_index = 0;
+            return (true, None);
+        }
+
+        let next_idx = if pos < self.active_index {
+            self.active_index - 1
+        } else if self.active_index >= self.tabs.len() {
+            self.tabs.len() - 1
+        } else {
+            self.active_index
+        };
+        self.set_active_index(next_idx);
+        (true, self.active_tab_id())
+    }
+
+    /// Activates the tab at `index`, returning its ID if valid.
+    pub fn select_index(&mut self, index: usize) -> Option<ServoTabId> {
+        if index >= self.tabs.len() {
+            return None;
+        }
+        self.set_active_index(index);
+        Some(self.tabs[index].id)
+    }
+
+    /// Activates the tab with `id`, returning `true` if found.
+    pub fn select_tab(&mut self, id: ServoTabId) -> bool {
+        if let Some(idx) = self.tabs.iter().position(|t| t.id == id) {
+            self.set_active_index(idx);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Cycles to the next or previous tab (wrapping around).
+    pub fn cycle_tab(&mut self, forward: bool) -> Option<ServoTabId> {
+        let len = self.tabs.len();
+        if len == 0 {
+            return None;
+        }
+        let next = if forward {
+            (self.active_index + 1) % len
+        } else {
+            (self.active_index + len - 1) % len
+        };
+        self.set_active_index(next);
+        Some(self.tabs[next].id)
+    }
+
+    fn set_active_index(&mut self, idx: usize) {
+        self.active_index = idx;
+        for (i, tab) in self.tabs.iter_mut().enumerate() {
+            tab.visible = i == idx;
+        }
+    }
+
+    /// Returns the currently active tab ID, if any tab is open.
+    pub fn active_tab_id(&self) -> Option<ServoTabId> {
+        self.tabs.get(self.active_index).map(|t| t.id)
+    }
+
+    /// Returns the active tab index.
+    pub const fn active_index(&self) -> usize {
+        self.active_index
+    }
+
+    /// Returns the active tab reference.
+    pub fn active_tab(&self) -> Option<&ServoTab> {
+        self.tabs.get(self.active_index)
+    }
+
+    /// Looks up a live tab by ID.
+    pub fn get(&self, id: ServoTabId) -> Option<&ServoTab> {
+        self.tabs.iter().find(|t| t.id == id)
+    }
+
+    /// Looks up a live mutable tab by ID.
+    pub fn get_mut(&mut self, id: ServoTabId) -> Option<&mut ServoTab> {
+        self.tabs.iter_mut().find(|t| t.id == id)
+    }
+
+    /// Ordered slice of all live tabs.
+    pub fn tabs(&self) -> &[ServoTab] {
+        &self.tabs
+    }
+
+    /// Number of live tabs.
+    pub fn len(&self) -> usize {
+        self.tabs.len()
+    }
+
+    /// True if zero tabs are open.
+    pub fn is_empty(&self) -> bool {
+        self.tabs.is_empty()
+    }
+
+    /// True if `id` was previously closed and must ignore stale engine callbacks.
+    pub fn is_destroyed(&self, id: ServoTabId) -> bool {
+        self.destroyed_ids.contains(&id)
+    }
+
+    /// Total tabs ever created in this session.
+    pub const fn total_created(&self) -> u64 {
+        self.total_created
+    }
+
+    /// Total tabs closed in this session.
+    pub const fn total_closed(&self) -> u64 {
+        self.total_closed
+    }
+
+    /// Applies a [`ServoTabEvent`] to the matching live tab.
+    ///
+    /// Returns `false` if the event targeted a destroyed or unknown tab (stale-event guard).
+    pub fn apply_event(&mut self, event: &ServoTabEvent) -> bool {
+        let target_id = match event {
+            ServoTabEvent::UrlChanged { tab_id, .. }
+            | ServoTabEvent::TitleChanged { tab_id, .. }
+            | ServoTabEvent::LoadStatusChanged { tab_id, .. }
+            | ServoTabEvent::HistoryChanged { tab_id, .. }
+            | ServoTabEvent::FrameReady { tab_id }
+            | ServoTabEvent::NavigationDenied { tab_id, .. }
+            | ServoTabEvent::Closed { tab_id }
+            | ServoTabEvent::Crashed { tab_id, .. }
+            | ServoTabEvent::ConsoleMessage { tab_id, .. }
+            | ServoTabEvent::DownloadUnsupported { tab_id, .. } => *tab_id,
+            ServoTabEvent::NewTabRequested { parent_tab_id, .. } => *parent_tab_id,
+        };
+        if self.is_destroyed(target_id) {
+            return false;
+        }
+        let Some(tab) = self.get_mut(target_id) else {
+            return false;
+        };
+        match event {
+            ServoTabEvent::UrlChanged { url, .. } => {
+                tab.nav.is_internal_page = url.eq_ignore_ascii_case(NEW_TAB_URL);
+                tab.nav.url.clone_from(url);
+            }
+            ServoTabEvent::TitleChanged { title, .. } => {
+                tab.nav.title = title.clone().unwrap_or_default();
+            }
+            ServoTabEvent::LoadStatusChanged { status, .. } => {
+                if let TabLoadStatus::Failed(ref msg) = status {
+                    tab.nav.last_error = Some(msg.clone());
+                } else if matches!(status, TabLoadStatus::Started) {
+                    tab.nav.last_error = None;
+                }
+                tab.nav.load_status = status.clone();
+            }
+            ServoTabEvent::HistoryChanged {
+                entries, current, ..
+            } => {
+                tab.nav.can_go_back = *current > 0 && !entries.is_empty();
+                tab.nav.can_go_forward = *current + 1 < entries.len();
+                tab.nav.history_entries.clone_from(entries);
+                tab.nav.history_index = *current;
+            }
+            ServoTabEvent::NavigationDenied { url, reason, .. } => {
+                tab.nav.last_error = Some(format!("blocked '{url}': {reason}"));
+                tab.nav.load_status = TabLoadStatus::Failed(reason.clone());
+            }
+            ServoTabEvent::Crashed { reason, .. } => {
+                tab.crash_count += 1;
+                tab.nav.last_error = Some(format!("renderer crashed: {reason}"));
+                tab.nav.load_status = TabLoadStatus::Failed(reason.clone());
+            }
+            ServoTabEvent::FrameReady { .. }
+            | ServoTabEvent::NewTabRequested { .. }
+            | ServoTabEvent::Closed { .. }
+            | ServoTabEvent::ConsoleMessage { .. }
+            | ServoTabEvent::DownloadUnsupported { .. } => {}
+        }
+        true
+    }
+
+    /// Synchronizes all live tab metadata into Helix's [`BrowserChromeState`].
+    pub fn sync_chrome(&self, chrome: &mut BrowserChromeState) {
+        chrome.tabs = self
+            .tabs
+            .iter()
+            .map(|t| {
+                let is_new_tab = t.nav.is_internal_page;
+                let title = if t.nav.title.is_empty() {
+                    if is_new_tab {
+                        String::from(NEW_TAB_TITLE)
+                    } else {
+                        t.nav.url.clone()
+                    }
+                } else {
+                    t.nav.title.clone()
+                };
+                let badge = if is_new_tab {
+                    String::from("H")
+                } else {
+                    t.nav
+                        .url
+                        .strip_prefix("https://")
+                        .or_else(|| t.nav.url.strip_prefix("http://"))
+                        .and_then(|s| s.chars().next())
+                        .map_or_else(|| String::from("?"), |c| c.to_ascii_uppercase().to_string())
+                };
+                let accent = if t.nav.url.starts_with("https://") {
+                    helix_core::Color::rgb(0x38, 0xbd, 0x7e)
+                } else {
+                    helix_core::Color::rgb(0xe8, 0x5d, 0x3f)
+                };
+                TabUiInfo {
+                    id: t.id.0,
+                    title,
+                    url: t.nav.url.clone(),
+                    is_loading: t.nav.load_status.is_loading(),
+                    is_new_tab,
+                    accent,
+                    badge,
+                }
+            })
+            .collect();
+
+        chrome.active_tab = self.active_index.min(chrome.tabs.len().saturating_sub(1));
+        if let Some(active) = self.active_tab() {
+            chrome.is_new_tab = active.nav.is_internal_page;
+            chrome.is_loading = active.nav.load_status.is_loading();
+            chrome.can_go_back = active.nav.can_go_back;
+            chrome.can_go_forward = active.nav.can_go_forward;
+            chrome.is_https = active.nav.url.starts_with("https://");
+            chrome.active_url.clone_from(&active.nav.url);
+            chrome.active_title.clone_from(&active.nav.title);
+            if !chrome.address_focused {
+                chrome.set_url(&active.nav.url, true);
+            }
+            let display_title = if active.nav.title.is_empty() {
+                "Helix Browser"
+            } else {
+                active.nav.title.as_str()
+            };
+            chrome.window_title = format!("{display_title} — Helix");
+        }
+    }
+
+    /// Produces final summaries for all open tabs.
+    pub fn summaries(&self) -> Vec<TabRunSummary> {
+        self.tabs
+            .iter()
+            .map(|t| TabRunSummary {
+                id: t.id,
+                url: t.nav.url.clone(),
+                title: t.nav.title.clone(),
+                status: t.nav.load_status.label().to_owned(),
+                can_go_back: t.nav.can_go_back,
+                can_go_forward: t.nav.can_go_forward,
+                history_len: t.nav.history_entries.len(),
+                first_render_ms: t.first_render_ms,
+                last_error: t.nav.last_error.clone(),
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manages_1_2_5_10_tabs_independently() {
+        for count in [1_usize, 2, 5, 10] {
+            let mut reg = TabRegistry::new();
+            let mut ids = Vec::new();
+            for i in 0..count {
+                let id = reg.create_tab(&format!("https://example.com/p{i}"), true);
+                ids.push(id);
+                assert!(reg.apply_event(&ServoTabEvent::TitleChanged {
+                    tab_id: id,
+                    title: Some(format!("Title {i}")),
+                }));
+            }
+            assert_eq!(reg.len(), count);
+            for (i, id) in ids.iter().enumerate() {
+                assert_eq!(reg.get(*id).unwrap().nav.title, format!("Title {i}"));
+            }
+        }
+    }
+
+    #[test]
+    fn suppresses_stale_events_after_close_and_handles_close_all() {
+        let mut reg = TabRegistry::new();
+        let a = reg.create_tab("https://a.example/", true);
+        let b = reg.create_tab("https://b.example/", true);
+        let c = reg.create_tab("https://c.example/", false);
+
+        // Close background tab `c`.
+        let (ok, active) = reg.close_tab(c);
+        assert!(ok);
+        assert_eq!(active, Some(b));
+        assert!(!reg.apply_event(&ServoTabEvent::TitleChanged {
+            tab_id: c,
+            title: Some(String::from("STALE")),
+        }));
+
+        // Close active tab `b`.
+        let (ok, active) = reg.close_tab(b);
+        assert!(ok);
+        assert_eq!(active, Some(a));
+        assert!(reg.is_destroyed(b));
+        assert!(!reg.apply_event(&ServoTabEvent::UrlChanged {
+            tab_id: b,
+            url: String::from("https://stale.example/"),
+        }));
+
+        // Close last remaining tab `a`.
+        let (ok, active) = reg.close_tab(a);
+        assert!(ok);
+        assert_eq!(active, None);
+        assert!(reg.is_empty());
+        assert_eq!(reg.total_created(), 3);
+        assert_eq!(reg.total_closed(), 3);
+    }
+
+    #[test]
+    fn independent_history_tracking_per_tab() {
+        let mut reg = TabRegistry::new();
+        let a = reg.create_tab("https://a.example/", true);
+        let b = reg.create_tab("https://b.example/", true);
+        reg.apply_event(&ServoTabEvent::HistoryChanged {
+            tab_id: a,
+            entries: vec![
+                String::from("https://a.example/"),
+                String::from("https://a.example/2"),
+            ],
+            current: 1,
+        });
+        assert!(reg.get(a).unwrap().nav.can_go_back);
+        assert!(!reg.get(a).unwrap().nav.can_go_forward);
+        assert!(!reg.get(b).unwrap().nav.can_go_back);
+    }
+}

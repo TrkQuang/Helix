@@ -1,0 +1,53 @@
+[workspace]
+
+[package]
+name = "helix-servo-shell"
+description = "Isolated Servo 0.9.0 web engine shell, shared RenderingContext, multi-tab lifecycle, input router, and observability for Helix Browser."
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Helix Engine Contributors"]
+repository = "https://github.com/TrkQuang/Helix"
+
+[lib]
+name = "helix_servo_shell"
+path = "src/lib.rs"
+
+[[bin]]
+name = "helix-servo"
+path = "src/main.rs"
+
+[features]
+default = []
+servo-engine = ["dep:dpi", "dep:euclid", "dep:rustls", "dep:servo", "dep:softbuffer", "dep:winit"]
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-network = { path = "../helix-network" }
+helix-security = { path = "../helix-security" }
+helix-sandbox = { path = "../helix-sandbox" }
+png = "0.17"
+url = "2"
+
+dpi = { version = "0.1", optional = true }
+euclid = { version = "0.22", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"], optional = true }
+servo = { version = "=0.9.0", default-features = false, features = ["aws-lc-rs", "bundled", "js_jit", "harfrust"], optional = true }
+softbuffer = { version = "0.4", optional = true }
+winit = { version = "0.30", optional = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+struct_excessive_bools = "allow"
+many_single_char_names = "allow"

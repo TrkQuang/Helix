@@ -1,0 +1,186 @@
+//! Helix Servo Shell standalone browser executable (`helix-servo`).
+
+#![forbid(unsafe_code)]
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use helix_network::{FileAccessPolicy, SchemePolicy};
+use helix_servo_shell::{
+    is_servo_engine_compiled, run_servo_browser_window, run_servo_headless, ServoShellConfig,
+    NEW_TAB_URL,
+};
+
+#[allow(clippy::too_many_lines)]
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!(
+            "helix-servo 0.1.0 (servo-engine={})\n\
+             Usage: helix-servo [url] [--tab <url>]... [--headless] [--multiprocess|-M]\n\
+             \x20      [--width W] [--height H] [--auto-close-ms MS] [--timeout-ms MS]\n\
+             \x20      [--screenshot <file.png>] [--metrics-json <file.json>] [--allow-file-root <dir>]",
+            is_servo_engine_compiled()
+        );
+        return ExitCode::SUCCESS;
+    }
+
+    let mut cfg = ServoShellConfig::default();
+    let mut tabs: Vec<String> = Vec::new();
+    let mut i = 0_usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--tab" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("Missing value for --tab");
+                    return ExitCode::from(2);
+                };
+                tabs.push(v.clone());
+            }
+            "--headless" => cfg.headless = true,
+            "--multiprocess" | "-M" => cfg.enable_multiprocess = true,
+            "--width" | "-w" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("Missing value for --width");
+                    return ExitCode::from(2);
+                };
+                if let Ok(n) = v.parse::<u32>() {
+                    cfg.width = n;
+                } else {
+                    eprintln!("Invalid --width: {v}");
+                    return ExitCode::from(2);
+                }
+            }
+            "--height" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("Missing value for --height");
+                    return ExitCode::from(2);
+                };
+                if let Ok(n) = v.parse::<u32>() {
+                    cfg.height = n;
+                } else {
+                    eprintln!("Invalid --height: {v}");
+                    return ExitCode::from(2);
+                }
+            }
+            "--auto-close-ms" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("Missing value for --auto-close-ms");
+                    return ExitCode::from(2);
+                };
+                if let Ok(n) = v.parse::<u64>() {
+                    cfg.auto_close_after_ms = Some(n);
+                } else {
+                    eprintln!("Invalid --auto-close-ms: {v}");
+                    return ExitCode::from(2);
+                }
+            }
+            "--timeout-ms" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("Missing value for --timeout-ms");
+                    return ExitCode::from(2);
+                };
+                if let Ok(n) = v.parse::<u64>() {
+                    cfg.load_timeout_ms = n;
+                } else {
+                    eprintln!("Invalid --timeout-ms: {v}");
+                    return ExitCode::from(2);
+                }
+            }
+            "--screenshot" | "--output" | "-o" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("Missing value for --screenshot");
+                    return ExitCode::from(2);
+                };
+                cfg.screenshot_path = Some(PathBuf::from(v));
+            }
+            "--metrics-json" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("Missing value for --metrics-json");
+                    return ExitCode::from(2);
+                };
+                cfg.metrics_json_path = Some(PathBuf::from(v));
+            }
+            "--allow-file-root" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("Missing value for --allow-file-root");
+                    return ExitCode::from(2);
+                };
+                let mut policy = SchemePolicy::browser_default();
+                policy.file_access = FileAccessPolicy::allow_directory(v);
+                cfg.security_policy = policy;
+            }
+            other if !other.starts_with('-') => tabs.push(other.to_owned()),
+            other => {
+                eprintln!("Unknown argument: {other}");
+                return ExitCode::from(2);
+            }
+        }
+        i += 1;
+    }
+
+    cfg.initial_urls = if tabs.is_empty() {
+        vec![String::from(NEW_TAB_URL)]
+    } else {
+        tabs
+    };
+
+    let res = if cfg.headless {
+        run_servo_headless(cfg)
+    } else {
+        run_servo_browser_window(cfg)
+    };
+
+    match res {
+        Ok(rep) => {
+            println!(
+                "Closed Helix Servo shell: tabs={} webviews={} contexts={} frames={} init_ms={:.2} elapsed_ms={:.2} private_B={} ws_B={}",
+                rep.metrics.tab_count,
+                rep.metrics.webview_count,
+                rep.metrics.rendering_context_count,
+                rep.frames_presented,
+                rep.init_ms,
+                rep.elapsed_ms,
+                rep.metrics.private_bytes,
+                rep.metrics.working_set_bytes
+            );
+            for tab in &rep.tabs {
+                println!(
+                    "  {} status={} url={} title={:?} hist={} back={} fwd={}",
+                    tab.id,
+                    tab.status,
+                    tab.url,
+                    tab.title,
+                    tab.history_len,
+                    tab.can_go_back,
+                    tab.can_go_forward
+                );
+            }
+            if let Some(p) = rep.screenshot_saved {
+                println!("screenshot={}", p.display());
+            }
+            if let Some(p) = rep.metrics_json_saved {
+                println!("metrics_json={}", p.display());
+            }
+            for d in rep.denied_navigations {
+                println!("denied: {d}");
+            }
+            for c in rep.console_lines {
+                println!("{c}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("SERVO SHELL ERROR: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}

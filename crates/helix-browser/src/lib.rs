@@ -953,8 +953,140 @@ fn parse_window_or_nav_flags(
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OpenEngine {
+    Servo,
+    Legacy,
+}
+
+fn find_helix_servo_bin() -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("HELIX_SERVO_BIN") {
+        let p = PathBuf::from(explicit);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join("helix-servo.exe");
+            if sibling.is_file() {
+                return Some(sibling);
+            }
+        }
+    }
+    let rel = PathBuf::from(
+        "crates/helix-servo-shell/target/x86_64-pc-windows-msvc/debug/helix-servo.exe",
+    );
+    if rel.is_file() {
+        return Some(rel);
+    }
+    let rel_release = PathBuf::from(
+        "crates/helix-servo-shell/target/x86_64-pc-windows-msvc/release/helix-servo.exe",
+    );
+    if rel_release.is_file() {
+        return Some(rel_release);
+    }
+    None
+}
+
+#[allow(clippy::too_many_lines)]
 fn cmd_open(args: &[String]) -> CommandOutput {
-    let cfg = match parse_window_or_nav_flags(args, true) {
+    let mut engine = if std::env::var("HELIX_ENGINE").is_ok_and(|v| v.eq_ignore_ascii_case("servo"))
+    {
+        OpenEngine::Servo
+    } else {
+        OpenEngine::Legacy
+    };
+    let mut servo_args: Vec<String> = Vec::new();
+    let mut legacy_args: Vec<String> = Vec::new();
+
+    let mut i = 0_usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--engine" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    return CommandOutput {
+                        text: String::from("Missing value for --engine\n"),
+                        exit_code: 2,
+                    };
+                };
+                engine = match v.as_str() {
+                    "servo" => OpenEngine::Servo,
+                    "legacy" => OpenEngine::Legacy,
+                    other => {
+                        return CommandOutput {
+                            text: format!(
+                                "Invalid --engine '{other}' (expected servo or legacy)\n"
+                            ),
+                            exit_code: 2,
+                        };
+                    }
+                };
+            }
+            "--tab" | "--metrics-json" | "--timeout-ms" => {
+                servo_args.push(args[i].clone());
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    servo_args.push(v.clone());
+                }
+            }
+            "--headless" | "--multiprocess" | "-M" => {
+                servo_args.push(args[i].clone());
+            }
+            "--width" | "-w" | "--height" | "-h" | "--allow-file-root" | "--screenshot"
+            | "--output" | "-o" | "--auto-close-ms" => {
+                servo_args.push(args[i].clone());
+                legacy_args.push(args[i].clone());
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    servo_args.push(v.clone());
+                    legacy_args.push(v.clone());
+                }
+            }
+            other if !other.starts_with('-') => {
+                servo_args.push(other.to_owned());
+                legacy_args.push(other.to_owned());
+            }
+            other => {
+                legacy_args.push(other.to_owned());
+            }
+        }
+        i += 1;
+    }
+
+    if engine == OpenEngine::Servo {
+        let Some(bin) = find_helix_servo_bin() else {
+            return CommandOutput {
+                text: String::from(
+                    "SERVO SHELL ERROR: helix-servo.exe not found. Build it with MSVC (`cargo +1.99.1-x86_64-pc-windows-msvc build --manifest-path crates/helix-servo-shell/Cargo.toml --features servo-engine --target x86_64-pc-windows-msvc`) or set HELIX_SERVO_BIN.\n",
+                ),
+                exit_code: 1,
+            };
+        };
+        return match std::process::Command::new(&bin).args(&servo_args).output() {
+            Ok(out) => {
+                let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                if !stderr.is_empty() {
+                    text.push_str(&stderr);
+                }
+                CommandOutput {
+                    text,
+                    exit_code: out.status.code().unwrap_or(1),
+                }
+            }
+            Err(err) => CommandOutput {
+                text: format!(
+                    "SERVO SHELL ERROR: failed to launch '{}': {err}\n",
+                    bin.display()
+                ),
+                exit_code: 1,
+            },
+        };
+    }
+
+    let cfg = match parse_window_or_nav_flags(&legacy_args, true) {
         Ok(c) => c,
         Err(msg) => {
             return CommandOutput {
