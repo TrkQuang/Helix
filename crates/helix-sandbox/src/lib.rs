@@ -3,8 +3,11 @@
 //! This is the **only** crate in the workspace permitted audited `unsafe` Win32 FFI
 //! (`unsafe_code = "deny"`, ADR-0040). All 18 other crates enforce `#![forbid(unsafe_code)]`.
 
+pub mod appcontainer;
 pub mod config;
 pub mod host;
+pub mod spawner;
+pub mod token_inspect;
 
 #[cfg(not(windows))]
 mod fallback;
@@ -22,7 +25,17 @@ pub use windows_sandbox::{
     query_current_process_memory, WindowsJobObject,
 };
 
+pub use appcontainer::{
+    AppContainerCapability, AppContainerError, AppContainerIdentity, AppContainerProfile,
+    AppContainerProfileConfig, DEFAULT_RENDERER_PROFILE_NAME,
+};
 pub use config::{
     ProcessMemorySnapshot, ProcessMitigationReport, SandboxConfig, SandboxEnforcementReport,
 };
 pub use host::RendererProcessHost;
+pub use spawner::{
+    AppContainerProcessSpawner, ContentProcessSpawnRequest, SpawnedSandboxedProcess,
+};
+pub use token_inspect::{
+    inspect_current_process_sandbox, inspect_process_sandbox, ProcessSandboxInspection,
+};

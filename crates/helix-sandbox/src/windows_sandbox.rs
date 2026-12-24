@@ -47,9 +47,16 @@ struct ChildProcessPolicy {
 /// RAII wrapper ensuring Win32 `HANDLE` values are always closed exactly once.
 pub struct OwnedHandle(HANDLE);
 
+// SAFETY: Win32 kernel handles (`HANDLE`) are opaque process-wide descriptors safe to send across threads.
+#[allow(unsafe_code)]
+unsafe impl Send for OwnedHandle {}
+// SAFETY: Shared references only expose immutable handle value for read/query syscalls.
+#[allow(unsafe_code)]
+unsafe impl Sync for OwnedHandle {}
+
 impl OwnedHandle {
     /// Wraps a non-null, non-invalid Win32 handle.
-    fn from_raw(h: HANDLE) -> Option<Self> {
+    pub(crate) fn from_raw(h: HANDLE) -> Option<Self> {
         if h.is_null() {
             None
         } else {
@@ -180,8 +187,15 @@ impl WindowsJobObject {
     /// # Errors
     /// Returns an error if `AssignProcessToJobObject` fails (e.g., incompatible parent job).
     pub fn assign_child(&self, child: &std::process::Child) -> Result<(), String> {
-        let proc_handle = child.as_raw_handle();
-        // SAFETY: `self.handle` is a valid Job handle and `proc_handle` belongs to live `child`.
+        self.assign_raw_handle(child.as_raw_handle())
+    }
+
+    /// Assigns a raw Win32 process handle into this Job Object.
+    ///
+    /// # Errors
+    /// Returns an error if `AssignProcessToJobObject` fails.
+    pub(crate) fn assign_raw_handle(&self, proc_handle: HANDLE) -> Result<(), String> {
+        // SAFETY: `self.handle` is a valid Job handle and `proc_handle` belongs to a live process.
         #[allow(unsafe_code)]
         let ok = unsafe { AssignProcessToJobObject(self.handle.as_raw(), proc_handle) };
         if ok == 0 {
@@ -278,7 +292,7 @@ pub fn query_child_process_memory(child: &std::process::Child) -> Option<Process
     query_handle_memory(child.as_raw_handle())
 }
 
-fn query_handle_memory(handle: HANDLE) -> Option<ProcessMemorySnapshot> {
+pub(crate) fn query_handle_memory(handle: HANDLE) -> Option<ProcessMemorySnapshot> {
     // SAFETY: Plain Win32 POD struct; `cb` initialized immediately below.
     #[allow(unsafe_code)]
     let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
