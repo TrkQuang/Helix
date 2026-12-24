@@ -36,4 +36,4 @@ pub use types::{
 pub use window::{is_servo_engine_compiled, run_servo_browser_window, run_servo_headless};
 
 #[cfg(feature = "servo-engine")]
-pub use engine::ServoShell;
+pub use engine::{run_content_process_entry, ServoShell};

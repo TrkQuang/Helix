@@ -40,6 +40,10 @@ pub struct ServoShellConfig {
     pub metrics_json_path: Option<PathBuf>,
     /// Enable Servo multiprocess mode (`-M`) when supported. Defaults to `false` (in-process threads).
     pub enable_multiprocess: bool,
+    /// Require Windows `AppContainer` sandboxing for multiprocess content processes (default `true`).
+    pub enable_sandbox: bool,
+    /// Explicit development/benchmark-only override disabling `AppContainer` under `-M`.
+    pub allow_unsandboxed_dev_only: bool,
     /// Browser-level navigation security policy.
     pub security_policy: SchemePolicy,
 }
@@ -57,6 +61,8 @@ impl Default for ServoShellConfig {
             screenshot_path: None,
             metrics_json_path: None,
             enable_multiprocess: false,
+            enable_sandbox: true,
+            allow_unsandboxed_dev_only: false,
             security_policy: SchemePolicy::browser_default(),
         }
     }

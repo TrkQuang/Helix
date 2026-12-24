@@ -5,12 +5,20 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use dpi::PhysicalSize;
+use helix_core::OriginGenerator;
+use helix_sandbox::{
+    apply_renderer_self_hardening, AppContainerProcessSpawner, AppContainerProfile,
+    AppContainerProfileConfig, ContentProcessSpawnRequest, SandboxConfig, SpawnedSandboxedProcess,
+};
+use helix_security::RendererCapabilities;
 use servo::{
     Code, ConsoleLogLevel, Cursor, DeviceIntPoint, DeviceIntRect, DeviceIntSize, DevicePoint,
     EventLoopWaker, InputEvent, Key, KeyState, LoadStatus, Location, Modifiers, MouseButton,
@@ -280,6 +288,195 @@ fn ensure_crypto_provider() {
     });
 }
 
+/// Entry point invoked inside a Servo multiprocess `--content-process <token>` child.
+///
+/// Applies Windows process-level self-hardening (`ProcessStrictHandleCheckPolicy`,
+/// `ProcessChildProcessPolicy`) before initializing `SpiderMonkey` or handling untrusted web content.
+pub fn run_content_process_entry(token: String) {
+    ensure_crypto_provider();
+    let _mitigations = apply_renderer_self_hardening();
+    // Inside a zero-capability AppContainer, global `\\.\pipe\` creation is denied;
+    // route newly created pipes to the kernel-isolated `\\.\pipe\LOCAL\` namespace
+    // while keeping `IpcSender::connect(token)` pointed at the Browser's bootstrap pipe.
+    #[cfg(windows)]
+    ipc_channel::set_windows_use_local_pipe_namespace(true);
+    servo::run_content_process(token);
+}
+
+#[derive(Default)]
+struct SpawnedChildrenTracker {
+    appcontainer_sid: Option<String>,
+    live_pids: Vec<u32>,
+    verified_count: usize,
+    spawned_count: usize,
+}
+
+fn global_tracker() -> &'static Arc<Mutex<SpawnedChildrenTracker>> {
+    static TRACKER: OnceLock<Arc<Mutex<SpawnedChildrenTracker>>> = OnceLock::new();
+    TRACKER.get_or_init(|| Arc::new(Mutex::new(SpawnedChildrenTracker::default())))
+}
+
+struct HelixSandboxedHandle {
+    inner: SpawnedSandboxedProcess,
+    tracker: Arc<Mutex<SpawnedChildrenTracker>>,
+}
+
+impl servo_constellation::SandboxedProcessHandle for HelixSandboxedHandle {
+    fn pid(&self) -> u32 {
+        self.inner.pid()
+    }
+
+    fn wait(&mut self) {
+        let pid = self.inner.pid();
+        let _ = self.inner.wait();
+        if let Ok(mut tr) = self.tracker.lock() {
+            tr.live_pids.retain(|&p| p != pid);
+        }
+    }
+
+    fn terminate(&mut self) {
+        let pid = self.inner.pid();
+        self.inner.terminate(1);
+        if let Ok(mut tr) = self.tracker.lock() {
+            tr.live_pids.retain(|&p| p != pid);
+        }
+    }
+}
+
+struct HelixAppContainerSpawner {
+    profile: AppContainerProfile,
+    scoped_local_app_data: PathBuf,
+    scoped_temp_dir: PathBuf,
+    tracker: Arc<Mutex<SpawnedChildrenTracker>>,
+}
+
+impl servo_constellation::ContentProcessSpawner for HelixAppContainerSpawner {
+    fn spawn(
+        &self,
+        spec: &servo_constellation::ContentProcessLaunchSpec,
+    ) -> Result<Box<dyn servo_constellation::SandboxedProcessHandle>, String> {
+        let mut env: Vec<(OsString, OsString)> = vec![
+            (
+                OsString::from("SystemRoot"),
+                std::env::var_os("SystemRoot").unwrap_or_else(|| OsString::from(r"C:\Windows")),
+            ),
+            (
+                OsString::from("WINDIR"),
+                std::env::var_os("WINDIR").unwrap_or_else(|| OsString::from(r"C:\Windows")),
+            ),
+            (
+                OsString::from("LOCALAPPDATA"),
+                self.scoped_local_app_data.clone().into_os_string(),
+            ),
+            (
+                OsString::from("TEMP"),
+                self.scoped_temp_dir.clone().into_os_string(),
+            ),
+            (
+                OsString::from("TMP"),
+                self.scoped_temp_dir.clone().into_os_string(),
+            ),
+        ];
+        for (k, v) in &spec.env {
+            env.push((k.clone(), v.clone()));
+        }
+
+        let mut gen = OriginGenerator::new();
+        let origin = gen.new_opaque();
+        let sb_cfg = SandboxConfig::web_renderer(RendererCapabilities::web_renderer(origin));
+        let req = ContentProcessSpawnRequest {
+            executable: spec.executable.clone(),
+            args: spec.args.clone(),
+            env,
+            working_dir: None,
+            inherited_handles: Vec::new(),
+            sandbox_config: sb_cfg,
+        };
+
+        let mut child = AppContainerProcessSpawner::spawn(&self.profile, &req)
+            .map_err(|e| format!("AppContainer spawn failed: {e}"))?;
+
+        // Fail-closed kernel token verification immediately after launch.
+        let insp = match child.inspect_sandbox() {
+            Ok(i) => i,
+            Err(e) => {
+                child.terminate(1);
+                return Err(format!("AppContainer token inspection failed: {e}"));
+            }
+        };
+        let expected_sid = self.profile.identity().sid_string.as_str();
+        if !insp.is_app_container
+            || insp.app_container_sid.as_deref() != Some(expected_sid)
+            || insp.integrity_level_rid != 0x1000
+            || !insp.capability_sids.is_empty()
+            || !insp.in_job_object
+        {
+            child.terminate(1);
+            return Err(format!(
+                "AppContainer verification failed (is_ac={}, sid={:?}, il=0x{:x}, caps={}, in_job={})",
+                insp.is_app_container,
+                insp.app_container_sid,
+                insp.integrity_level_rid,
+                insp.capability_sids.len(),
+                insp.in_job_object
+            ));
+        }
+
+        if let Ok(mut tr) = self.tracker.lock() {
+            tr.appcontainer_sid = Some(expected_sid.to_owned());
+            tr.live_pids.push(child.pid());
+            tr.verified_count += 1;
+            tr.spawned_count += 1;
+        }
+
+        Ok(Box::new(HelixSandboxedHandle {
+            inner: child,
+            tracker: Arc::clone(&self.tracker),
+        }))
+    }
+}
+
+fn configure_windows_appcontainer_spawner() -> Result<(), ServoShellError> {
+    let profile_cfg = AppContainerProfileConfig::helix_renderer();
+    let scoped_local_app_data = profile_cfg
+        .scoped_temp_dir
+        .as_ref()
+        .and_then(|p| p.parent())
+        .map_or_else(std::env::temp_dir, PathBuf::from);
+    let profile = AppContainerProfile::ensure(profile_cfg)
+        .map_err(|e| ServoShellError::WindowInit(format!("AppContainerProfile::ensure: {e}")))?;
+    let (temp_opt, _cache_opt) = profile
+        .prepare_scoped_directories()
+        .map_err(|e| ServoShellError::WindowInit(format!("prepare_scoped_directories: {e}")))?;
+    let scoped_temp_dir = temp_opt.unwrap_or_else(|| scoped_local_app_data.join("temp"));
+
+    let exe_path = std::env::current_exe()
+        .map_err(|e| ServoShellError::WindowInit(format!("current_exe: {e}")))?;
+    profile
+        .grant_executable_read_access(&exe_path)
+        .map_err(|e| ServoShellError::WindowInit(format!("grant_executable_read_access: {e}")))?;
+
+    #[cfg(windows)]
+    ipc_channel::set_windows_pipe_appcontainer_sid(Some(profile.identity().sid_string.clone()))
+        .map_err(|e| ServoShellError::WindowInit(format!("ipc pipe SID config: {e}")))?;
+
+    let tracker = Arc::clone(global_tracker());
+    if let Ok(mut tr) = tracker.lock() {
+        tr.appcontainer_sid = Some(profile.identity().sid_string.clone());
+    }
+
+    if !servo_constellation::has_content_process_spawner() {
+        let spawner = Arc::new(HelixAppContainerSpawner {
+            profile,
+            scoped_local_app_data,
+            scoped_temp_dir,
+            tracker,
+        });
+        let _ = servo_constellation::set_content_process_spawner(spawner);
+    }
+    Ok(())
+}
+
 /// High-level Helix browser shell owning one `Servo` instance, one shared
 /// `SoftwareRenderingContext`, and all per-tab `WebView` handles.
 pub struct ServoShell {
@@ -299,6 +496,7 @@ pub struct ServoShell {
     frames_presented: u64,
     first_render_ms: Cell<Option<u64>>,
     multiprocess_enabled: bool,
+    sandbox_enabled: bool,
     shut_down: bool,
 }
 
@@ -306,7 +504,8 @@ impl ServoShell {
     /// Initializes one `Servo` instance and one shared `SoftwareRenderingContext`.
     ///
     /// # Errors
-    /// Returns [`ServoShellError::WindowInit`] if the shared software rendering context fails.
+    /// Returns [`ServoShellError::WindowInit`] if the shared software rendering context
+    /// or mandatory Windows `AppContainer` sandbox initialization fails.
     pub fn new(
         config: &ServoShellConfig,
         content_width: u32,
@@ -314,6 +513,17 @@ impl ServoShell {
         wake_callback: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Result<Self, ServoShellError> {
         ensure_crypto_provider();
+
+        let sandbox_enabled = config.enable_multiprocess && !config.allow_unsandboxed_dev_only;
+        if config.enable_multiprocess && !config.enable_sandbox && !config.allow_unsandboxed_dev_only
+        {
+            return Err(ServoShellError::WindowInit(String::from(
+                "refusing unsandboxed multiprocess launch without --no-sandbox-dev-only",
+            )));
+        }
+        if sandbox_enabled {
+            configure_windows_appcontainer_spawner()?;
+        }
 
         let safe_size = PhysicalSize::new(content_width.max(1), content_height.max(1));
         let rc = Rc::new(SoftwareRenderingContext::new(safe_size).map_err(|e| {
@@ -324,8 +534,12 @@ impl ServoShell {
         let woke = Arc::new(AtomicBool::new(false));
         let waker = SignalWaker::new(Arc::clone(&woke), wake_callback);
 
+        // NOTE: Keep Servo's built-in `sandbox = false` because Servo 0.9.0's `gaol` path panics
+        // on Windows. Helix enforces Windows AppContainer via `HelixAppContainerSpawner` and
+        // child-side `apply_renderer_self_hardening()` before `servo::run_content_process()`.
         let opts = servo::Opts {
             multiprocess: config.enable_multiprocess,
+            sandbox: false,
             ..servo::Opts::default()
         };
 
@@ -372,6 +586,7 @@ impl ServoShell {
             frames_presented: 0,
             first_render_ms: Cell::new(None),
             multiprocess_enabled: config.enable_multiprocess,
+            sandbox_enabled,
             shut_down: false,
         })
     }
@@ -851,12 +1066,31 @@ impl ServoShell {
 
     /// Captures a point-in-time resource & memory observability snapshot.
     pub fn snapshot_metrics(&self) -> ShellMetricsSnapshot {
+        let (pids, verified, sid) = if self.sandbox_enabled {
+            global_tracker().lock().map_or_else(
+                |_| (Vec::new(), 0, None),
+                |tr| {
+                    (
+                        tr.live_pids.clone(),
+                        tr.verified_count,
+                        tr.appcontainer_sid.clone(),
+                    )
+                },
+            )
+        } else {
+            (Vec::new(), 0, None)
+        };
+        let proc_count = if self.sandbox_enabled {
+            pids.len()
+        } else {
+            usize::from(self.multiprocess_enabled) * self.webviews.len()
+        };
         let mut snap = ShellMetricsSnapshot {
             gpu_memory_bytes: None,
             gpu_memory_note: String::from("software-gl-readback (no dedicated VRAM allocation)"),
             webview_count: self.webviews.len(),
             tab_count: self.tabs.len(),
-            content_process_count: usize::from(self.multiprocess_enabled) * self.webviews.len(),
+            content_process_count: proc_count,
             rendering_context_count: usize::from(self.rendering_context.is_some()),
             image_cache_bytes: None,
             first_render_ms: self.first_render_ms.get(),
@@ -864,6 +1098,10 @@ impl ServoShell {
             tabs_created: self.tabs.total_created(),
             tabs_closed: self.tabs.total_closed(),
             multiprocess_enabled: self.multiprocess_enabled,
+            sandbox_enabled: self.sandbox_enabled,
+            content_process_pids: pids,
+            sandbox_verified_count: verified,
+            appcontainer_sid: sid,
             ..ShellMetricsSnapshot::default()
         };
         snap.sample_current_process();
