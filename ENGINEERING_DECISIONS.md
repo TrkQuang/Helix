@@ -631,3 +631,12 @@ Each significant architectural decision is recorded using the standard template 
   - Official Servo Windows zip ships `275.88 MB` (>130 MB FFmpeg/GStreamer DLLs + EOL OpenSSL 1.1.x); Phase 13 must trim optional media features or replace the GStreamer bundle cleanly.
   - Upstream `servo` LTS APIs still evolve between major versions, requiring disciplined upgrade checkpoints.
 - **Revisit / Fallback Trigger**: If Phase 13.0 fails to build cleanly with MSVC+LLVM on Windows or fails to stay within `1.5×` Brave's 10-tab Private Commit (`<= 800 MB`) in single-shared-GPU mode, re-evaluate Option C (`Stylo` + `Taffy` + `html5ever` + selective crates) via a new ADR.
+
+---
+
+## ADR-0042: `helix-servo-shell` Isolation Layer & Shared `SoftwareRenderingContext` Strategy (Phase 13.1)
+
+- **Date**: `2026-12-24`
+- **Status**: Accepted
+- **Full Decision Record**: [docs/PHASE-13.1/ADR-0042-SERVO-SHELL-INTEGRATION.md](docs/PHASE-13.1/ADR-0042-SERVO-SHELL-INTEGRATION.md) and [docs/PHASE-13.1/ARCHITECTURE.md](docs/PHASE-13.1/ARCHITECTURE.md).
+- **Summary**: Isolates pinned `servo = "=0.9.0"` (`default-features = false`, `aws-lc-rs`, `bundled`, `js_jit`, `harfrust`, zero GStreamer/OpenSSL 1.1.x) behind optional Cargo feature `servo-engine` in new `#![forbid(unsafe_code)]` crate `crates/helix-servo-shell`. Uses **one** shared `Rc<SoftwareRenderingContext>` across all `WebView` tabs, composited cleanly beneath Helix's owned `chrome_ui` inside a single `winit 0.30` / `softbuffer` window (avoiding `HWND` swapchain collision and avoiding `surfman::declare_surfman!()` unsafe statics). Preserves all 19 existing Helix crates and `--engine legacy` during Phase 13.1; `G7` (Windows `AppContainer`) remains explicitly open for Phase 13.2.
