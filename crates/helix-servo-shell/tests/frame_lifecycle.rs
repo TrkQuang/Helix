@@ -1,7 +1,7 @@
 //! Phase 13.5 Milestone 13.5.1: Frame Lifecycle & Rendering Synchronization tests.
 //!
 //! Covers pure `FrameLifecycleState` state-machine transitions AND live Servo `0.9.0`
-//! multiprocess (`-M`) AppContainer synchronized screenshot captures against local HTTP fixtures,
+//! multiprocess (`-M`) `AppContainer` synchronized screenshot captures against local HTTP fixtures,
 //! including external CSS + PNG decoding, dynamic DOM mutation, rapid navigation superseding,
 //! multi-tab shared-context bleed isolation, and a 100-iteration screenshot/navigation stress loop.
 
@@ -210,7 +210,11 @@ mod live_sync {
             enc.set_color(png::ColorType::Rgba);
             enc.set_depth(png::BitDepth::Eight);
             let mut writer = enc.write_header().expect("png header");
-            let px: Vec<u8> = [r, g, b, 255].into_iter().cycle().take(64 * 64 * 4).collect();
+            let px: Vec<u8> = [r, g, b, 255]
+                .into_iter()
+                .cycle()
+                .take(64 * 64 * 4)
+                .collect();
             writer.write_image_data(&px).expect("png data");
         }
         buf
@@ -263,6 +267,7 @@ mod live_sync {
     /// Single in-process `ServoShell` test because Servo `0.9.0`'s `Opts` singleton can only be
     /// initialized once per OS process (`servo-config-0.9.0/opts.rs:279`).
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn live_servo_frame_sync_and_100_iteration_stress() {
         let green_png = Arc::new(solid_png(16, 185, 129));
         let gp = Arc::clone(&green_png);
@@ -314,7 +319,9 @@ mod live_sync {
         let mut shell = make_shell();
 
         // 1. External CSS + PNG image decoding with zero sleep.
-        let t1 = shell.open_tab(&format!("{base}/static"), true).expect("open static");
+        let t1 = shell
+            .open_tab(&format!("{base}/static"), true)
+            .expect("open static");
         let cap1 = shell
             .capture_active_screenshot(Duration::from_secs(10))
             .expect("capture static");
@@ -340,7 +347,9 @@ mod live_sync {
         );
 
         // 2. Dynamic onload DOM mutation committed before capture.
-        shell.navigate(t1, &format!("{base}/dynamic")).expect("nav dynamic");
+        shell
+            .navigate(t1, &format!("{base}/dynamic"))
+            .expect("nav dynamic");
         let cap2 = shell
             .capture_active_screenshot(Duration::from_secs(10))
             .expect("capture dynamic");
@@ -356,8 +365,12 @@ mod live_sync {
         //    strictly matches whichever URL Servo actually committed (never white or stale
         //    `/dynamic`), then perform sequential navigation to `/blue`.
         shell.navigate(t1, &format!("{base}/red")).expect("nav red");
-        shell.navigate(t1, &format!("{base}/green")).expect("nav green");
-        shell.navigate(t1, &format!("{base}/blue")).expect("nav blue");
+        shell
+            .navigate(t1, &format!("{base}/green"))
+            .expect("nav green");
+        shell
+            .navigate(t1, &format!("{base}/blue"))
+            .expect("nav blue");
         let _ = shell.poll();
         let cap3 = shell
             .capture_active_screenshot(Duration::from_secs(10))
@@ -382,7 +395,9 @@ mod live_sync {
             assert!(rb > 180 && rr < 80, "url=/blue mismatch: {rapid_px:?}");
         }
         // Now verify `/blue` explicitly after previous nav settled.
-        shell.navigate(t1, &format!("{base}/blue")).expect("nav blue settled");
+        shell
+            .navigate(t1, &format!("{base}/blue"))
+            .expect("nav blue settled");
         wait_for_load_url(&mut shell, t1, "/blue", Duration::from_secs(10));
         let cap3b = shell
             .capture_active_screenshot(Duration::from_secs(10))
@@ -394,15 +409,22 @@ mod live_sync {
         );
 
         // 4. Multi-tab switch on single shared RenderingContext (zero pixel bleed).
-        let t_red = shell.open_tab(&format!("{base}/red"), false).expect("tab red");
-        let t_green = shell.open_tab(&format!("{base}/green"), false).expect("tab green");
+        let t_red = shell
+            .open_tab(&format!("{base}/red"), false)
+            .expect("tab red");
+        let t_green = shell
+            .open_tab(&format!("{base}/green"), false)
+            .expect("tab green");
         let _ = shell.select_tab(t_red, false);
         wait_for_load_url(&mut shell, t_red, "/red", Duration::from_secs(10));
         let cap_r = shell
             .capture_active_screenshot(Duration::from_secs(10))
             .expect("cap red");
         let px_r = sample_rgb(&cap_r.rgba, cap_r.width, cap_r.height, 160, 80);
-        assert!(px_r.0 > 180 && px_r.1 < 80, "expected red tab, got {px_r:?}");
+        assert!(
+            px_r.0 > 180 && px_r.1 < 80,
+            "expected red tab, got {px_r:?}"
+        );
 
         let _ = shell.select_tab(t_green, false);
         wait_for_load_url(&mut shell, t_green, "/green", Duration::from_secs(10));
@@ -410,7 +432,10 @@ mod live_sync {
             .capture_active_screenshot(Duration::from_secs(10))
             .expect("cap green");
         let px_g = sample_rgb(&cap_g.rgba, cap_g.width, cap_g.height, 160, 80);
-        assert!(px_g.1 > 140 && px_g.0 < 80, "expected green tab, got {px_g:?}");
+        assert!(
+            px_g.1 > 140 && px_g.0 < 80,
+            "expected green tab, got {px_g:?}"
+        );
 
         // Close auxiliary tabs before 100-iteration stress test on `t1`.
         let _ = shell.close_tab(t_red);
@@ -448,9 +473,17 @@ mod live_sync {
             let db = i32::from(b).abs_diff(i32::from(eb));
             if dr > 12 || dg > 12 || db > 12 {
                 let t = shell.tabs.get(t1).unwrap();
-                let nonwhite = cap.rgba.chunks_exact(4).filter(|p| p[0] < 250 || p[1] < 250 || p[2] < 250).count();
+                let nonwhite = cap
+                    .rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[0] < 250 || p[1] < 250 || p[2] < 250)
+                    .count();
                 let dump_path = std::env::temp_dir().join(format!("helix-iter-{i}-mismatch.png"));
-                let _ = helix_servo_shell::chrome::write_png_rgba(&dump_path, cap.width, cap.height, &cap.rgba);
+                let _ = helix_servo_shell::chrome::write_png_rgba(
+                    &dump_path, cap.width, cap.height, &cap.rgba,
+                );
                 eprintln!(
                     "MISMATCH iter={i} expected={hex}({er},{eg},{eb}) got=({r},{g},{b}) nonwhite={nonwhite} dump={} url={} cap_ms={} src={}",
                     dump_path.display(), t.nav.url, cap.capture_ms, cap.source
@@ -476,7 +509,8 @@ mod live_sync {
     fn cli_multiprocess_appcontainer_synchronized_screenshot() {
         let green_png = Arc::new(solid_png(16, 185, 129));
         let gp = Arc::clone(&green_png);
-        let srv = TestHttpServer::start(Arc::new(move |path| match path {
+        let srv = TestHttpServer::start(Arc::new(move |path| {
+            match path {
             "/style.css" => (
                 "text/css; charset=utf-8",
                 b"html,body{margin:0;padding:0;background:#1e40af;width:100%;height:100%;}img{position:fixed;left:0;top:0;width:128px;height:128px;}".to_vec(),
@@ -487,12 +521,11 @@ mod live_sync {
                 b"<!doctype html><html><head><link rel=\"stylesheet\" href=\"/style.css\"></head><body><img src=\"/badge.png\"><script>window.addEventListener('load',function(){document.body.style.background='#dc2626';});</script></body></html>".to_vec(),
             ),
             _ => ("text/plain", b"not found".to_vec()),
+        }
         }));
         let url = format!("http://127.0.0.1:{}/", srv.port);
-        let out_png = std::env::temp_dir().join(format!(
-            "helix-p135-ac-sync-{}.png",
-            std::process::id()
-        ));
+        let out_png =
+            std::env::temp_dir().join(format!("helix-p135-ac-sync-{}.png", std::process::id()));
         let _ = std::fs::remove_file(&out_png);
 
         let exe = std::path::PathBuf::from(env!("CARGO_BIN_EXE_helix-servo"));

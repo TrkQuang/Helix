@@ -16,7 +16,11 @@ mod wpt_suite {
     use std::thread;
     use std::time::Duration;
 
-    type Handler = Arc<dyn Fn(&str, &str, &str) -> (u16, String, Vec<(&'static str, String)>, String) + Send + Sync>;
+    type Handler = Arc<
+        dyn Fn(&str, &str, &str) -> (u16, String, Vec<(&'static str, String)>, String)
+            + Send
+            + Sync,
+    >;
 
     struct HttpSrv {
         port: u16,
@@ -37,6 +41,7 @@ mod wpt_suite {
                         Ok((mut st, _)) => {
                             let h = Arc::clone(&handler);
                             thread::spawn(move || {
+                                let _ = st.set_nonblocking(false);
                                 let _ = st.set_read_timeout(Some(Duration::from_secs(2)));
                                 let mut buf = [0_u8; 8192];
                                 let Ok(n) = st.read(&mut buf) else { return };
@@ -309,6 +314,7 @@ mod wpt_suite {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn wpt_cors_csp_and_referrer_enforcement() {
         let seen_preflight = Arc::new(AtomicBool::new(false));
         let seen_pf_bg = Arc::clone(&seen_preflight);
@@ -337,7 +343,12 @@ mod wpt_suite {
                 );
             }
             match path {
-                "/no-cors" => (200, String::from("text/plain"), vec![], String::from("SECRET")),
+                "/no-cors" => (
+                    200,
+                    String::from("text/plain"),
+                    vec![],
+                    String::from("SECRET"),
+                ),
                 "/allow-cors" => (
                     200,
                     String::from("text/plain"),
@@ -395,7 +406,10 @@ mod wpt_suite {
         assert!(probe.contains("\"noCorsBlocked\":true"), "{probe}");
         assert!(probe.contains("\"allowCorsText\":\"OPEN\""), "{probe}");
         assert!(probe.contains("\"preflightText\":\"PF_OK\""), "{probe}");
-        assert!(seen_preflight.load(Ordering::Relaxed), "CORS preflight OPTIONS not sent");
+        assert!(
+            seen_preflight.load(Ordering::Relaxed),
+            "CORS preflight OPTIONS not sent"
+        );
         assert!(
             last_referer.lock().expect("lock").is_empty(),
             "Referrer-Policy: no-referrer leaked Referer header"
@@ -404,7 +418,10 @@ mod wpt_suite {
         let csp_url = format!("http://127.0.0.1:{}/csp", main.port);
         let csp_probe = run_probe(&csp_url, "String(!!window.__cspInlineRan)", "1000");
         println!("WPT_RESULT[CSP]={csp_probe}");
-        assert!(csp_probe.contains("PROBE_JSON=false"), "CSP script-src 'none' failed: {csp_probe}");
+        assert!(
+            csp_probe.contains("PROBE_JSON=false"),
+            "CSP script-src 'none' failed: {csp_probe}"
+        );
     }
 
     #[test]

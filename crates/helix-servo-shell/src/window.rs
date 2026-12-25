@@ -901,7 +901,48 @@ mod imp {
         }
     }
 
-    #[allow(clippy::needless_pass_by_value)]
+    fn save_headless_screenshot(
+        shell: &mut ServoShell,
+        config: &ServoShellConfig,
+    ) -> Result<Option<PathBuf>, ServoShellError> {
+        let Some(ref path) = config.screenshot_path else {
+            return Ok(None);
+        };
+        let active_is_internal = shell
+            .tabs
+            .active_tab()
+            .is_none_or(|t| t.nav.is_internal_page);
+        if active_is_internal {
+            return Ok(None);
+        }
+        let cap_timeout = Duration::from_millis(config.load_timeout_ms.clamp(5_000, 20_000));
+        match shell.capture_active_screenshot(cap_timeout) {
+            Ok(cap) => {
+                write_png_rgba(path, cap.width, cap.height, &cap.rgba)
+                    .map_err(ServoShellError::Io)?;
+                let fstate = shell
+                    .tabs
+                    .active_tab()
+                    .map_or("unknown", |t| t.frame_state.label());
+                println!(
+                    "SCREENSHOT_META={{\"source\":\"{}\",\"capture_ms\":{},\"width\":{},\"height\":{},\"navigation_generation\":{},\"frame_state\":\"{}\"}}",
+                    cap.source,
+                    cap.capture_ms,
+                    cap.width,
+                    cap.height,
+                    cap.navigation_generation,
+                    fstate
+                );
+                Ok(Some(path.clone()))
+            }
+            Err(err) => {
+                println!("SCREENSHOT_ERR={err}");
+                Err(err)
+            }
+        }
+    }
+
+    #[allow(clippy::needless_pass_by_value, clippy::too_many_lines)]
     pub fn run_headless(config: ServoShellConfig) -> Result<ShellRunReport, ServoShellError> {
         let launch_start = Instant::now();
         let content_h = config
@@ -978,41 +1019,13 @@ mod imp {
         // Allow optional SPA hydration / probe settle window before synchronized capture.
         settle_and_probe(&mut shell, start, &config);
 
-        let mut screenshot_saved = None;
-        if let Some(ref path) = config.screenshot_path {
-            let active_is_internal = shell
-                .tabs
-                .active_tab()
-                .is_none_or(|t| t.nav.is_internal_page);
-            if !active_is_internal {
-                let cap_timeout = Duration::from_millis(config.load_timeout_ms.clamp(5_000, 20_000));
-                match shell.capture_active_screenshot(cap_timeout) {
-                    Ok(cap) => {
-                        write_png_rgba(path, cap.width, cap.height, &cap.rgba)
-                            .map_err(ServoShellError::Io)?;
-                        let fstate = shell
-                            .tabs
-                            .active_tab()
-                            .map_or("unknown", |t| t.frame_state.label());
-                        println!(
-                            "SCREENSHOT_META={{\"source\":\"{}\",\"capture_ms\":{},\"width\":{},\"height\":{},\"navigation_generation\":{},\"frame_state\":\"{}\"}}",
-                            cap.source,
-                            cap.capture_ms,
-                            cap.width,
-                            cap.height,
-                            cap.navigation_generation,
-                            fstate
-                        );
-                        screenshot_saved = Some(path.clone());
-                    }
-                    Err(err) => {
-                        println!("SCREENSHOT_ERR={err}");
-                        shell.shutdown();
-                        return Err(err);
-                    }
-                }
+        let screenshot_saved = match save_headless_screenshot(&mut shell, &config) {
+            Ok(saved) => saved,
+            Err(err) => {
+                shell.shutdown();
+                return Err(err);
             }
-        }
+        };
 
         if config.lifecycle_test {
             run_lifecycle_checkpoints(&mut shell, launch_start, config.enable_multiprocess);

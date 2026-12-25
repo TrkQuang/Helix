@@ -168,9 +168,9 @@ impl WebViewDelegate for HelixWebViewDelegate {
                 }
             };
             st.push_event(ServoTabEvent::LoadStatusChanged {
-                    tab_id,
-                    status: mapped,
-                });
+                tab_id,
+                status: mapped,
+            });
         }
     }
 
@@ -244,10 +244,10 @@ impl WebViewDelegate for HelixWebViewDelegate {
                 request.deny();
                 let mut st = self.state.borrow_mut();
                 st.push_event(ServoTabEvent::NavigationDenied {
-                        tab_id,
-                        url: raw_url,
-                        reason,
-                    });
+                    tab_id,
+                    url: raw_url,
+                    reason,
+                });
             }
         }
     }
@@ -593,7 +593,9 @@ impl ServoShell {
         ensure_crypto_provider();
 
         let sandbox_enabled = config.enable_multiprocess && !config.allow_unsandboxed_dev_only;
-        if config.enable_multiprocess && !config.enable_sandbox && !config.allow_unsandboxed_dev_only
+        if config.enable_multiprocess
+            && !config.enable_sandbox
+            && !config.allow_unsandboxed_dev_only
         {
             return Err(ServoShellError::WindowInit(String::from(
                 "refusing unsandboxed multiprocess launch without --no-sandbox-dev-only",
@@ -996,12 +998,12 @@ impl ServoShell {
                 .webview_to_tab
                 .insert(wv.id(), new_id);
             self.webviews.insert(new_id, wv);
-            self.delegate_state.borrow_mut().push_event(
-                ServoTabEvent::NewTabRequested {
+            self.delegate_state
+                .borrow_mut()
+                .push_event(ServoTabEvent::NewTabRequested {
                     parent_tab_id: parent_id,
                     url: Some(init_url),
-                },
-            );
+                });
             self.sync_active_webview_visibility();
         }
 
@@ -1074,8 +1076,10 @@ impl ServoShell {
         {
             return false;
         }
-        let (Some(wv), Some(rc)) = (self.webviews.get(&active_id), self.rendering_context.as_ref())
-        else {
+        let (Some(wv), Some(rc)) = (
+            self.webviews.get(&active_id),
+            self.rendering_context.as_ref(),
+        ) else {
             return false;
         };
         let _ = rc.make_current();
@@ -1122,46 +1126,7 @@ impl ServoShell {
         };
 
         let start = Instant::now();
-        // Wait for the active navigation pipeline to finish loading before issuing
-        // `take_screenshot`, preventing Servo from capturing the previous pipeline's
-        // already-complete document during a rapid `navigate()` -> `capture()` sequence.
-        while start.elapsed() < timeout {
-            let tab_loading = self
-                .tabs
-                .get(start_tab_id)
-                .is_some_and(|t| t.nav.load_status.is_loading());
-            let is_failed = self
-                .tabs
-                .get(start_tab_id)
-                .is_some_and(|t| matches!(t.nav.load_status, TabLoadStatus::Failed(_)));
-            let wv_loading = self
-                .webviews
-                .get(&start_tab_id)
-                .is_some_and(|wv| !matches!(wv.load_status(), LoadStatus::Complete));
-            if is_failed || (!tab_loading && !wv_loading) {
-                break;
-            }
-            let _ = self.poll();
-            let Some(tab) = self.tabs.get(start_tab_id) else {
-                return Err(ServoShellError::TabNotFound(start_tab_id));
-            };
-            if tab.destroyed || tab.frame_state == FrameLifecycleState::Crashed {
-                return Err(ServoShellError::Render(format!(
-                    "tab {start_tab_id} closed or crashed while loading"
-                )));
-            }
-            if tab.navigation_generation != start_gen {
-                return Err(ServoShellError::Render(format!(
-                    "navigation superseded while loading (expected gen {start_gen}, now {})",
-                    tab.navigation_generation
-                )));
-            }
-            if self.delegate_state.borrow().frame_ready_dirty {
-                let _ = self.paint_active_only();
-            } else {
-                std::thread::sleep(std::time::Duration::from_millis(8));
-            }
-        }
+        self.wait_for_active_load(start_tab_id, start_gen, start, timeout)?;
 
         let result_slot: Rc<
             RefCell<Option<Result<servo::RgbaImage, servo::ScreenshotCaptureError>>>,
@@ -1210,28 +1175,7 @@ impl ServoShell {
             }
 
             if let Some(res) = result_slot.borrow_mut().take() {
-                return match res {
-                    Ok(img) => {
-                        let (w, h) = img.dimensions();
-                        self.tabs.mark_frame_presented(start_tab_id);
-                        self.frames_presented += 1;
-                        if self.first_render_ms.get().is_none() {
-                            self.first_render_ms
-                                .set(Some(self.launch_start.elapsed().as_millis() as u64));
-                        }
-                        Ok(CapturedScreenshot {
-                            width: w,
-                            height: h,
-                            rgba: img.into_raw(),
-                            navigation_generation: start_gen,
-                            capture_ms: start.elapsed().as_millis() as u64,
-                            source: "servo_take_screenshot",
-                        })
-                    }
-                    Err(err) => Err(ServoShellError::Render(format!(
-                        "take_screenshot failed: {err:?}"
-                    ))),
-                };
+                return self.finalize_take_screenshot(start_tab_id, start_gen, start, res);
             }
 
             let periodic_pump = start.elapsed() >= std::time::Duration::from_millis(250)
@@ -1269,6 +1213,84 @@ impl ServoShell {
             "screenshot timed out after {}ms (tab={start_tab_id}, gen={start_gen}, committed={has_committed_frame})",
             timeout.as_millis()
         )))
+    }
+
+    fn finalize_take_screenshot(
+        &mut self,
+        start_tab_id: ServoTabId,
+        start_gen: u64,
+        start: Instant,
+        res: Result<servo::RgbaImage, servo::ScreenshotCaptureError>,
+    ) -> Result<CapturedScreenshot, ServoShellError> {
+        match res {
+            Ok(img) => {
+                let (w, h) = img.dimensions();
+                self.tabs.mark_frame_presented(start_tab_id);
+                self.frames_presented += 1;
+                if self.first_render_ms.get().is_none() {
+                    self.first_render_ms
+                        .set(Some(self.launch_start.elapsed().as_millis() as u64));
+                }
+                Ok(CapturedScreenshot {
+                    width: w,
+                    height: h,
+                    rgba: img.into_raw(),
+                    navigation_generation: start_gen,
+                    capture_ms: start.elapsed().as_millis() as u64,
+                    source: "servo_take_screenshot",
+                })
+            }
+            Err(err) => Err(ServoShellError::Render(format!(
+                "take_screenshot failed: {err:?}"
+            ))),
+        }
+    }
+
+    fn wait_for_active_load(
+        &mut self,
+        start_tab_id: ServoTabId,
+        start_gen: u64,
+        start: Instant,
+        timeout: std::time::Duration,
+    ) -> Result<(), ServoShellError> {
+        while start.elapsed() < timeout {
+            let tab_loading = self
+                .tabs
+                .get(start_tab_id)
+                .is_some_and(|t| t.nav.load_status.is_loading());
+            let is_failed = self
+                .tabs
+                .get(start_tab_id)
+                .is_some_and(|t| matches!(t.nav.load_status, TabLoadStatus::Failed(_)));
+            let wv_loading = self
+                .webviews
+                .get(&start_tab_id)
+                .is_some_and(|wv| !matches!(wv.load_status(), LoadStatus::Complete));
+            if is_failed || (!tab_loading && !wv_loading) {
+                break;
+            }
+            let _ = self.poll();
+            let Some(tab) = self.tabs.get(start_tab_id) else {
+                return Err(ServoShellError::TabNotFound(start_tab_id));
+            };
+            if tab.destroyed || tab.frame_state == FrameLifecycleState::Crashed {
+                return Err(ServoShellError::Render(format!(
+                    "tab {start_tab_id} closed or crashed while loading"
+                )));
+            }
+            if tab.navigation_generation != start_gen {
+                return Err(ServoShellError::Render(format!(
+                    "navigation superseded while loading (expected gen {start_gen}, now {})",
+                    tab.navigation_generation
+                )));
+            }
+            if self.delegate_state.borrow().frame_ready_dirty {
+                let _ = self.paint_active_only();
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+        }
+        Ok(())
     }
 
     /// Paints the active `WebView` and reads back top-down RGBA8 pixels from the shared context.
@@ -1421,8 +1443,9 @@ impl ServoShell {
         script: &str,
         timeout: std::time::Duration,
     ) -> Result<String, ServoShellError> {
-        let result_slot: Rc<RefCell<Option<Result<servo::JSValue, servo::JavaScriptEvaluationError>>>> =
-            Rc::new(RefCell::new(None));
+        let result_slot: Rc<
+            RefCell<Option<Result<servo::JSValue, servo::JavaScriptEvaluationError>>>,
+        > = Rc::new(RefCell::new(None));
         let slot_cb = Rc::clone(&result_slot);
         {
             let Some(wv) = self.active_webview() else {

@@ -190,6 +190,7 @@ mod net_suite {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn network_redirects_chunked_gzip_range_streaming_and_abort() {
         let seen_accept_enc = Arc::new(Mutex::new(String::new()));
         let enc_cap = Arc::clone(&seen_accept_enc);
@@ -208,7 +209,7 @@ mod net_suite {
                 }
                 match path {
                     "/" => html_resp(
-                        r#"<!doctype html><html><body><script>
+                        r"<!doctype html><html><body><script>
                         window.__net = {};
                         (async () => {
                           try {
@@ -249,7 +250,7 @@ mod net_suite {
                           }
                           window.__net.done = true;
                         })();
-                        </script></body></html>"#,
+                        </script></body></html>",
                     ),
                     "/redir-301" => RawResponse {
                         head: String::from(
@@ -325,23 +326,48 @@ mod net_suite {
         println!("ACCEPT_ENCODING={accept_enc}");
 
         assert!(accept_enc.contains("gzip"), "missing gzip in {accept_enc}");
-        assert!(probe.contains("\"r301\":\"200:REDIRECT\""), "r301 failed: {probe}");
-        assert!(probe.contains("\"r307\":\"200:REDIRECT\""), "r307 failed: {probe}");
-        assert!(probe.contains("\"chunked\":\"hello-world\""), "chunked failed: {probe}");
-        assert!(probe.contains("\"gzip\":\"GZIP_OK_PAYLOAD\""), "gzip failed: {probe}");
-        assert!(probe.contains("\"range\":\"206:0123456789\""), "range failed: {probe}");
+        assert!(
+            probe.contains("\"r301\":\"200:REDIRECT\""),
+            "r301 failed: {probe}"
+        );
+        assert!(
+            probe.contains("\"r307\":\"200:REDIRECT\""),
+            "r307 failed: {probe}"
+        );
+        assert!(
+            probe.contains("\"chunked\":\"hello-world\""),
+            "chunked failed: {probe}"
+        );
+        assert!(
+            probe.contains("\"gzip\":\"GZIP_OK_PAYLOAD\""),
+            "gzip failed: {probe}"
+        );
+        assert!(
+            probe.contains("\"range\":\"206:0123456789\""),
+            "range failed: {probe}"
+        );
         assert!(probe.contains("A:B:C"), "stream failed: {probe}");
-        assert!(probe.contains("\"abort\":\"AbortError\""), "abort failed: {probe}");
+        assert!(
+            probe.contains("\"abort\":\"AbortError\""),
+            "abort failed: {probe}"
+        );
     }
 
     #[test]
     fn network_ipv6_loopback_and_live_https() {
         if let Ok(srv6) = KeepAliveServer::start(
             "[::1]:0",
-            Arc::new(|_, _, _| html_resp("<!doctype html><html><title>IPv6 OK</title><body>v6</body></html>")),
+            Arc::new(|_, _, _| {
+                html_resp("<!doctype html><html><title>IPv6 OK</title><body>v6</body></html>")
+            }),
         ) {
             let url = format!("http://{}/", srv6.addr);
-            let probe = run_probe(&url, "document.title + ':' + document.body.textContent", "500", &[]);
+            let probe = run_probe(
+                &url,
+                "document.title + ':' + document.body.textContent",
+                "500",
+                &[],
+            );
             println!("IPV6_PROBE={probe}");
             assert!(probe.contains("IPv6 OK:v6"), "ipv6 probe failed: {probe}");
         } else {

@@ -1,6 +1,6 @@
 //! Phase 13.5 Milestones 13.5.3 & 13.5.5: Web Platform API Matrix & Media Probe tests.
 //!
-//! Runs live behavioral tests inside the real `helix-servo.exe -M` AppContainer binary against
+//! Runs live behavioral tests inside the real `helix-servo.exe -M` `AppContainer` binary against
 //! a local HTTP/1.1 keep-alive + SSE + RFC 6455 WebSocket server. Prints structured `API_RESULT=`
 //! and `MEDIA_PROBE=` lines so every PASS, PARTIAL, FAIL, and UNSUPPORTED upstream gap is
 //! measured objectively without fake JS shims.
@@ -124,7 +124,7 @@ mod web_api_suite {
             msg.push(0);
         }
         msg.extend_from_slice(&bit_len.to_be_bytes());
-        for chunk in msg.chunks_exact(64) {
+        for chunk in msg.as_chunks::<64>().0 {
             let mut w = [0_u32; 80];
             for i in 0..16 {
                 w[i] = u32::from_be_bytes([
@@ -171,8 +171,7 @@ mod web_api_suite {
     }
 
     fn base64_encode(input: &[u8]) -> String {
-        const TBL: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
         for c in input.chunks(3) {
             let b0 = u32::from(c[0]);
@@ -278,8 +277,10 @@ mod web_api_suite {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn web_platform_apis_full_matrix() {
-        let srv = ApiServer::start(Arc::new(|_m, path, _raw| match path {
+        let srv = ApiServer::start(Arc::new(|_m, path, _raw| {
+            match path {
             "/" => html_resp(
                 r#"<!doctype html><html><head><style>
                 :root { --c: rgb(16, 185, 129); }
@@ -432,14 +433,15 @@ mod web_api_suite {
                 body: b"data: SSE_OK\n\n".to_vec(),
             },
             "/csp" => html_resp(
-                r#"<!doctype html><html><body><script>window.__cspBlocked=false;</script></body></html>"#,
+                r"<!doctype html><html><body><script>window.__cspBlocked=false;</script></body></html>",
                 "Content-Security-Policy: script-src 'none'\r\n",
             ),
             "/coop" => html_resp(
-                r#"<!doctype html><html><body></body></html>"#,
+                r"<!doctype html><html><body></body></html>",
                 "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\nCross-Origin-Resource-Policy: same-origin\r\nOrigin-Agent-Cluster: ?1\r\n",
             ),
             _ => html_resp("ok", ""),
+        }
         }));
 
         let base = format!("http://127.0.0.1:{}", srv.port);
@@ -451,13 +453,25 @@ mod web_api_suite {
         );
         println!("API_RESULT_MAIN={res}");
         assert!(res.contains("\"shadowDom\":true"), "shadowDom: {res}");
-        assert!(res.contains("\"customElements\":true"), "customElements: {res}");
+        assert!(
+            res.contains("\"customElements\":true"),
+            "customElements: {res}"
+        );
         assert!(res.contains("\"template\":true"), "template: {res}");
         assert!(res.contains("\"esm\":123"), "esm: {res}");
         assert!(res.contains("\"dynImport\":\"DYN_OK\""), "dynImport: {res}");
-        assert!(res.contains("\"fileReader\":\"FR_OK\""), "fileReader: {res}");
-        assert!(res.contains("\"taskOrder\":\"micro,macro\""), "taskOrder: {res}");
-        assert!(res.contains("\"history\":\"/pushed->/replaced\""), "history: {res}");
+        assert!(
+            res.contains("\"fileReader\":\"FR_OK\""),
+            "fileReader: {res}"
+        );
+        assert!(
+            res.contains("\"taskOrder\":\"micro,macro\""),
+            "taskOrder: {res}"
+        );
+        assert!(
+            res.contains("\"history\":\"/pushed->/replaced\""),
+            "history: {res}"
+        );
         assert!(res.contains("\"cssSticky\":\"sticky\""), "sticky: {res}");
         assert!(res.contains("\"cssAspectRatio\":50"), "aspect-ratio: {res}");
         // Record `@container` result honestly (upstream Servo 0.9.0 may still ignore it
@@ -544,7 +558,13 @@ mod web_api_suite {
             &["--private"],
         );
         println!("PRIVATE_ISOLATION_PROBE={priv_read}");
-        assert!(priv_read.contains("\"hdr\":\"NONE\""), "private mode leaked cookie header: {priv_read}");
-        assert!(priv_read.contains("\"ls\":null"), "private mode leaked localStorage: {priv_read}");
+        assert!(
+            priv_read.contains("\"hdr\":\"NONE\""),
+            "private mode leaked cookie header: {priv_read}"
+        );
+        assert!(
+            priv_read.contains("\"ls\":null"),
+            "private mode leaked localStorage: {priv_read}"
+        );
     }
 }

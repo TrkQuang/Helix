@@ -64,10 +64,7 @@ fn spawn_workload_server() -> (String, Arc<AtomicBool>, thread::JoinHandle<()>) 
                         .and_then(|l| l.split_whitespace().nth(1))
                         .unwrap_or("/");
                     if let Some(rest) = path.strip_prefix("/img/") {
-                        let idx = rest
-                            .trim_end_matches(".png")
-                            .parse::<usize>()
-                            .unwrap_or(0)
+                        let idx = rest.trim_end_matches(".png").parse::<usize>().unwrap_or(0)
                             % pngs.len();
                         let body = &pngs[idx];
                         let hdr = format!(
@@ -148,7 +145,11 @@ struct RunSpec {
     timeout_ms: u64,
 }
 
-fn run_once(exe: &Path, spec: &RunSpec, run_idx: usize) -> (Vec<BrowserMemorySample>, String, bool) {
+fn run_once(
+    exe: &Path,
+    spec: &RunSpec,
+    run_idx: usize,
+) -> (Vec<BrowserMemorySample>, String, bool) {
     let metrics_file = std::env::temp_dir().join(format!(
         "helix-mbench-{}-{run_idx}.json",
         std::process::id()
@@ -221,9 +222,7 @@ fn extract_json_num(json: &str, key: &str) -> Option<f64> {
     let needle = format!("\"{key}\":");
     let start = json.find(&needle)? + needle.len();
     let rest = &json[start..];
-    let end = rest
-        .find([',', '}'])
-        .unwrap_or(rest.len());
+    let end = rest.find([',', '}']).unwrap_or(rest.len());
     rest[..end].trim().parse::<f64>().ok()
 }
 
@@ -245,7 +244,8 @@ fn main() -> ExitCode {
         eprintln!("Target executable not found: {}", exe.display());
         return ExitCode::FAILURE;
     }
-    let out_prefix = get("--out-prefix").unwrap_or_else(|| String::from("docs/phase-13.3/data/run"));
+    let out_prefix =
+        get("--out-prefix").unwrap_or_else(|| String::from("docs/phase-13.3/data/run"));
     let tag = get("--tag").unwrap_or_else(|| String::from("run"));
     let quick = args.iter().any(|a| a == "--quick");
     let use_mp = !args.iter().any(|a| a == "--single-process");
@@ -285,7 +285,9 @@ fn main() -> ExitCode {
         },
         RunSpec {
             name: String::from("C_2tab_same_site"),
-            urls: (1..=2).map(|i| format!("https://example.com/?t={i}")).collect(),
+            urls: (1..=2)
+                .map(|i| format!("https://example.com/?t={i}"))
+                .collect(),
             extra_args: mp_args.clone(),
             repeats: rep_med,
             sample_at_secs: vec![5],
@@ -293,7 +295,9 @@ fn main() -> ExitCode {
         },
         RunSpec {
             name: String::from("C_5tab_same_site"),
-            urls: (1..=5).map(|i| format!("https://example.com/?t={i}")).collect(),
+            urls: (1..=5)
+                .map(|i| format!("https://example.com/?t={i}"))
+                .collect(),
             extra_args: mp_args.clone(),
             repeats: rep_med,
             sample_at_secs: vec![6],
@@ -301,7 +305,9 @@ fn main() -> ExitCode {
         },
         RunSpec {
             name: String::from("C_10tab_same_site"),
-            urls: (1..=10).map(|i| format!("https://example.com/?t={i}")).collect(),
+            urls: (1..=10)
+                .map(|i| format!("https://example.com/?t={i}"))
+                .collect(),
             extra_args: mp_args.clone(),
             repeats: rep_std,
             sample_at_secs: vec![8],
@@ -310,9 +316,15 @@ fn main() -> ExitCode {
         RunSpec {
             name: String::from("C_10tab_3origins"),
             urls: vec![
-                "https://example.com/", "https://example.org/", "https://example.net/",
-                "https://example.com/?1", "https://example.org/?1", "https://example.net/?1",
-                "https://example.com/?2", "https://example.org/?2", "https://example.net/?2",
+                "https://example.com/",
+                "https://example.org/",
+                "https://example.net/",
+                "https://example.com/?1",
+                "https://example.org/?1",
+                "https://example.net/?1",
+                "https://example.com/?2",
+                "https://example.org/?2",
+                "https://example.net/?2",
                 "https://example.com/?3",
             ]
             .into_iter()
