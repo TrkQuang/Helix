@@ -57,7 +57,8 @@ impl D3d11VideoContext {
         }
         .map_err(|e| MediaError::Decoder(format!("D3D11CreateDevice failed: {e}")))?;
 
-        let device = device.ok_or_else(|| MediaError::Decoder(String::from("null ID3D11Device")))?;
+        let device =
+            device.ok_or_else(|| MediaError::Decoder(String::from("null ID3D11Device")))?;
         let context =
             context.ok_or_else(|| MediaError::Decoder(String::from("null ID3D11DeviceContext")))?;
 
@@ -74,8 +75,8 @@ impl D3d11VideoContext {
         #[allow(unsafe_code)]
         unsafe { MFCreateDXGIDeviceManager(&raw mut reset_token, &raw mut manager) }
             .map_err(|e| MediaError::Decoder(format!("MFCreateDXGIDeviceManager failed: {e}")))?;
-        let manager =
-            manager.ok_or_else(|| MediaError::Decoder(String::from("null IMFDXGIDeviceManager")))?;
+        let manager = manager
+            .ok_or_else(|| MediaError::Decoder(String::from("null IMFDXGIDeviceManager")))?;
 
         // SAFETY: `device` is alive and multithread-protected; token matches creation above.
         #[allow(unsafe_code)]

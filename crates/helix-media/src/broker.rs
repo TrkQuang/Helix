@@ -19,8 +19,8 @@ use crate::codec::MediaCapabilities;
 use crate::error::MediaError;
 use crate::limits::{MediaLimits, MEDIA_UTILITY_MEMORY_LIMIT_BYTES};
 use crate::pipe::{
-    connect_dual_pipe, generate_auth_token, unique_local_pipe_name, DualPipeServer, PipeReader,
-    PipeWriter,
+    connect_dual_pipe, generate_auth_token, unique_appcontainer_bridge_pipe_name,
+    unique_local_pipe_name, DualPipeServer, PipeReader, PipeWriter,
 };
 use crate::protocol::{
     constant_time_eq_token, decode_token_hex, encode_token_hex, read_command, read_event,
@@ -195,7 +195,12 @@ impl MediaBroker {
         };
         let (running, utility_pid, priv_b, ws_b) = if let Some(ref live) = st.live {
             let mem = query_child_process_memory(&live.child).unwrap_or_default();
-            (true, Some(live.pid), mem.pagefile_usage_bytes, mem.working_set_bytes)
+            (
+                true,
+                Some(live.pid),
+                mem.pagefile_usage_bytes,
+                mem.working_set_bytes,
+            )
         } else {
             (false, None, 0, 0)
         };
@@ -310,9 +315,8 @@ impl MediaBroker {
         // 512 MiB memory cap, UI restrictions).
         let mut gen = OriginGenerator::new();
         let origin = gen.new_opaque();
-        let mut sb_cfg = helix_sandbox::SandboxConfig::web_renderer(
-            RendererCapabilities::web_renderer(origin),
-        );
+        let mut sb_cfg =
+            helix_sandbox::SandboxConfig::web_renderer(RendererCapabilities::web_renderer(origin));
         sb_cfg.max_memory_bytes = MEDIA_UTILITY_MEMORY_LIMIT_BYTES;
         let job = WindowsJobObject::create(&sb_cfg).ok().and_then(|j| {
             if j.assign_child(&child).is_ok() {
@@ -431,7 +435,7 @@ impl MediaBroker {
         &self,
         appcontainer_sid: &str,
     ) -> Result<(String, String), MediaError> {
-        let pipe_name = unique_local_pipe_name("media-ac");
+        let pipe_name = unique_appcontainer_bridge_pipe_name("media-ac");
         let token = generate_auth_token()?;
         let token_hex = encode_token_hex(&token);
         let server = DualPipeServer::create(&pipe_name, Some(appcontainer_sid))?;
@@ -599,7 +603,10 @@ impl MediaBridgeClient {
             if let Ok(mut map) = st.players.lock() {
                 map.remove(&id);
             };
-            let _ = write_command(&mut st.writer, &MediaCommand::DestroyPlayer { player_id: id });
+            let _ = write_command(
+                &mut st.writer,
+                &MediaCommand::DestroyPlayer { player_id: id },
+            );
         }
     }
 }

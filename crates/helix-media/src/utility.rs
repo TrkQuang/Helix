@@ -191,7 +191,8 @@ fn dispatch_loop(
                 enable_audio,
                 ..
             } => {
-                if players.len() >= limits.max_concurrent_players && !players.contains_key(&player_id)
+                if players.len() >= limits.max_concurrent_players
+                    && !players.contains_key(&player_id)
                 {
                     send_event(
                         writer,
@@ -222,6 +223,7 @@ fn dispatch_loop(
                     },
                 );
                 send_event(writer, &MediaEvent::PlayerCreated { player_id })?;
+                send_event(writer, &MediaEvent::NeedData { player_id })?;
             }
             MediaCommand::SetInputSize {
                 player_id,
@@ -255,6 +257,9 @@ fn dispatch_loop(
                 if let Some(p) = players.get_mut(&player_id) {
                     p.eof_received = true;
                     p.stream.mark_eof();
+                    // Open decoder immediately on EOF so HTMLMediaElement receives MetadataUpdated
+                    // (and frame #0) and transitions out of HAVE_NOTHING without requiring Play first.
+                    p.ensure_worker_started(player_id, writer, limits);
                 }
             }
             MediaCommand::Play { player_id } => {
@@ -388,6 +393,7 @@ fn player_worker_main(
         let a_t0 = Instant::now();
         match WasapiAudioOutput::start(meta.audio_sample_rate, meta.audio_channels) {
             Ok(a) => {
+                a.pause(); // Stay paused until Play arrives so pre-roll never underruns.
                 a.set_volume(init_vol);
                 a.set_mute(init_mute);
                 audio_start_ms = a_t0.elapsed().as_secs_f64() * 1000.0;
@@ -400,18 +406,46 @@ fn player_worker_main(
     };
 
     let mut clock = AvSyncClock::new();
-    let mut paused = false;
+    let mut paused = true;
     let mut first_frame_ms = 0.0;
     let mut decoded_frames = 0_u64;
     let mut video_eof = !meta.has_video;
     let mut audio_eof = !meta.has_audio;
     let mut last_pos_emit = Instant::now();
-    clock.start();
+    let mut clock_anchored = false;
+
+    // Decode and emit frame #0 immediately so paused <video> elements render a real frame
+    // and transition cleanly to HAVE_CURRENT_DATA.
+    if meta.has_video {
+        if let Ok(Some(frame0)) = decoder.read_next_video_frame() {
+            decoded_frames = 1;
+            first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
+            let _ = send_event(
+                &out,
+                &MediaEvent::VideoFrame {
+                    player_id,
+                    width: frame0.width,
+                    height: frame0.height,
+                    pts_ms: frame0.pts_ms,
+                    bgra: frame0.bgra,
+                },
+            );
+        } else {
+            video_eof = true;
+        }
+    }
+    let _ = send_event(
+        &out,
+        &MediaEvent::Position {
+            player_id,
+            position_secs: 0.0,
+        },
+    );
     let _ = send_event(
         &out,
         &MediaEvent::StateChanged {
             player_id,
-            state: MediaPlaybackState::Playing,
+            state: MediaPlaybackState::Paused,
         },
     );
 
@@ -426,10 +460,32 @@ fn player_worker_main(
             match msg {
                 Ok(WorkerCtrl::Play) => {
                     paused = false;
-                    clock.start();
-                    if let Some(ref a) = audio_out {
+                    if !clock_anchored {
+                        if let Some(ref a) = audio_out {
+                            a.flush_and_reset_clock(0.0);
+                        }
+                        // Pre-roll audio buffer before starting the clock to prevent startup underruns.
+                        for _ in 0..8 {
+                            if audio_eof {
+                                break;
+                            }
+                            if let Ok(Some(chunk)) = decoder.read_next_audio_chunk() {
+                                if let Some(ref a) = audio_out {
+                                    a.push_samples(&chunk.samples);
+                                }
+                            } else {
+                                audio_eof = true;
+                            }
+                        }
+                        if let Some(ref a) = audio_out {
+                            a.resume();
+                        }
+                        clock.reset_to_ms(0.0);
+                        clock_anchored = true;
+                    } else if let Some(ref a) = audio_out {
                         a.resume();
                     }
+                    clock.start();
                     let _ = send_event(
                         &out,
                         &MediaEvent::StateChanged {
@@ -518,8 +574,12 @@ fn player_worker_main(
             continue;
         }
 
-        // Pump one audio chunk ahead to keep WASAPI fed smoothly.
-        if !audio_eof {
+        // Keep WASAPI fed ahead of video frames (up to 4 chunks per video frame iteration)
+        // to prevent debug-build decode pauses from causing audio underruns and drift.
+        for _ in 0..4 {
+            if audio_eof {
+                break;
+            }
             match decoder.read_next_audio_chunk() {
                 Ok(Some(chunk)) => {
                     if let Some(ref a) = audio_out {
@@ -580,9 +640,7 @@ fn player_worker_main(
                     }
                     if last_pos_emit.elapsed() >= Duration::from_millis(100) {
                         last_pos_emit = Instant::now();
-                        let pos_s = audio_clk
-                            .unwrap_or_else(|| frame.pts_ms as f64)
-                            / 1000.0;
+                        let pos_s = audio_clk.unwrap_or_else(|| frame.pts_ms as f64) / 1000.0;
                         let _ = send_event(
                             &out,
                             &MediaEvent::Position {

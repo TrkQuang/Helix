@@ -34,8 +34,7 @@ use crate::protocol::AUTH_TOKEN_LEN;
 
 static PIPE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-/// Generates a unique Windows named pipe base path inside the `LOCAL\` namespace
-/// (required for Windows AppContainer client reachability).
+/// Generates a unique Windows named pipe base path inside the `LOCAL\` namespace.
 pub fn unique_local_pipe_name(prefix: &str) -> String {
     let pid = std::process::id();
     let seq = PIPE_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -43,6 +42,17 @@ pub fn unique_local_pipe_name(prefix: &str) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     format!(r"\\.\pipe\LOCAL\helix-{prefix}-{pid}-{seq}-{nanos:x}")
+}
+
+/// Generates a unique Browser-owned Windows named pipe base path reachable from an
+/// exact-SID Low-IL Windows AppContainer client (matching Phase 13.2 `ipc-channel`).
+pub fn unique_appcontainer_bridge_pipe_name(prefix: &str) -> String {
+    let pid = std::process::id();
+    let seq = PIPE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!(r"\\.\pipe\helix-{prefix}-{pid}-{seq}-{nanos:x}")
 }
 
 /// Generates a 32-byte cryptographically random session token via `BCryptGenRandom`.
@@ -98,8 +108,20 @@ impl DualPipeServer {
     pub fn create(base_name: &str, appcontainer_sid: Option<&str>) -> Result<Self, MediaError> {
         let cmd_name = format!("{base_name}-cmd");
         let evt_name = format!("{base_name}-evt");
-        let cmd_in = create_one_pipe(&cmd_name, PIPE_ACCESS_INBOUND, 64 * 1024, 1024 * 1024, appcontainer_sid)?;
-        let evt_out = create_one_pipe(&evt_name, PIPE_ACCESS_OUTBOUND, 1024 * 1024, 64 * 1024, appcontainer_sid)?;
+        let cmd_in = create_one_pipe(
+            &cmd_name,
+            PIPE_ACCESS_INBOUND,
+            64 * 1024,
+            1024 * 1024,
+            appcontainer_sid,
+        )?;
+        let evt_out = create_one_pipe(
+            &evt_name,
+            PIPE_ACCESS_OUTBOUND,
+            1024 * 1024,
+            64 * 1024,
+            appcontainer_sid,
+        )?;
         Ok(Self {
             cmd_in,
             evt_out,
@@ -116,7 +138,11 @@ impl DualPipeServer {
     pub fn accept(self) -> Result<(PipeReader, PipeWriter, u32), MediaError> {
         let client_pid = accept_one_pipe(&self.cmd_in)?;
         let _ = accept_one_pipe(&self.evt_out)?;
-        Ok((PipeReader(self.cmd_in), PipeWriter(self.evt_out), client_pid))
+        Ok((
+            PipeReader(self.cmd_in),
+            PipeWriter(self.evt_out),
+            client_pid,
+        ))
     }
 }
 
@@ -141,7 +167,10 @@ fn create_one_pipe(
     appcontainer_sid: Option<&str>,
 ) -> Result<File, MediaError> {
     let sddl = match appcontainer_sid {
-        Some(sid) => format!("D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;{sid})"),
+        // Owner & SYSTEM: full access; exact AppContainer SID: read+write only;
+        // Low Mandatory Label so Low-IL AppContainer children can open the pipe while
+        // other AppContainers and unauthorized users cannot.
+        Some(sid) => format!("D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)"),
         None => String::from("D:(A;;GA;;;OW)(A;;GA;;;SY)"),
     };
     let sddl_w = to_wide_nul(&sddl);

@@ -5,11 +5,10 @@ use windows::Win32::Media::MediaFoundation::{
     MFCreateMediaType, MFCreateSourceReaderFromByteStream, MFMediaType_Audio, MFMediaType_Video,
     MFVideoFormat_RGB32, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
     MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION,
-    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_D3D_MANAGER,
-    MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
-    MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READERF_ENDOFSTREAM,
-    MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
-    MF_SOURCE_READER_MEDIASOURCE,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READERF_ENDOFSTREAM,
+    MF_SOURCE_READER_D3D_MANAGER, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
+    MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows_core::GUID;
@@ -132,9 +131,10 @@ impl WmfSourceDecoder {
 
     /// Queries process-local DXGI dedicated & shared GPU memory (if D3D11 is active).
     pub fn query_gpu_memory(&self) -> DxgiMemoryUsage {
-        self.d3d
-            .as_ref()
-            .map_or_else(DxgiMemoryUsage::default, D3d11VideoContext::query_memory_usage)
+        self.d3d.as_ref().map_or_else(
+            DxgiMemoryUsage::default,
+            D3d11VideoContext::query_memory_usage,
+        )
     }
 
     /// Seeks both video and audio streams to `position_secs`.
@@ -144,10 +144,8 @@ impl WmfSourceDecoder {
         let prop = PROPVARIANT::from(target_100ns);
         // SAFETY: `GUID::zeroed()` denotes `GUID_NULL` (100ns reference-time units).
         #[allow(unsafe_code)]
-        unsafe {
-            self.reader.SetCurrentPosition(&GUID::zeroed(), &prop)
-        }
-        .map_err(|e| MediaError::Decoder(format!("SetCurrentPosition failed: {e}")))
+        unsafe { self.reader.SetCurrentPosition(&GUID::zeroed(), &prop) }
+            .map_err(|e| MediaError::Decoder(format!("SetCurrentPosition failed: {e}")))
     }
 
     /// Decodes the next video frame, returning `Ok(None)` at end-of-stream.
@@ -346,11 +344,7 @@ fn configure_video(
             .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)
             .map_err(err_s)?;
         reader
-            .SetCurrentMediaType(
-                MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
-                None,
-                &target,
-            )
+            .SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, None, &target)
             .map_err(|e| MediaError::Decoder(format!("SetCurrentMediaType(video): {e}")))?;
 
         let actual = reader
@@ -395,11 +389,7 @@ fn configure_audio(reader: &IMFSourceReader) -> Result<(bool, u32, u32), MediaEr
             .SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Float)
             .map_err(err_s)?;
         if reader
-            .SetCurrentMediaType(
-                MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32,
-                None,
-                &target,
-            )
+            .SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32, None, &target)
             .is_err()
         {
             return Ok((false, 0, 0));
@@ -407,7 +397,9 @@ fn configure_audio(reader: &IMFSourceReader) -> Result<(bool, u32, u32), MediaEr
         let actual = reader
             .GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32)
             .map_err(|e| MediaError::Decoder(format!("GetCurrentMediaType(audio): {e}")))?;
-        let sr = actual.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).unwrap_or(0);
+        let sr = actual
+            .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
+            .unwrap_or(0);
         let ch = actual.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(0);
         if sr == 0 || sr > MAX_AUDIO_SAMPLE_RATE || ch == 0 || ch > MAX_AUDIO_CHANNELS {
             return Ok((false, 0, 0));

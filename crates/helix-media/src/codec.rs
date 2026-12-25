@@ -234,10 +234,7 @@ mod tests {
     #[test]
     fn can_play_type_distinguishes_container_and_codecs() {
         let caps = sample_caps();
-        assert_eq!(
-            caps.can_play_type("video/mp4"),
-            CodecSupportLevel::Maybe
-        );
+        assert_eq!(caps.can_play_type("video/mp4"), CodecSupportLevel::Maybe);
         assert_eq!(
             caps.can_play_type("video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\""),
             CodecSupportLevel::Probably
@@ -246,7 +243,10 @@ mod tests {
             caps.can_play_type("video/mp4; codecs=\"av01.0.04M.08\""),
             CodecSupportLevel::Unsupported
         );
-        assert_eq!(caps.can_play_type("audio/mpeg"), CodecSupportLevel::Probably);
+        assert_eq!(
+            caps.can_play_type("audio/mpeg"),
+            CodecSupportLevel::Probably
+        );
         assert_eq!(caps.can_play_type("audio/wav"), CodecSupportLevel::Probably);
         assert_eq!(
             caps.can_play_type("video/webm; codecs=\"vp9, opus\""),

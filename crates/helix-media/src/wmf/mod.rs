@@ -7,7 +7,9 @@ pub mod memory_stream;
 pub mod probe;
 pub mod synth;
 
-use windows::Win32::Media::MediaFoundation::{MFShutdown, MFStartup, MFSTARTUP_NOSOCKET, MF_VERSION};
+use windows::Win32::Media::MediaFoundation::{
+    MFShutdown, MFStartup, MFSTARTUP_NOSOCKET, MF_VERSION,
+};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
 use crate::error::MediaError;

@@ -2,17 +2,18 @@
 //!
 //! Ensures the isolated Media Utility Process never opens untrusted files on disk.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
 
 use windows::Win32::Foundation::{E_ABORT, E_INVALIDARG, E_NOTIMPL, E_POINTER};
 use windows::Win32::Media::MediaFoundation::{
-    IMFAsyncCallback, IMFAsyncResult, IMFByteStream, IMFByteStream_Impl, MFBYTESTREAM_IS_READABLE,
-    MFBYTESTREAM_IS_SEEKABLE, MFBYTESTREAM_SEEK_ORIGIN,
+    IMFAsyncCallback, IMFAsyncResult, IMFByteStream, IMFByteStream_Impl, MFCreateAsyncResult,
+    MFInvokeCallback, MFBYTESTREAM_IS_READABLE, MFBYTESTREAM_IS_SEEKABLE, MFBYTESTREAM_SEEK_ORIGIN,
 };
 
 const MSO_BEGIN: MFBYTESTREAM_SEEK_ORIGIN = MFBYTESTREAM_SEEK_ORIGIN(0);
 const MSO_CURRENT: MFBYTESTREAM_SEEK_ORIGIN = MFBYTESTREAM_SEEK_ORIGIN(1);
-use windows_core::{implement, IUnknown, Ref, Result as WinResult, BOOL};
+use windows_core::{implement, IUnknown, Interface, Ref, Result as WinResult, BOOL};
 
 use crate::error::MediaError;
 
@@ -121,12 +122,17 @@ mod com_impl {
     use super::*;
 
     pub(super) fn new_stream(inner: Arc<(Mutex<StreamBufferState>, Condvar)>) -> IMFByteStream {
-        MemoryByteStream { inner }.into()
+        MemoryByteStream {
+            inner,
+            pending_reads: Mutex::new(HashMap::new()),
+        }
+        .into()
     }
 
     #[implement(IMFByteStream)]
     struct MemoryByteStream {
         inner: Arc<(Mutex<StreamBufferState>, Condvar)>,
+        pending_reads: Mutex<HashMap<usize, u32>>,
     }
 
     impl IMFByteStream_Impl for MemoryByteStream_Impl {
@@ -191,16 +197,51 @@ mod com_impl {
 
         fn BeginRead(
             &self,
-            _pb: *mut u8,
-            _cb: u32,
-            _pcallback: Ref<IMFAsyncCallback>,
-            _punkstate: Ref<IUnknown>,
+            pb: *mut u8,
+            cb: u32,
+            pcallback: Ref<IMFAsyncCallback>,
+            punkstate: Ref<IUnknown>,
         ) -> WinResult<()> {
-            Err(E_NOTIMPL.into())
+            if pb.is_null() {
+                return Err(E_POINTER.into());
+            }
+            let cb_obj = pcallback.ok()?;
+            let mut bytes_read: u32 = 0;
+            // Complete the bounded read synchronously before invoking the WMF async callback,
+            // ensuring `pb` is populated strictly while WMF guarantees it remains valid.
+            let read_res = self.Read(pb, cb, &raw mut bytes_read);
+            // SAFETY: Creating standard WMF IMFAsyncResult referencing caller callback & state.
+            let async_res: IMFAsyncResult =
+                unsafe { MFCreateAsyncResult(None, cb_obj, punkstate.as_ref())? };
+            if let Err(ref e) = read_res {
+                // SAFETY: Valid newly created IMFAsyncResult.
+                unsafe {
+                    let _ = async_res.SetStatus(e.code());
+                }
+            } else if let Ok(mut pending) = self.pending_reads.lock() {
+                pending.insert(async_res.as_raw() as usize, bytes_read);
+            }
+            // SAFETY: Invokes WMF's callback on its async work queue; matches EndRead.
+            unsafe {
+                MFInvokeCallback(&async_res)?;
+            }
+            Ok(())
         }
 
-        fn EndRead(&self, _presult: Ref<IMFAsyncResult>) -> WinResult<u32> {
-            Err(E_NOTIMPL.into())
+        fn EndRead(&self, presult: Ref<IMFAsyncResult>) -> WinResult<u32> {
+            let res = presult.ok()?;
+            let key = res.as_raw() as usize;
+            let count = self
+                .pending_reads
+                .lock()
+                .map_err(|_| E_ABORT)?
+                .remove(&key)
+                .unwrap_or(0);
+            // SAFETY: Querying status set in BeginRead on the same IMFAsyncResult.
+            unsafe {
+                res.GetStatus()?;
+            }
+            Ok(count)
         }
 
         fn Write(&self, _pb: *const u8, _cb: u32) -> WinResult<u32> {

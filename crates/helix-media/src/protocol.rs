@@ -7,9 +7,7 @@ use std::io::{Read, Write};
 
 use crate::codec::{CodecCapability, CodecSupportLevel, MediaCapabilities};
 use crate::error::MediaError;
-use crate::limits::{
-    MediaLimits, MAX_CHUNK_BYTES, MAX_CONTROL_MSG_BYTES, MAX_FRAME_MSG_BYTES,
-};
+use crate::limits::{MediaLimits, MAX_CHUNK_BYTES, MAX_CONTROL_MSG_BYTES, MAX_FRAME_MSG_BYTES};
 
 /// Protocol version header checked during handshake.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -379,9 +377,7 @@ impl<'a> Cursor<'a> {
         match self.u8()? {
             0 => Ok(false),
             1 => Ok(true),
-            v => Err(MediaError::InvalidMessage(format!(
-                "invalid bool byte {v}"
-            ))),
+            v => Err(MediaError::InvalidMessage(format!("invalid bool byte {v}"))),
         }
     }
 
@@ -476,9 +472,7 @@ pub fn read_frame<R: Read>(reader: &mut R, max_bytes: usize) -> Result<Vec<u8>, 
         .map_err(|e| MediaError::Ipc(e.to_string()))?;
     let len = u32::from_le_bytes(len_buf) as usize;
     if len == 0 {
-        return Err(MediaError::InvalidMessage(String::from(
-            "empty IPC frame",
-        )));
+        return Err(MediaError::InvalidMessage(String::from("empty IPC frame")));
     }
     if len > max_bytes {
         return Err(MediaError::LimitExceeded {
@@ -584,7 +578,9 @@ pub fn encode_command(cmd: &MediaCommand) -> Result<Vec<u8>, MediaError> {
             let clamped = if volume.is_finite() {
                 volume.clamp(0.0, 1.0)
             } else {
-                return Err(MediaError::InvalidMessage(String::from("non-finite volume")));
+                return Err(MediaError::InvalidMessage(String::from(
+                    "non-finite volume",
+                )));
             };
             out.push(TAG_CMD_SET_VOLUME);
             out.extend_from_slice(&player_id.to_le_bytes());
@@ -984,7 +980,10 @@ mod tests {
             player_id: 7,
             position_secs: 12.5,
         };
-        assert_eq!(decode_command(&encode_command(&seek).unwrap()).unwrap(), seek);
+        assert_eq!(
+            decode_command(&encode_command(&seek).unwrap()).unwrap(),
+            seek
+        );
 
         let ev = MediaEvent::VideoFrame {
             player_id: 7,
@@ -1014,7 +1013,10 @@ mod tests {
         assert!(decode_token_hex(&"z".repeat(64)).is_err());
         let tok = [0x3c; AUTH_TOKEN_LEN];
         let hex = encode_token_hex(&tok);
-        assert!(constant_time_eq_token(&tok, &decode_token_hex(&hex).unwrap()));
+        assert!(constant_time_eq_token(
+            &tok,
+            &decode_token_hex(&hex).unwrap()
+        ));
         let mut wrong = tok;
         wrong[15] ^= 1;
         assert!(!constant_time_eq_token(&tok, &wrong));

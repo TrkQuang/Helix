@@ -4,14 +4,14 @@ use std::f32::consts::PI;
 use std::path::Path;
 
 use windows::Win32::Media::MediaFoundation::{
-    IMFSample, IMFSinkWriter, MFAudioFormat_AAC, MFAudioFormat_PCM, MFCreateMediaType,
-    MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL, MFMediaType_Audio,
-    MFMediaType_Video, MFVideoFormat_H264, MFVideoFormat_RGB32, MFVideoInterlace_Progressive,
-    MF_MT_ALL_SAMPLES_INDEPENDENT, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE,
-    MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_AVG_BITRATE,
-    MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE,
-    MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
-    MFCreateAttributes,
+    IMFSample, IMFSinkWriter, MFAudioFormat_AAC, MFAudioFormat_PCM, MFCreateAttributes,
+    MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL,
+    MFMediaType_Audio, MFMediaType_Video, MFVideoFormat_H264, MFVideoFormat_RGB32,
+    MFVideoInterlace_Progressive, MF_MT_ALL_SAMPLES_INDEPENDENT, MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
+    MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
+    MF_MT_AVG_BITRATE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
+    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
 };
 use windows_core::HSTRING;
 
@@ -98,7 +98,11 @@ pub fn generate_test_mp4(
 }
 
 /// Generates a legal pure-Rust stereo 16-bit PCM `.wav` file with a 440Hz sine tone.
-pub fn generate_test_wav(out_path: &Path, sample_rate: u32, duration_secs: f32) -> Result<(), MediaError> {
+pub fn generate_test_wav(
+    out_path: &Path,
+    sample_rate: u32,
+    duration_secs: f32,
+) -> Result<(), MediaError> {
     if let Some(parent) = out_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -151,29 +155,58 @@ fn configure_video_stream(
     unsafe {
         let out_type = MFCreateMediaType()
             .map_err(|e| MediaError::Decoder(format!("MFCreateMediaType(out): {e}")))?;
-        out_type.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(err_s)?;
-        out_type.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264).map_err(err_s)?;
-        out_type.SetUINT32(&MF_MT_AVG_BITRATE, bitrate).map_err(err_s)?;
+        out_type
+            .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
+            .map_err(err_s)?;
+        out_type
+            .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)
+            .map_err(err_s)?;
+        out_type
+            .SetUINT32(&MF_MT_AVG_BITRATE, bitrate)
+            .map_err(err_s)?;
         out_type
             .SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)
             .map_err(err_s)?;
-        out_type.SetUINT64(&MF_MT_FRAME_SIZE, frame_size).map_err(err_s)?;
-        out_type.SetUINT64(&MF_MT_FRAME_RATE, fps_ratio).map_err(err_s)?;
-        out_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, par).map_err(err_s)?;
+        out_type
+            .SetUINT64(&MF_MT_FRAME_SIZE, frame_size)
+            .map_err(err_s)?;
+        out_type
+            .SetUINT64(&MF_MT_FRAME_RATE, fps_ratio)
+            .map_err(err_s)?;
+        out_type
+            .SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, par)
+            .map_err(err_s)?;
         let stream_idx = writer.AddStream(&out_type).map_err(err_s)?;
 
         let in_type = MFCreateMediaType()
             .map_err(|e| MediaError::Decoder(format!("MFCreateMediaType(in): {e}")))?;
-        in_type.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(err_s)?;
-        in_type.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(err_s)?;
+        in_type
+            .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
+            .map_err(err_s)?;
+        in_type
+            .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)
+            .map_err(err_s)?;
         in_type
             .SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)
             .map_err(err_s)?;
-        in_type.SetUINT64(&MF_MT_FRAME_SIZE, frame_size).map_err(err_s)?;
-        in_type.SetUINT64(&MF_MT_FRAME_RATE, fps_ratio).map_err(err_s)?;
-        in_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, par).map_err(err_s)?;
-        in_type.SetUINT32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1).map_err(err_s)?;
-        writer.SetInputMediaType(stream_idx, &in_type, None).map_err(err_s)?;
+        in_type
+            .SetUINT64(&MF_MT_FRAME_SIZE, frame_size)
+            .map_err(err_s)?;
+        in_type
+            .SetUINT64(&MF_MT_FRAME_RATE, fps_ratio)
+            .map_err(err_s)?;
+        in_type
+            .SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, par)
+            .map_err(err_s)?;
+        in_type
+            .SetUINT32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1)
+            .map_err(err_s)?;
+        in_type
+            .SetUINT32(&MF_MT_DEFAULT_STRIDE, width * 4)
+            .map_err(err_s)?;
+        writer
+            .SetInputMediaType(stream_idx, &in_type, None)
+            .map_err(err_s)?;
         Ok(stream_idx)
     }
 }
@@ -187,21 +220,45 @@ fn configure_audio_stream(
     #[allow(unsafe_code)]
     unsafe {
         let out_type = MFCreateMediaType().map_err(err_s)?;
-        out_type.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).map_err(err_s)?;
-        out_type.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC).map_err(err_s)?;
-        out_type.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16).map_err(err_s)?;
-        out_type.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, sample_rate).map_err(err_s)?;
-        out_type.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels).map_err(err_s)?;
-        out_type.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 16_000).map_err(err_s)?;
+        out_type
+            .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+            .map_err(err_s)?;
+        out_type
+            .SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)
+            .map_err(err_s)?;
+        out_type
+            .SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)
+            .map_err(err_s)?;
+        out_type
+            .SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, sample_rate)
+            .map_err(err_s)?;
+        out_type
+            .SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels)
+            .map_err(err_s)?;
+        out_type
+            .SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 16_000)
+            .map_err(err_s)?;
         let stream_idx = writer.AddStream(&out_type).map_err(err_s)?;
 
         let in_type = MFCreateMediaType().map_err(err_s)?;
-        in_type.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).map_err(err_s)?;
-        in_type.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM).map_err(err_s)?;
-        in_type.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16).map_err(err_s)?;
-        in_type.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, sample_rate).map_err(err_s)?;
-        in_type.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels).map_err(err_s)?;
-        writer.SetInputMediaType(stream_idx, &in_type, None).map_err(err_s)?;
+        in_type
+            .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+            .map_err(err_s)?;
+        in_type
+            .SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)
+            .map_err(err_s)?;
+        in_type
+            .SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)
+            .map_err(err_s)?;
+        in_type
+            .SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, sample_rate)
+            .map_err(err_s)?;
+        in_type
+            .SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels)
+            .map_err(err_s)?;
+        writer
+            .SetInputMediaType(stream_idx, &in_type, None)
+            .map_err(err_s)?;
         Ok(stream_idx)
     }
 }

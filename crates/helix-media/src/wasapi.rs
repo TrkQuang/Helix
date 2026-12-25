@@ -14,7 +14,8 @@ use windows::Win32::Media::Audio::{
     MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED, WAVEFORMATEX,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+    COINIT_MULTITHREADED,
 };
 
 const WAVE_FORMAT_PCM_TAG: u16 = 0x0001;
@@ -311,12 +312,16 @@ fn audio_thread_main(
             #[allow(unsafe_code)]
             unsafe {
                 if let Ok(ptr) = render_client.GetBuffer(avail_frames) {
-                    let mut st = state.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let mut st = state
+                        .0
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let total_samples = (avail_frames as usize) * (dev_ch as usize);
                     let gain = if st.muted { 0.0 } else { st.volume };
                     match mix_fmt {
                         MixFormatKind::Float32 => {
-                            let dst = std::slice::from_raw_parts_mut(ptr.cast::<f32>(), total_samples);
+                            let dst =
+                                std::slice::from_raw_parts_mut(ptr.cast::<f32>(), total_samples);
                             for slot in dst {
                                 if let Some(s) = st.pcm_queue.pop_front() {
                                     *slot = (s * gain).clamp(-1.0, 1.0);
@@ -327,7 +332,8 @@ fn audio_thread_main(
                             }
                         }
                         MixFormatKind::Pcm16 => {
-                            let dst = std::slice::from_raw_parts_mut(ptr.cast::<i16>(), total_samples);
+                            let dst =
+                                std::slice::from_raw_parts_mut(ptr.cast::<i16>(), total_samples);
                             for slot in dst {
                                 if let Some(s) = st.pcm_queue.pop_front() {
                                     *slot = ((s * gain).clamp(-1.0, 1.0) * 32_767.0) as i16;
@@ -444,7 +450,15 @@ fn init_wasapi() -> Result<
         let clock: IAudioClock = client
             .GetService()
             .map_err(|e| MediaError::Audio(format!("GetService(IAudioClock): {e}")))?;
-        Ok((client, render_client, clock, mix_fmt, dev_rate, dev_ch, buf_frames))
+        Ok((
+            client,
+            render_client,
+            clock,
+            mix_fmt,
+            dev_rate,
+            dev_ch,
+            buf_frames,
+        ))
     }
 }
 

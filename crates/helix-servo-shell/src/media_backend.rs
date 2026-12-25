@@ -33,7 +33,7 @@ use servo_media::webrtc::{WebRtcController, WebRtcSignaller};
 use servo_media::{Backend, ServoMedia, SupportsMediaType};
 use servo_media_dummy::DummyBackend;
 
-/// Environment variable passing the authenticated AppContainer media bridge pipe path.
+/// Environment variable passing the authenticated `AppContainer` media bridge pipe path.
 pub const ENV_MEDIA_PIPE: &str = "HELIX_MEDIA_PIPE";
 /// Environment variable passing the 64-hex-char CSPRNG auth token for the media bridge.
 pub const ENV_MEDIA_TOKEN: &str = "HELIX_MEDIA_TOKEN";
@@ -76,7 +76,7 @@ pub fn install_helix_media_backend() {
 }
 
 enum Transport {
-    /// AppContainer content process talking to Browser Broker over `\\.\pipe\LOCAL\helix-media-ac-*`.
+    /// `AppContainer` content process talking to Browser Broker over `\\.\pipe\LOCAL\helix-media-ac-*`.
     Bridge(MediaBridgeClient),
     /// In-process / Browser Process talking directly to the shared `MediaBroker`.
     Direct(MediaBroker),
@@ -93,8 +93,10 @@ impl Clone for Transport {
 
 impl Transport {
     fn connect_lazy() -> Result<Self, String> {
-        if let (Ok(pipe), Ok(tok)) = (std::env::var(ENV_MEDIA_PIPE), std::env::var(ENV_MEDIA_TOKEN))
-        {
+        if let (Ok(pipe), Ok(tok)) = (
+            std::env::var(ENV_MEDIA_PIPE),
+            std::env::var(ENV_MEDIA_TOKEN),
+        ) {
             if !pipe.is_empty() && !tok.is_empty() {
                 return MediaBridgeClient::connect(&pipe, &tok)
                     .map(Self::Bridge)
@@ -153,16 +155,18 @@ impl HelixServoMediaBackend {
     }
 
     fn ensure_transport(&self) -> Result<Transport, String> {
-        self.transport
-            .get_or_init(Transport::connect_lazy)
-            .clone()
+        self.transport.get_or_init(Transport::connect_lazy).clone()
     }
 
     fn capabilities(&self) -> &MediaCapabilities {
         self.caps.get_or_init(|| {
-            self.ensure_transport()
-                .and_then(|t| t.query_capabilities())
-                .unwrap_or_default()
+            match self.ensure_transport().and_then(|t| t.query_capabilities()) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("HELIX_MEDIA_CAP_ERROR: {e}");
+                    MediaCapabilities::default()
+                }
+            }
         })
     }
 }
@@ -248,14 +252,8 @@ impl Backend for HelixServoMediaBackend {
 }
 
 enum PlayerSession {
-    Bridge {
-        id: u64,
-        bridge: MediaBridgeClient,
-    },
-    Direct {
-        id: u64,
-        broker: MediaBroker,
-    },
+    Bridge { id: u64, bridge: MediaBridgeClient },
+    Direct { id: u64, broker: MediaBroker },
 }
 
 impl PlayerSession {
@@ -616,7 +614,11 @@ impl Player for HelixServoPlayer {
         s.send(MediaCommand::SetInputSize {
             player_id: id,
             size_bytes: size,
-        })
+        })?;
+        // Unlock Servo's BufferedDataSource (it waits for PlayerEvent::NeedData before
+        // calling push_data / end_of_stream).
+        let _ = self.sender.send(PlayerEvent::NeedData);
+        Ok(())
     }
 
     fn set_seekable(&self, _seekable: bool) -> Result<(), PlayerError> {

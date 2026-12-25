@@ -2,10 +2,10 @@
 
 use windows::Win32::Media::MediaFoundation::{
     MFAudioFormat_AAC, MFAudioFormat_MP3, MFAudioFormat_Opus, MFAudioFormat_PCM,
-    MFAudioFormat_Vorbis, MFTEnumEx, MFT_CATEGORY_AUDIO_DECODER, MFT_CATEGORY_VIDEO_DECODER,
+    MFAudioFormat_Vorbis, MFTEnumEx, MFVideoFormat_AV1, MFVideoFormat_H264, MFVideoFormat_VP80,
+    MFVideoFormat_VP90, MFT_CATEGORY_AUDIO_DECODER, MFT_CATEGORY_VIDEO_DECODER,
     MFT_ENUM_FLAG_ASYNCMFT, MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_SORTANDFILTER,
-    MFT_ENUM_FLAG_SYNCMFT, MFT_REGISTER_TYPE_INFO, MFVideoFormat_AV1, MFVideoFormat_H264,
-    MFVideoFormat_VP80, MFVideoFormat_VP90,
+    MFT_ENUM_FLAG_SYNCMFT, MFT_REGISTER_TYPE_INFO,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows_core::GUID;
