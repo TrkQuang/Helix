@@ -34,26 +34,66 @@ use crate::error::MediaError;
 use crate::limits::MEDIA_UTILITY_MEMORY_LIMIT_BYTES;
 
 /// Kết quả tự kiểm tra cô lập chạy **bên trong** Media Utility Process sống.
+///
+/// **Quy ước ngữ nghĩa boolean (TUYỆT ĐỐI tránh hiểu nhầm):**
+/// Mọi trường có hậu tố `*_blocked` trả về:
+/// - `true`: hệ điều hành **ĐÃ CHẶN / TỪ CHỐI TRUY CẬP** (kết quả mong muốn, an toàn).
+/// - `false`: **KHÔNG bị chặn** (cần điều tra lỗ hổng sandbox hoặc môi trường probe lỗi).
+///
+/// Lưu ý: tên trường giữ nguyên để bảo toàn tương thích định dạng nhị phân `protocol.rs`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SelfSecurityReport {
-    /// True nếu ghi file vào `C:\Windows\Temp` bị hệ điều hành từ chối.
+    /// `true` = ghi file vào `C:\Windows\Temp` **bị hệ điều hành từ chối** (an toàn).
     pub win_temp_write_blocked: bool,
-    /// True nếu ghi file vào thư mục `%USERPROFILE%` bị từ chối.
+    /// `true` = ghi file vào thư mục `%USERPROFILE%` **bị từ chối** (an toàn).
     pub user_profile_write_blocked: bool,
-    /// True nếu đọc file mẫu do Browser đặt trong `%USERPROFILE%` bị hệ điều hành từ chối.
+    /// `true` = đọc file mẫu do Browser đặt trong `%USERPROFILE%` **bị hệ điều hành từ chối**
+    /// (ví dụ: ở log Phase 14.3 được in tắt là `user_r=true` tức `PermissionDenied`).
     pub user_profile_read_blocked: bool,
-    /// True nếu `OpenProcess(PROCESS_ALL_ACCESS, browser_pid)` bị từ chối.
+    /// `true` = `OpenProcess(PROCESS_ALL_ACCESS, browser_pid)` **bị từ chối** (an toàn).
     pub parent_open_all_access_blocked: bool,
-    /// True nếu tạo tiến trình con (`cmd.exe`) bị chặn.
+    /// `true` = tạo tiến trình con (`cmd.exe`) **bị chặn**
+    /// (ví dụ: ở log Phase 14.3 được in tắt là `child_spawn=true` tức spawn trả lỗi).
     pub child_spawn_blocked: bool,
-    /// Mandatory Integrity Level RID quan sát được ngay trong chính process con.
+    /// Mandatory Integrity Level RID quan sát được ngay trong chính process con (`0x1000` = Low IL).
     pub self_integrity_rid: u32,
-    /// True nếu `TokenIsRestricted != 0`.
+    /// `true` nếu `TokenIsRestricted != 0`.
     pub self_is_restricted: bool,
-    /// True nếu process nằm trong Job Object.
+    /// `true` nếu process nằm trong Job Object.
     pub self_in_job: bool,
-    /// Ghi chú lỗi chi tiết (nếu có bước nào không bị chặn).
+    /// Ghi chú chi tiết có đầy đủ nhãn `*_blocked` để tránh nhầm lẫn khi đọc log.
     pub detail: String,
+}
+
+impl SelfSecurityReport {
+    /// Định dạng chuỗi log rõ nghĩa (không viết tắt `user_r` / `child_spawn`).
+    pub fn format_summary(&self) -> String {
+        format!(
+            "il=0x{:x} restricted={} in_job={} win_temp_write_blocked={} user_profile_write_blocked={} user_profile_read_blocked={} parent_open_all_access_blocked={} child_spawn_blocked={} detail=[{}]",
+            self.self_integrity_rid,
+            self.self_is_restricted,
+            self.self_in_job,
+            self.win_temp_write_blocked,
+            self.user_profile_write_blocked,
+            self.user_profile_read_blocked,
+            self.parent_open_all_access_blocked,
+            self.child_spawn_blocked,
+            self.detail
+        )
+    }
+
+    /// Trả về `true` khi process ở `Low IL (0x1000)`, `Restricted`, trong `Job Object`,
+    /// và cả 5 probe truy cập nhạy cảm đều bị chặn thành công.
+    pub const fn all_isolation_probes_blocked(&self) -> bool {
+        self.self_integrity_rid == 0x1000
+            && self.self_is_restricted
+            && self.self_in_job
+            && self.win_temp_write_blocked
+            && self.user_profile_write_blocked
+            && self.user_profile_read_blocked
+            && self.parent_open_all_access_blocked
+            && self.child_spawn_blocked
+    }
 }
 
 /// Tiến trình con Media Utility đã được gắn `Restricted Token` + `Low IL` + `Job Object`.
@@ -626,12 +666,17 @@ pub fn run_self_security_probe(browser_pid: u32) -> SelfSecurityReport {
         .is_err();
 
     let detail = format!(
-        "il=0x{:x} restricted={} in_job={} strict={} no_child={} enabled_privs={:?}",
+        "il=0x{:x} restricted={} in_job={} strict={} no_child={} win_temp_write_blocked={} user_profile_write_blocked={} user_profile_read_blocked={} parent_open_all_access_blocked={} child_spawn_blocked={} enabled_privs={:?}",
         insp.integrity_level_rid,
         insp.is_restricted_token,
         insp.in_job_object,
         insp.strict_handle_check,
         insp.no_child_process,
+        win_temp_write_blocked,
+        user_profile_write_blocked,
+        user_profile_read_blocked,
+        parent_open_all_access_blocked,
+        child_spawn_blocked,
         insp.enabled_privilege_names
     );
 

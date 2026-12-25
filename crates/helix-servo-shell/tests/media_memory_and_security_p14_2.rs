@@ -121,8 +121,8 @@ fn five_mixed_stability_under_512mib_hard_cap() {
 #[test]
 fn unauthorized_handle_command_rejected_from_renderer_bridge() {
     let broker = MediaBroker::new(exe_path());
-    // "OW" (Creator/Owner) là SDDL SID hợp lệ khi test chạy trong phiên hiện tại.
-    let (pipe, tok) = broker.open_renderer_bridge("OW").expect("open bridge");
+    let sid = helix_media::query_current_logon_sid_string().expect("logon sid");
+    let (pipe, tok) = broker.open_renderer_bridge(&sid).expect("open bridge");
     let client = MediaBridgeClient::connect(&pipe, &tok).expect("connect bridge");
     // Gửi lệnh đặc quyền ExportSharedTestFrame qua kênh Renderer bridge phải bị chặn!
     client

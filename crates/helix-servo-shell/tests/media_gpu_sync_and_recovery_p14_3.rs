@@ -199,7 +199,8 @@ fn gpu_utility_crash_recovery_20_and_bridge_isolation() {
     broker.configure_gpu_target(adapters[0].luid, true);
 
     // 1. Verify AppContainer bridge rejects privileged ConfigureGpuTarget command on the wire.
-    let (pipe, tok) = broker.open_renderer_bridge("OW").expect("open bridge");
+    let sid = helix_media::query_current_logon_sid_string().expect("logon sid");
+    let (pipe, tok) = broker.open_renderer_bridge(&sid).expect("open bridge");
     let token_bytes = decode_token_hex(&tok).expect("decode token");
     let (mut bw, mut br) = connect_dual_pipe(&pipe, Duration::from_secs(5)).expect("connect pipe");
     let limits = MediaLimits::default();

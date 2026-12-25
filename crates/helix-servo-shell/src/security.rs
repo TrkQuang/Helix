@@ -51,6 +51,11 @@ impl HelixNavigationGate {
         if let Err(err) = self.policy.validate_url(&parsed) {
             return NavigationDecision::Deny(err.to_string());
         }
+        if parsed.is_file() {
+            if let Err(err) = self.policy.file_access.validate_file_url(&parsed) {
+                return NavigationDecision::Deny(err.to_string());
+            }
+        }
         NavigationDecision::Allow
     }
 
@@ -58,6 +63,130 @@ impl HelixNavigationGate {
     pub fn evaluate_url_str(&self, url: &str) -> NavigationDecision {
         self.evaluate(url)
     }
+}
+
+/// Windows reserved device basenames that must never be used directly as download filenames.
+const RESERVED_WINDOWS_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// Executable or script extensions flagged as dangerous when downloading files on Windows.
+const DANGEROUS_DOWNLOAD_EXTENSIONS: &[&str] = &[
+    "exe", "msi", "bat", "cmd", "ps1", "vbs", "js", "hta", "scr", "lnk", "jar", "dll",
+];
+
+/// Maximum character length preserved by [`sanitize_download_filename`].
+const MAX_DOWNLOAD_FILENAME_CHARS: usize = 180;
+
+/// Checks whether `ch` is a Unicode bidirectional control character used for extension spoofing.
+const fn is_bidi_control(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// Returns `true` if `stem` (without extension) matches a reserved Windows DOS device name.
+fn is_reserved_windows_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    RESERVED_WINDOWS_NAMES
+        .iter()
+        .any(|reserved| stem.eq_ignore_ascii_case(reserved))
+}
+
+/// Sanitizes an untrusted download filename so it cannot escape the download directory or abuse
+/// Windows reserved device names, trailing dots/spaces, control characters, or bidi overrides.
+pub fn sanitize_download_filename(raw: &str) -> String {
+    // Strip path components on both POSIX and Windows separators.
+    let base = raw
+        .rsplit(['/', '\\'])
+        .find(|seg| !seg.trim().is_empty())
+        .unwrap_or("");
+
+    let mut cleaned = String::with_capacity(base.len().min(MAX_DOWNLOAD_FILENAME_CHARS));
+    for ch in base.chars() {
+        if ch.is_control() || is_bidi_control(ch) {
+            continue;
+        }
+        if matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+            cleaned.push('_');
+        } else {
+            cleaned.push(ch);
+        }
+    }
+
+    // Trim leading/trailing spaces and trailing dots (Windows strips these during path resolution,
+    // which otherwise lets attackers bypass extension checks).
+    let trimmed = cleaned
+        .trim_matches(|c: char| c == ' ' || c == '\t')
+        .trim_end_matches(['.', ' ', '\t']);
+
+    // Reject pure traversal segments and collapse any embedded `..` sequences.
+    let collapsed = if trimmed.contains("..") {
+        trimmed.replace("..", "_")
+    } else {
+        trimmed.to_owned()
+    };
+    let final_base = collapsed
+        .trim_matches([' ', '\t'])
+        .trim_end_matches(['.', ' ', '\t']);
+
+    let mut safe =
+        if final_base.is_empty() || final_base == "." || final_base.chars().all(|c| c == '_') {
+            String::from("download")
+        } else {
+            final_base.to_owned()
+        };
+
+    if is_reserved_windows_name(&safe) {
+        safe.insert(0, '_');
+    }
+
+    // Bound filename length while preserving the trailing extension when feasible.
+    if safe.chars().count() > MAX_DOWNLOAD_FILENAME_CHARS {
+        let ext = safe
+            .rfind('.')
+            .map(|idx| &safe[idx..])
+            .filter(|e| e.len() <= 16)
+            .unwrap_or("");
+        let keep = MAX_DOWNLOAD_FILENAME_CHARS.saturating_sub(ext.chars().count());
+        let mut truncated: String = safe.chars().take(keep).collect();
+        truncated.push_str(ext);
+        safe = truncated.trim_end_matches(['.', ' ', '\t']).to_owned();
+        if safe.is_empty() {
+            return String::from("download");
+        }
+    }
+
+    safe
+}
+
+/// Classifies whether `filename` ends with a dangerous executable/script extension after
+/// sanitization (blocking trailing-dot/space/bidi spoofing bypasses).
+pub fn is_dangerous_download_extension(filename: &str) -> bool {
+    let safe = sanitize_download_filename(filename);
+    let Some(dot_idx) = safe.rfind('.') else {
+        return false;
+    };
+    let ext = &safe[dot_idx + 1..];
+    DANGEROUS_DOWNLOAD_EXTENSIONS
+        .iter()
+        .any(|dangerous| ext.eq_ignore_ascii_case(dangerous))
+}
+
+/// Evaluates whether a `file://` URL is explicitly allowed under `policy`.
+///
+/// Always returns `false` for non-`file://` URLs, malformed URLs, [`helix_network::FileAccessPolicy::Disabled`],
+/// nonexistent paths, and paths escaping configured `AllowedRoots`.
+pub fn is_file_url_allowed(raw_url: &str, policy: &SchemePolicy) -> bool {
+    let Ok(parsed) = HelixUrl::parse(raw_url.trim()) else {
+        return false;
+    };
+    if !parsed.is_file() {
+        return false;
+    }
+    policy.file_access.validate_file_url(&parsed).is_ok()
 }
 
 #[cfg(test)]
