@@ -1,0 +1,170 @@
+﻿[
+    {
+        "name":  "google",
+        "requestedUrl":  "https://www.google.com/",
+        "exitCode":  0,
+        "wallMs":  3954,
+        "pngPath":  "docs\\phase-13.5\\data\\screenshots\\google.png",
+        "pngBytes":  77452,
+        "screenshot":  {
+                           "source":  "servo_take_screenshot",
+                           "capture_ms":  8,
+                           "width":  1280,
+                           "height":  718,
+                           "navigation_generation":  1,
+                           "frame_state":  "presented"
+                       },
+        "probe":  null,
+        "summary":  "Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=603.55 elapsed_ms=3722.54 private_B=266547200 ws_B=150007808",
+        "error":  "",
+        "consoleErrors":  0,
+        "consoleWarns":  0
+    },
+    {
+        "name":  "github",
+        "requestedUrl":  "https://github.com/",
+        "exitCode":  0,
+        "wallMs":  29340,
+        "pngPath":  "docs\\phase-13.5\\data\\screenshots\\github.png",
+        "pngBytes":  127421,
+        "screenshot":  {
+                           "source":  "frame_ready_fallback",
+                           "capture_ms":  20017,
+                           "width":  1280,
+                           "height":  718,
+                           "navigation_generation":  1,
+                           "frame_state":  "presented"
+                       },
+        "probe":  null,
+        "summary":  "Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=570.17 elapsed_ms=27042.83 private_B=404942848 ws_B=233656320",
+        "error":  "",
+        "consoleErrors":  0,
+        "consoleWarns":  0
+    },
+    {
+        "name":  "discord",
+        "requestedUrl":  "https://discord.com/",
+        "exitCode":  0,
+        "wallMs":  27996,
+        "pngPath":  "docs\\phase-13.5\\data\\screenshots\\discord.png",
+        "pngBytes":  633774,
+        "screenshot":  {
+                           "source":  "frame_ready_fallback",
+                           "capture_ms":  20015,
+                           "width":  1280,
+                           "height":  718,
+                           "navigation_generation":  1,
+                           "frame_state":  "presented"
+                       },
+        "probe":  null,
+        "summary":  "Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=582.33 elapsed_ms=25686.81 private_B=729227264 ws_B=477319168",
+        "error":  "",
+        "consoleErrors":  0,
+        "consoleWarns":  0
+    },
+    {
+        "name":  "gmail",
+        "requestedUrl":  "https://mail.google.com/",
+        "exitCode":  0,
+        "wallMs":  7641,
+        "pngPath":  "docs\\phase-13.5\\data\\screenshots\\gmail.png",
+        "pngBytes":  70689,
+        "screenshot":  {
+                           "source":  "servo_take_screenshot",
+                           "capture_ms":  62,
+                           "width":  1280,
+                           "height":  718,
+                           "navigation_generation":  1,
+                           "frame_state":  "presented"
+                       },
+        "probe":  null,
+        "summary":  "Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=556.20 elapsed_ms=7435.54 private_B=265736192 ws_B=164200448",
+        "error":  "",
+        "consoleErrors":  0,
+        "consoleWarns":  0
+    },
+    {
+        "name":  "facebook",
+        "requestedUrl":  "https://www.facebook.com/",
+        "exitCode":  0,
+        "wallMs":  15176,
+        "pngPath":  "docs\\phase-13.5\\data\\screenshots\\facebook.png",
+        "pngBytes":  753793,
+        "screenshot":  {
+                           "source":  "servo_take_screenshot",
+                           "capture_ms":  168,
+                           "width":  1280,
+                           "height":  718,
+                           "navigation_generation":  1,
+                           "frame_state":  "presented"
+                       },
+        "probe":  null,
+        "summary":  "Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=561.74 elapsed_ms=14966.63 private_B=568446976 ws_B=263114752",
+        "error":  "",
+        "consoleErrors":  0,
+        "consoleWarns":  0
+    },
+    {
+        "name":  "wikipedia",
+        "requestedUrl":  "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+        "exitCode":  0,
+        "wallMs":  26124,
+        "pngPath":  "docs\\phase-13.5\\data\\screenshots\\wikipedia.png",
+        "pngBytes":  416614,
+        "screenshot":  {
+                           "source":  "frame_ready_fallback",
+                           "capture_ms":  20013,
+                           "width":  1280,
+                           "height":  718,
+                           "navigation_generation":  1,
+                           "frame_state":  "presented"
+                       },
+        "probe":  null,
+        "summary":  "Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=538.84 elapsed_ms=23839.15 private_B=392228864 ws_B=241975296",
+        "error":  "",
+        "consoleErrors":  0,
+        "consoleWarns":  0
+    },
+    {
+        "name":  "iana",
+        "requestedUrl":  "https://www.iana.org/domains/reserved",
+        "exitCode":  0,
+        "wallMs":  4014,
+        "pngPath":  "docs\\phase-13.5\\data\\screenshots\\iana.png",
+        "pngBytes":  286662,
+        "screenshot":  {
+                           "source":  "servo_take_screenshot",
+                           "capture_ms":  14,
+                           "width":  1280,
+                           "height":  718,
+                           "navigation_generation":  1,
+                           "frame_state":  "presented"
+                       },
+        "probe":  null,
+        "summary":  "Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=704.22 elapsed_ms=3832.69 private_B=284536832 ws_B=147873792",
+        "error":  "",
+        "consoleErrors":  0,
+        "consoleWarns":  0
+    },
+    {
+        "name":  "youtube",
+        "requestedUrl":  "https://www.youtube.com/",
+        "exitCode":  0,
+        "wallMs":  6905,
+        "pngPath":  "docs\\phase-13.5\\data\\screenshots\\youtube.png",
+        "pngBytes":  23997,
+        "screenshot":  {
+                           "source":  "servo_take_screenshot",
+                           "capture_ms":  830,
+                           "width":  1280,
+                           "height":  718,
+                           "navigation_generation":  1,
+                           "frame_state":  "presented"
+                       },
+        "probe":  null,
+        "summary":  "Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=562.40 elapsed_ms=6645.16 private_B=286515200 ws_B=170958848",
+        "error":  "",
+        "consoleErrors":  0,
+        "consoleWarns":  0
+    }
+]
