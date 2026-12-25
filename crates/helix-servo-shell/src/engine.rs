@@ -336,6 +336,8 @@ pub fn run_content_process_entry(token: String) {
     // while keeping `IpcSender::connect(token)` pointed at the Browser's bootstrap pipe.
     #[cfg(windows)]
     ipc_channel::set_windows_use_local_pipe_namespace(true);
+    // Install Helix out-of-process WMF media backend BEFORE Servo initializes DummyBackend.
+    crate::media_backend::install_helix_media_backend();
     servo::run_content_process(token);
 }
 
@@ -415,6 +417,22 @@ impl servo_constellation::ContentProcessSpawner for HelixAppContainerSpawner {
         ];
         for (k, v) in &spec.env {
             env.push((k.clone(), v.clone()));
+        }
+        // Attach an authenticated exact-SID AppContainer media bridge so untrusted content
+        // processes request decode strictly through the Browser Broker without weakening Caps=0.
+        if let Some(broker) = crate::media_backend::get_global_broker() {
+            if let Ok((pipe_name, token_hex)) =
+                broker.open_renderer_bridge(&self.profile.identity().sid_string)
+            {
+                env.push((
+                    OsString::from(crate::media_backend::ENV_MEDIA_PIPE),
+                    OsString::from(pipe_name),
+                ));
+                env.push((
+                    OsString::from(crate::media_backend::ENV_MEDIA_TOKEN),
+                    OsString::from(token_hex),
+                ));
+            }
         }
 
         let mut gen = OriginGenerator::new();
@@ -591,6 +609,12 @@ impl ServoShell {
         wake_callback: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Result<Self, ServoShellError> {
         ensure_crypto_provider();
+        // Register lazy MediaBroker (0 MB child overhead until media is actually requested).
+        if let Ok(exe) = std::env::current_exe() {
+            crate::media_backend::set_global_broker(helix_media::MediaBroker::new(exe));
+        }
+        // Install Helix out-of-process WMF media backend BEFORE ServoBuilder::build().
+        crate::media_backend::install_helix_media_backend();
 
         let sandbox_enabled = config.enable_multiprocess && !config.allow_unsandboxed_dev_only;
         if config.enable_multiprocess
@@ -1536,6 +1560,7 @@ impl ServoShell {
         }
         drop(self.servo.take());
         drop(self.rendering_context.take());
+        crate::media_backend::shutdown_global_broker();
     }
 
     fn active_webview(&self) -> Option<&WebView> {

@@ -2118,6 +2118,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helix-media"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "helix-sandbox",
+ "helix-security",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "helix-network"
 version = "0.1.0"
 dependencies = [
@@ -2155,6 +2166,7 @@ dependencies = [
  "dpi",
  "euclid",
  "helix-core",
+ "helix-media",
  "helix-network",
  "helix-sandbox",
  "helix-security",
@@ -2162,7 +2174,16 @@ dependencies = [
  "png 0.17.16",
  "rustls",
  "servo",
+ "servo-base",
  "servo-constellation",
+ "servo-malloc-size-of",
+ "servo-media",
+ "servo-media-audio",
+ "servo-media-dummy",
+ "servo-media-player",
+ "servo-media-streams",
+ "servo-media-traits",
+ "servo-media-webrtc",
  "softbuffer",
  "url",
  "winit",

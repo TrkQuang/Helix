@@ -10,6 +10,8 @@ pub mod chrome;
 #[cfg(feature = "servo-engine")]
 mod engine;
 pub mod input;
+#[cfg(feature = "servo-engine")]
+pub mod media_backend;
 pub mod memory_profiler;
 pub mod metrics;
 pub mod security;
