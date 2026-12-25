@@ -6,6 +6,7 @@
 
 #[cfg(all(windows, feature = "servo-engine"))]
 mod wpt_suite {
+    use std::fmt::Write as _;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::path::PathBuf;
@@ -53,7 +54,7 @@ mod wpt_suite {
                                     body.len()
                                 );
                                 for (k, v) in hdrs {
-                                    resp.push_str(&format!("{k}: {v}\r\n"));
+                                    let _ = write!(resp, "{k}: {v}\r\n");
                                 }
                                 resp.push_str("\r\n");
                                 resp.push_str(&body);
@@ -195,6 +196,7 @@ mod wpt_suite {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn wpt_dom_geometry_observers_scheduling_and_apis() {
         let srv = HttpSrv::start(Arc::new(|_, path, _| {
             if path == "/api/echo" {
@@ -355,7 +357,7 @@ mod wpt_suite {
 
         let main = HttpSrv::start(Arc::new(move |_, path, _| {
             if path == "/csp" {
-                let html = r#"<!doctype html><script>window.__cspInlineRan = true;</script>"#;
+                let html = r"<!doctype html><script>window.__cspInlineRan = true;</script>";
                 return (
                     200,
                     String::from("text/html"),
@@ -364,7 +366,7 @@ mod wpt_suite {
                 );
             }
             let html = format!(
-                r#"<!doctype html><script>
+                r"<!doctype html><script>
                 window.__sec = {{ noCorsBlocked: false, allowCorsText: null, preflightText: null }};
                 fetch('http://127.0.0.1:{cp}/no-cors').then(function() {{
                   window.__sec.noCorsBlocked = false;
@@ -377,7 +379,7 @@ mod wpt_suite {
                 fetch('http://127.0.0.1:{cp}/preflight', {{ headers: {{ 'X-Helix-Test': '1' }} }}).then(function(r) {{ return r.text(); }}).then(function(t) {{
                   window.__sec.preflightText = t;
                 }});
-                </script>"#
+                </script>"
             );
             (
                 200,
@@ -408,7 +410,7 @@ mod wpt_suite {
     #[test]
     fn wpt_storage_and_indexeddb_under_appcontainer() {
         let srv = HttpSrv::start(Arc::new(|_, _, _| {
-            let html = r#"<!doctype html><script>
+            let html = r"<!doctype html><script>
             window.__st = { ls: null, ss: null, idbType: typeof indexedDB, idbOpen: 'pending', idbErr: null };
             try { localStorage.setItem('k', 'v'); window.__st.ls = localStorage.getItem('k'); } catch(e) { window.__st.ls = 'ERR:' + e.name; }
             try { sessionStorage.setItem('s', 'w'); window.__st.ss = sessionStorage.getItem('s'); } catch(e) { window.__st.ss = 'ERR:' + e.name; }
@@ -431,13 +433,14 @@ mod wpt_suite {
               };
               req.onerror = function(e) { window.__st.idbOpen = 'err'; window.__st.idbErr = String(e.target.error); };
             } catch(e) { window.__st.idbOpen = 'throw'; window.__st.idbErr = e.name + ':' + e.message; }
-            </script>"#;
+            </script>";
             (200, String::from("text/html"), vec![], String::from(html))
         }));
         let url = format!("http://127.0.0.1:{}/idb", srv.port);
-        let probe = run_probe(&url, "JSON.stringify(window.__st)", "2000");
+        let probe = run_probe(&url, "JSON.stringify(window.__st)", "4000");
         println!("WPT_RESULT[Storage_IDB]={probe}");
         assert!(probe.contains("\"ls\":\"v\""), "{probe}");
         assert!(probe.contains("\"ss\":\"w\""), "{probe}");
+        assert!(probe.contains("\"idbOpen\":\"ok:ok_val\""), "{probe}");
     }
 }

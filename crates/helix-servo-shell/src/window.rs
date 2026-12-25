@@ -875,6 +875,29 @@ mod imp {
         println!("LIFECYCLE_JSON={}", s2.to_json());
     }
 
+    fn settle_and_probe(shell: &mut ServoShell, start: Instant, config: &ServoShellConfig) {
+        if let Some(ms) = config.auto_close_after_ms {
+            let target = Duration::from_millis(ms);
+            if config.probe_js.is_some() {
+                while start.elapsed() < target {
+                    let _ = shell.poll();
+                    thread::sleep(Duration::from_millis(20));
+                }
+            } else {
+                let remaining = target.saturating_sub(start.elapsed());
+                if !remaining.is_zero() {
+                    thread::sleep(remaining);
+                }
+            }
+        }
+        if let Some(ref expr) = config.probe_js {
+            match shell.evaluate_active_js(expr, Duration::from_secs(10)) {
+                Ok(val) => println!("PROBE_JSON={val}"),
+                Err(err) => println!("PROBE_ERR={err}"),
+            }
+        }
+    }
+
     #[allow(clippy::needless_pass_by_value)]
     pub fn run_headless(config: ServoShellConfig) -> Result<ShellRunReport, ServoShellError> {
         let launch_start = Instant::now();
@@ -954,27 +977,7 @@ mod imp {
             }
         }
 
-        if let Some(ms) = config.auto_close_after_ms {
-            let target = Duration::from_millis(ms);
-            if config.probe_js.is_some() {
-                while start.elapsed() < target {
-                    let _ = shell.poll();
-                    thread::sleep(Duration::from_millis(20));
-                }
-            } else {
-                let remaining = target.saturating_sub(start.elapsed());
-                if !remaining.is_zero() {
-                    thread::sleep(remaining);
-                }
-            }
-        }
-
-        if let Some(ref expr) = config.probe_js {
-            match shell.evaluate_active_js(expr, Duration::from_secs(10)) {
-                Ok(val) => println!("PROBE_JSON={val}"),
-                Err(err) => println!("PROBE_ERR={err}"),
-            }
-        }
+        settle_and_probe(&mut shell, start, &config);
 
         if config.lifecycle_test {
             run_lifecycle_checkpoints(&mut shell, launch_start, config.enable_multiprocess);

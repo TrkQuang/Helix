@@ -7,7 +7,7 @@ index 5f8b795..0000000
 -{"v":1}
 \ No newline at end of file
 diff --git "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\servo-constellation-0.9.0/constellation.rs" "b/crates\\helix-servo-shell\\patches\\servo-constellation-0.9.0/constellation.rs"
-index 63094fe..318a6b9 100644
+index 63094fe..9f95797 100644
 --- "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\servo-constellation-0.9.0/constellation.rs"
 +++ "b/crates\\helix-servo-shell\\patches\\servo-constellation-0.9.0/constellation.rs"
 @@ -92,6 +92,7 @@ use std::marker::PhantomData;
@@ -18,16 +18,16 @@ index 63094fe..318a6b9 100644
  use std::thread::JoinHandle;
  use std::{process, thread};
  
-@@ -126,7 +127,7 @@ use layout_api::{LayoutFactory, ScriptThreadFactory};
+@@ -126,6 +127,8 @@ use layout_api::{LayoutFactory, ScriptThreadFactory};
  use log::{debug, error, info, trace, warn};
  use media::WindowGLContext;
  use net::image_cache::ImageCacheFactoryImpl;
--use net_traits::pub_domains::registered_domain_name;
-+use net_traits::pub_domains::{reg_suffix, registered_domain_name};
++use net_traits::pub_domains::reg_suffix;
++#[cfg(feature = "webgpu")]
+ use net_traits::pub_domains::registered_domain_name;
  use net_traits::request::UpgradeInsecureNavigations;
  use net_traits::{self, AsyncRuntime, FetchThread, ResourceThreads};
- use paint_api::{
-@@ -247,17 +248,91 @@ struct WebRenderWGPU {
+@@ -247,17 +250,91 @@ struct WebRenderWGPU {
  
  /// A browsing context group.
  ///
@@ -126,7 +126,7 @@ index 63094fe..318a6b9 100644
  
      /// The set of all WebGPU channels in this BrowsingContextGroup.
      #[cfg(feature = "webgpu")]
-@@ -550,6 +625,16 @@ pub struct Constellation<STF, SWF> {
+@@ -550,6 +627,16 @@ pub struct Constellation<STF, SWF> {
      /// the relevant `WebView`.
      pub(crate) user_contents_for_manager_id: FxHashMap<UserContentManagerId, UserContents>,
  
@@ -143,7 +143,7 @@ index 63094fe..318a6b9 100644
      /// Whether Servo is online or not. This is controlled by the embedder.
      online: bool,
  }
-@@ -773,6 +858,8 @@ where
+@@ -773,6 +860,8 @@ where
                          broken_image_icon_data,
                      )),
                      user_contents_for_manager_id: Default::default(),
@@ -152,7 +152,7 @@ index 63094fe..318a6b9 100644
                      // Servo is online by default.
                      online: true,
                  };
-@@ -807,6 +894,8 @@ where
+@@ -807,6 +896,8 @@ where
              .retain(|join_handle| !join_handle.is_finished());
          self.event_loops
              .retain(|event_loop| event_loop.upgrade().is_some());
@@ -161,7 +161,7 @@ index 63094fe..318a6b9 100644
      }
  
      /// The main event loop for the constellation.
-@@ -876,7 +965,7 @@ where
+@@ -876,7 +967,7 @@ where
  
      fn get_event_loop(
          &self,
@@ -170,7 +170,7 @@ index 63094fe..318a6b9 100644
          webview_id: &WebViewId,
      ) -> Result<Weak<EventLoop>, &'static str> {
          let Some(browsing_context_group) = self.browsing_context_group_for_webview_id(webview_id)
-@@ -886,12 +975,17 @@ where
+@@ -886,12 +977,17 @@ where
          browsing_context_group
              .borrow()
              .event_loops
@@ -190,7 +190,7 @@ index 63094fe..318a6b9 100644
          let Some(browsing_context_group) = self.browsing_context_group_for_webview_id(webview_id)
          else {
              return warn!("Trying to add an event loop to an unknown WebView ({webview_id})");
-@@ -900,10 +994,10 @@ where
+@@ -900,10 +996,10 @@ where
          if browsing_context_group
              .borrow_mut()
              .event_loops
@@ -203,7 +203,7 @@ index 63094fe..318a6b9 100644
          }
      }
  
-@@ -912,7 +1006,7 @@ where
+@@ -912,7 +1008,7 @@ where
          load_data: &LoadData,
          webview_id: WebViewId,
          parent_pipeline_id: Option<PipelineId>,
@@ -212,7 +212,7 @@ index 63094fe..318a6b9 100644
      ) -> Option<Rc<EventLoop>> {
          // Never reuse an existing EventLoop when requesting a sandboxed origin.
          if load_data
-@@ -944,13 +1038,11 @@ where
+@@ -944,13 +1040,11 @@ where
              return None;
          }
  
@@ -228,7 +228,7 @@ index 63094fe..318a6b9 100644
      }
  
      fn get_or_create_event_loop_for_new_pipeline(
-@@ -960,27 +1052,34 @@ where
+@@ -960,27 +1054,34 @@ where
          load_data: &LoadData,
          is_private: bool,
      ) -> Result<Rc<EventLoop>, SendError> {
@@ -278,7 +278,7 @@ index 63094fe..318a6b9 100644
          }
          Ok(event_loop)
      }
-@@ -1180,6 +1279,7 @@ where
+@@ -1180,6 +1281,7 @@ where
              Embedder(EmbedderToConstellationMessage),
              #[cfg_attr(not(feature = "multiprocess"), expect(unused))]
              RemoveProcess(usize),
@@ -286,7 +286,7 @@ index 63094fe..318a6b9 100644
          }
          // Get one incoming request.
          // This is one of the few places where `Paint` is
-@@ -1202,10 +1302,24 @@ where
+@@ -1202,10 +1304,24 @@ where
          #[cfg(feature = "multiprocess")]
          self.process_manager.register(&mut sel);
  
@@ -313,7 +313,7 @@ index 63094fe..318a6b9 100644
              };
              let index = oper.index();
  
-@@ -1235,17 +1349,36 @@ where
+@@ -1235,17 +1351,36 @@ where
                      let process_index = index - 5;
                      #[cfg(feature = "multiprocess")]
                      let _ = oper.recv(self.process_manager.receiver_at(process_index));
@@ -351,7 +351,7 @@ index 63094fe..318a6b9 100644
              Request::ServiceWorkerManager(message) => {
                  self.handle_request_from_service_worker_manager(message);
              },
-@@ -2785,6 +2918,7 @@ where
+@@ -2785,6 +2920,7 @@ where
              return;
          }
          self.shutting_down = true;
@@ -359,7 +359,7 @@ index 63094fe..318a6b9 100644
  
          self.mem_profiler_chan.send(mem::ProfilerMsg::Exit);
  
-@@ -6631,3 +6765,60 @@ where
+@@ -6631,3 +6767,60 @@ where
          }
      }
  }

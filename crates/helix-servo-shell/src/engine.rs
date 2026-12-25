@@ -515,6 +515,43 @@ fn configure_windows_appcontainer_spawner() -> Result<(), ServoShellError> {
     Ok(())
 }
 
+fn build_servo_preferences() -> servo::Preferences {
+    // Phase 13.3 Opt-B + Phase 13.4 Milestones 13.4.4-13.4.5:
+    // 8GB-host tuned prefs with mature upstream Servo 0.9.0 Web APIs & CSS enabled.
+    // Keeps `js_mem_gc_compacting_enabled = false` per Servo upstream #47577.
+    servo::Preferences {
+        layout_threads: 2,
+        thread_pool_workers_max: 2,
+        thread_pool_async_runtime_workers_max: 3,
+        thread_pool_webrender_workers_max: 2,
+        thread_pool_canvas_workers: 1,
+        js_mem_gc_empty_chunk_count_min: 0,
+        js_mem_gc_malloc_threshold_base_mb: 16,
+        js_mem_gc_high_frequency_low_limit_mb: 32,
+        js_mem_gc_high_frequency_high_limit_mb: 128,
+        js_mem_gc_high_frequency_heap_growth_max: 150,
+        js_mem_gc_low_frequency_heap_growth: 125,
+        js_mem_gc_urgent_threshold_mb: 8,
+        js_mem_gc_incremental_enabled: true,
+        js_mem_gc_per_zone_enabled: true,
+        network_http_cache_size: 500,
+        session_history_max_length: 10,
+        dom_intersection_observer_enabled: true,
+        dom_adoptedstylesheet_enabled: true,
+        dom_fontface_enabled: true,
+        dom_visual_viewport_enabled: true,
+        dom_indexeddb_enabled: true,
+        layout_css_aspect_ratio_enabled: true,
+        layout_css_container_queries_enabled: true,
+        layout_css_backdrop_filter_enabled: true,
+        dom_webxr_enabled: false,
+        dom_webxr_glwindow_enabled: false,
+        dom_webxr_hands_enabled: false,
+        dom_webxr_openxr_enabled: false,
+        ..servo::Preferences::default()
+    }
+}
+
 /// High-level Helix browser shell owning one `Servo` instance, one shared
 /// `SoftwareRenderingContext`, and all per-tab `WebView` handles.
 pub struct ServoShell {
@@ -581,39 +618,7 @@ impl ServoShell {
             ..servo::Opts::default()
         };
 
-        // Phase 13.3 Optimization B: 8GB-host tuned Servo preferences (keeps compacting GC off per Servo #47577).
-        let prefs = servo::Preferences {
-            layout_threads: 2,
-            thread_pool_workers_max: 2,
-            thread_pool_async_runtime_workers_max: 3,
-            thread_pool_webrender_workers_max: 2,
-            thread_pool_canvas_workers: 1,
-            js_mem_gc_empty_chunk_count_min: 0,
-            js_mem_gc_malloc_threshold_base_mb: 16,
-            js_mem_gc_high_frequency_low_limit_mb: 32,
-            js_mem_gc_high_frequency_high_limit_mb: 128,
-            js_mem_gc_high_frequency_heap_growth_max: 150,
-            js_mem_gc_low_frequency_heap_growth: 125,
-            js_mem_gc_urgent_threshold_mb: 8,
-            js_mem_gc_incremental_enabled: true,
-            js_mem_gc_per_zone_enabled: true,
-            network_http_cache_size: 500,
-            session_history_max_length: 10,
-            // Phase 13.4 Milestones 13.4.4-13.4.5: enable mature upstream Servo 0.9.0 Web APIs & CSS.
-            dom_intersection_observer_enabled: true,
-            dom_adoptedstylesheet_enabled: true,
-            dom_fontface_enabled: true,
-            dom_visual_viewport_enabled: true,
-            dom_indexeddb_enabled: true,
-            layout_css_aspect_ratio_enabled: true,
-            layout_css_container_queries_enabled: true,
-            layout_css_backdrop_filter_enabled: true,
-            dom_webxr_enabled: false,
-            dom_webxr_glwindow_enabled: false,
-            dom_webxr_hands_enabled: false,
-            dom_webxr_openxr_enabled: false,
-            ..servo::Preferences::default()
-        };
+        let prefs = build_servo_preferences();
 
         let servo = ServoBuilder::default()
             .opts(opts)

@@ -127,7 +127,9 @@ use layout_api::{LayoutFactory, ScriptThreadFactory};
 use log::{debug, error, info, trace, warn};
 use media::WindowGLContext;
 use net::image_cache::ImageCacheFactoryImpl;
-use net_traits::pub_domains::{reg_suffix, registered_domain_name};
+use net_traits::pub_domains::reg_suffix;
+#[cfg(feature = "webgpu")]
+use net_traits::pub_domains::registered_domain_name;
 use net_traits::request::UpgradeInsecureNavigations;
 use net_traits::{self, AsyncRuntime, FetchThread, ResourceThreads};
 use paint_api::{

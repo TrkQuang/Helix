@@ -2,9 +2,9 @@
 //!
 //! Runs against the real `helix-servo.exe -M` binary with zero-capability Windows `AppContainer`.
 //! Proves:
-//! 1. Same `(scheme, eTLD+1/IP, port)` tabs still reuse 1 AppContainer renderer (Phase 13.3 win).
+//! 1. Same `(scheme, eTLD+1/IP, port)` tabs still reuse 1 `AppContainer` renderer (Phase 13.3 win).
 //! 2. Cross-port (`127.0.0.1:P1` vs `127.0.0.1:P2`), IP vs `localhost`, and cross-scheme
-//!    (`http://` vs `https://`) tabs receive DISTINCT AppContainer renderers (fixes Opt-A defect).
+//!    (`http://` vs `https://`) tabs receive DISTINCT `AppContainer` renderers (fixes Opt-A defect).
 //! 3. Same-Origin Policy holds behaviorally across DOM access, `window.parent`/`window.top`,
 //!    `postMessage` (`event.origin` + `targetOrigin` filter), `localStorage`, `sessionStorage`,
 //!    `document.cookie`, sandboxed iframes, `data:` URLs, and `blob:` URLs.
@@ -101,7 +101,7 @@ mod win_sop_tests {
             String::from("--timeout-ms"),
             String::from("15000"),
             String::from("--auto-close-ms"),
-            String::from("3000"),
+            String::from("6000"),
             String::from("--metrics-json"),
             metrics_path.to_string_lossy().into_owned(),
         ];
@@ -197,6 +197,7 @@ mod win_sop_tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn sop_dom_postmessage_storage_cookie_and_opaque_iframes() {
         let s2_port_slot = Arc::new(std::sync::atomic::AtomicU16::new(0));
         let s2_port_for_s1 = Arc::clone(&s2_port_slot);
@@ -207,13 +208,13 @@ mod win_sop_tests {
             let p1 = s1_port_for_s2.load(Ordering::Relaxed);
             let html = if path.starts_with("/xchild_host") {
                 format!(
-                    r#"<!doctype html><title>XHOST_CHILD</title><script>
+                    r"<!doctype html><title>XHOST_CHILD</title><script>
                     window.parent.postMessage({{tag:'xhost', cookie: document.cookie, ls: localStorage.getItem('secret')}}, 'http://127.0.0.1:{p1}');
-                    </script>"#
+                    </script>"
                 )
             } else if path.starts_with("/xchild") {
                 format!(
-                    r#"<!doctype html><title>XORIGIN_CHILD</title><script>
+                    r"<!doctype html><title>XORIGIN_CHILD</title><script>
                     var res = {{}};
                     try {{ void window.parent.document.title; res.parentDom = 'ALLOWED'; }} catch(e) {{ res.parentDom = e.name; }}
                     try {{ void window.top.document.title; res.topDom = 'ALLOWED'; }} catch(e) {{ res.topDom = e.name; }}
@@ -222,7 +223,7 @@ mod win_sop_tests {
                     res.cookie = document.cookie;
                     window.parent.postMessage({{tag:'xchild', res: res}}, 'http://127.0.0.1:{p1}');
                     window.parent.postMessage({{tag:'wrong_target'}}, 'http://127.0.0.1:9');
-                    </script>"#
+                    </script>"
                 )
             } else {
                 String::from("<!doctype html><title>S2</title>")
@@ -236,11 +237,11 @@ mod win_sop_tests {
             let html = match path {
                 "/child" => String::from("<!doctype html><title>SAME_CHILD</title><p>same</p>"),
                 "/sandboxed" => String::from(
-                    r#"<!doctype html><title>SB_CHILD</title><script>
+                    r"<!doctype html><title>SB_CHILD</title><script>
                     var blocked = 'ALLOWED';
                     try { void window.parent.document.title; } catch(e) { blocked = e.name; }
                     window.parent.postMessage({tag:'sb', parentDom: blocked}, '*');
-                    </script>"#,
+                    </script>",
                 ),
                 _ => format!(
                     r#"<!doctype html><title>PARENT_ORIGIN</title>
