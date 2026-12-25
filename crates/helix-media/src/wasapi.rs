@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Media::Audio::{
     eConsole, eRender, IAudioClient, IAudioClock, IAudioRenderClient, IMMDeviceEnumerator,
@@ -25,6 +25,63 @@ const WAVE_FORMAT_EXTENSIBLE_TAG: u16 = 0xFFFE;
 use crate::error::MediaError;
 
 const MAX_PCM_QUEUE_SAMPLES: usize = 48_000 * 2 * 2; // ~2 seconds of stereo 48kHz float32
+const PREBUFFER_TARGET_MS: u64 = 40;
+const PREBUFFER_MAX_WAIT_MS: u64 = 120;
+
+fn fill_audio_buffer(
+    render_client: &IAudioRenderClient,
+    state: &Arc<(Mutex<AudioSharedState>, Condvar)>,
+    mix_fmt: MixFormatKind,
+    dev_ch: u32,
+    avail_frames: u32,
+) -> (bool, bool) {
+    if avail_frames == 0 {
+        return (false, false);
+    }
+    let mut had_underrun = false;
+    let mut wrote = false;
+    // SAFETY: GetBuffer/ReleaseBuffer strictly balanced for `avail_frames`.
+    #[allow(unsafe_code)]
+    unsafe {
+        if let Ok(ptr) = render_client.GetBuffer(avail_frames) {
+            let mut st = state
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let total_samples = (avail_frames as usize) * (dev_ch as usize);
+            let gain = if st.muted { 0.0 } else { st.volume };
+            match mix_fmt {
+                MixFormatKind::Float32 => {
+                    let dst = std::slice::from_raw_parts_mut(ptr.cast::<f32>(), total_samples);
+                    for slot in dst {
+                        if let Some(s) = st.pcm_queue.pop_front() {
+                            *slot = (s * gain).clamp(-1.0, 1.0);
+                        } else {
+                            *slot = 0.0;
+                            had_underrun = true;
+                        }
+                    }
+                }
+                MixFormatKind::Pcm16 => {
+                    let dst = std::slice::from_raw_parts_mut(ptr.cast::<i16>(), total_samples);
+                    for slot in dst {
+                        if let Some(s) = st.pcm_queue.pop_front() {
+                            *slot = ((s * gain).clamp(-1.0, 1.0) * 32_767.0) as i16;
+                        } else {
+                            *slot = 0;
+                            had_underrun = true;
+                        }
+                    }
+                }
+            }
+            st.frames_written = st.frames_written.saturating_add(u64::from(avail_frames));
+            let _ = render_client.ReleaseBuffer(avail_frames, 0);
+            state.1.notify_all();
+            wrote = true;
+        }
+    }
+    (wrote, had_underrun)
+}
 
 struct AudioSharedState {
     pcm_queue: VecDeque<f32>,
@@ -325,31 +382,21 @@ fn audio_thread_main(
         st.device_channels = dev_ch;
     }
 
-    // SAFETY: Starting initialized WASAPI audio client.
-    #[allow(unsafe_code)]
-    if let Err(e) = unsafe { client.Start() } {
-        let _ = ready_tx.send(Err(MediaError::Audio(format!("IAudioClient::Start: {e}"))));
-        if com_ok {
-            // SAFETY: Balanced with CoInitializeEx above.
-            #[allow(unsafe_code)]
-            unsafe {
-                CoUninitialize();
-            }
-        }
-        return;
-    }
-
-    // SAFETY: Reading clock frequency once after initialization.
+    // SAFETY: Reading clock frequency once after initialization (chưa gọi Start — chờ pre-buffer).
     #[allow(unsafe_code)]
     let clock_freq = unsafe { clock.GetFrequency().unwrap_or(0) };
     hw_clock_valid.store(clock_freq > 0, Ordering::Release);
     let _ = ready_tx.send(Ok(()));
 
-    let mut was_paused = false;
+    let prebuffer_samples = ((u64::from(dev_rate) * u64::from(dev_ch) * PREBUFFER_TARGET_MS)
+        / 1000) as usize;
+    let mut client_running = false;
+    let mut prebuffer_deadline: Option<Instant> = None;
+
     loop {
-        let (stopped, paused, pending_reset) = match state.0.lock() {
-            Ok(s) => (s.stopped, s.paused, s.pending_reset),
-            Err(_) => (true, true, false),
+        let (stopped, paused, pending_reset, queued_len) = match state.0.lock() {
+            Ok(s) => (s.stopped, s.paused, s.pending_reset, s.pcm_queue.len()),
+            Err(_) => (true, true, false, 0),
         };
         if stopped {
             break;
@@ -369,7 +416,8 @@ fn audio_thread_main(
                     0
                 }
             };
-            was_paused = true;
+            client_running = false;
+            prebuffer_deadline = None;
             if let Ok(mut st) = state.0.lock() {
                 st.pcm_queue.clear();
                 st.frames_written = 0;
@@ -381,76 +429,70 @@ fn audio_thread_main(
             }
             if paused {
                 thread::sleep(Duration::from_millis(8));
-                continue;
             }
-        }
-        if paused != was_paused {
-            // SAFETY: Pausing/resuming live IAudioClient.
-            #[allow(unsafe_code)]
-            unsafe {
-                if paused {
-                    let _ = client.Stop();
-                } else {
-                    let _ = client.Start();
-                }
-            }
-            was_paused = paused;
+            continue;
         }
         if paused {
+            if client_running {
+                // SAFETY: Dừng IAudioClient khi tạm dừng và hủy cửa sổ pre-buffer hiện tại.
+                #[allow(unsafe_code)]
+                unsafe {
+                    let _ = client.Stop();
+                }
+                client_running = false;
+            }
+            prebuffer_deadline = None;
             thread::sleep(Duration::from_millis(12));
             continue;
+        }
+
+        if !client_running {
+            let dl = *prebuffer_deadline
+                .get_or_insert_with(|| Instant::now() + Duration::from_millis(PREBUFFER_MAX_WAIT_MS));
+            if queued_len < prebuffer_samples && Instant::now() < dl {
+                thread::sleep(Duration::from_millis(4));
+                continue;
+            }
+            // Pre-fill ring buffer phần cứng bằng PCM có sẵn trước khi gọi Start()
+            // (hạn chế underrun khi khởi động phát và ngay sau khi Seek).
+            // SAFETY: Querying padding on stopped/reset shared-mode IAudioClient.
+            #[allow(unsafe_code)]
+            let padding = unsafe { client.GetCurrentPadding().unwrap_or(0) };
+            let avail_frames = buf_frames.saturating_sub(padding);
+            let prefill_frames = if prebuffer_samples > 0 && dev_ch > 0 {
+                (queued_len / (dev_ch as usize)).min(avail_frames as usize) as u32
+            } else {
+                0
+            };
+            if prefill_frames > 0 {
+                let _ = fill_audio_buffer(&render_client, &state, mix_fmt, dev_ch, prefill_frames);
+            }
+            // SAFETY: Starting initialized WASAPI audio client sau khi pre-buffer.
+            #[allow(unsafe_code)]
+            let anchor = unsafe {
+                let _ = client.Start();
+                let mut pos: u64 = 0;
+                if clock.GetPosition(&raw mut pos, None).is_ok() {
+                    pos
+                } else {
+                    0
+                }
+            };
+            if let Ok(mut st) = state.0.lock() {
+                st.hw_pos_anchor = anchor;
+            }
+            client_running = true;
+            prebuffer_deadline = None;
         }
 
         // SAFETY: Querying current padding from live shared-mode IAudioClient.
         #[allow(unsafe_code)]
         let padding = unsafe { client.GetCurrentPadding().unwrap_or(0) };
         let avail_frames = buf_frames.saturating_sub(padding);
-        if avail_frames > 0 {
-            let mut had_underrun = false;
-            // SAFETY: GetBuffer/ReleaseBuffer strictly balanced for `avail_frames`.
-            #[allow(unsafe_code)]
-            unsafe {
-                if let Ok(ptr) = render_client.GetBuffer(avail_frames) {
-                    let mut st = state
-                        .0
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let total_samples = (avail_frames as usize) * (dev_ch as usize);
-                    let gain = if st.muted { 0.0 } else { st.volume };
-                    match mix_fmt {
-                        MixFormatKind::Float32 => {
-                            let dst =
-                                std::slice::from_raw_parts_mut(ptr.cast::<f32>(), total_samples);
-                            for slot in dst {
-                                if let Some(s) = st.pcm_queue.pop_front() {
-                                    *slot = (s * gain).clamp(-1.0, 1.0);
-                                } else {
-                                    *slot = 0.0;
-                                    had_underrun = true;
-                                }
-                            }
-                        }
-                        MixFormatKind::Pcm16 => {
-                            let dst =
-                                std::slice::from_raw_parts_mut(ptr.cast::<i16>(), total_samples);
-                            for slot in dst {
-                                if let Some(s) = st.pcm_queue.pop_front() {
-                                    *slot = ((s * gain).clamp(-1.0, 1.0) * 32_767.0) as i16;
-                                } else {
-                                    *slot = 0;
-                                    had_underrun = true;
-                                }
-                            }
-                        }
-                    }
-                    st.frames_written = st.frames_written.saturating_add(u64::from(avail_frames));
-                    let _ = render_client.ReleaseBuffer(avail_frames, 0);
-                    state.1.notify_all();
-                }
-            }
-            if had_underrun {
-                underruns.fetch_add(1, Ordering::Relaxed);
-            }
+        let (_, had_underrun) =
+            fill_audio_buffer(&render_client, &state, mix_fmt, dev_ch, avail_frames);
+        if had_underrun {
+            underruns.fetch_add(1, Ordering::Relaxed);
         }
 
         if clock_freq > 0 {
