@@ -271,3 +271,197 @@ impl Drop for WglInteropTexture {
         self.unregister();
     }
 }
+
+/// Presenter D3D11 -> `WGL_NV_DX_interop` dùng chung một `ID3D11VideoProcessor` và một
+/// render target `BGRA8` cục bộ cho mỗi video player (0 cấp phát texture mỗi frame,
+/// 0 CPU readback). Toàn bộ COM/Win32 unsafe được cô lập trong `helix-media`.
+pub struct WglD3d11VideoPresenter {
+    d3d: crate::wmf::d3d11::D3d11VideoContext,
+    interop_dev: usize,
+    imported_cache: std::collections::HashMap<
+        (u64, u8, u64),
+        crate::wmf::shared_texture::ImportedSharedTexture,
+    >,
+    converter: Option<crate::wmf::shared_texture::D3d11Nv12Converter>,
+    local_bgra: Option<ID3D11Texture2D>,
+    wgl_tex: Option<WglInteropTexture>,
+    current_key: (u32, u32, u32), // (width, height, gl_texture_id)
+    last_converted: Option<(u64, u8, u64, u64)>, // (player_id, slot_index, generation, pts_ms)
+}
+
+impl WglD3d11VideoPresenter {
+    /// Tạo presenter gắn vào cặp `(d3d11_device_raw, gl_dx_interop_device_raw)` lấy từ `surfman::wgl`.
+    pub fn from_surfman_native(
+        d3d11_device_raw: usize,
+        gl_dx_interop_device_raw: usize,
+    ) -> Result<Self, MediaError> {
+        if gl_dx_interop_device_raw == 0 {
+            return Err(MediaError::Decoder(String::from(
+                "null gl_dx_interop_device_raw from surfman",
+            )));
+        }
+        let d3d = crate::wmf::d3d11::D3d11VideoContext::from_owned_raw_device_ptr(d3d11_device_raw)?;
+        Ok(Self {
+            d3d,
+            interop_dev: gl_dx_interop_device_raw,
+            imported_cache: std::collections::HashMap::new(),
+            converter: None,
+            local_bgra: None,
+            wgl_tex: None,
+            current_key: (0, 0, 0),
+            last_converted: None,
+        })
+    }
+
+    /// Adapter LUID thực tế của presenter (`surfman::wgl`).
+    pub const fn adapter_luid(&self) -> i64 {
+        self.d3d.adapter_luid()
+    }
+
+    /// Chuyển frame `NV12` chia sẻ sang `local_bgra` bằng GPU `ID3D11VideoProcessor`, nhả
+    /// `IDXGIKeyedMutex` ngay lập tức, rồi gọi `wglDXLockObjectsNV` cho OpenGL/WebRender lấy mẫu.
+    pub fn update_and_lock(
+        &mut self,
+        frame: &crate::broker::GpuReadyFrame,
+        gl_texture_id: u32,
+        timeout_ms: u32,
+    ) -> Result<(u32, u32), MediaError> {
+        self.d3d.check_device_removed()?;
+        if frame.metadata.adapter_luid != self.d3d.adapter_luid() {
+            return Err(MediaError::Decoder(format!(
+                "adapter LUID mismatch in presenter: frame=0x{:x} presenter=0x{:x}",
+                frame.metadata.adapter_luid,
+                self.d3d.adapter_luid()
+            )));
+        }
+
+        let cache_key = (frame.player_id, frame.slot_index, frame.generation);
+        if !self.imported_cache.contains_key(&cache_key) {
+            // Bound cache size per presenter so old generations never leak VRAM.
+            if self.imported_cache.len() >= 4 {
+                self.imported_cache.clear();
+            }
+            let imp = crate::wmf::shared_texture::ImportedSharedTexture::open(
+                &self.d3d,
+                frame.handle.as_ref(),
+                frame.metadata,
+            )?;
+            self.imported_cache.insert(cache_key, imp);
+        }
+
+        let target_key = (frame.width, frame.height, gl_texture_id);
+        if self.current_key != target_key || self.wgl_tex.is_none() {
+            if let Some(mut old) = self.wgl_tex.take() {
+                old.unregister();
+            }
+            let local_tex = crate::wmf::shared_texture::create_local_bgra_render_target(
+                &self.d3d,
+                frame.width,
+                frame.height,
+            )?;
+            let conv = crate::wmf::shared_texture::D3d11Nv12Converter::new(
+                &self.d3d,
+                frame.width,
+                frame.height,
+            )?;
+            let wgl = WglInteropTexture::register_read_only(
+                self.interop_dev,
+                local_tex.clone(),
+                gl_texture_id,
+            )?;
+            self.converter = Some(conv);
+            self.local_bgra = Some(local_tex);
+            self.wgl_tex = Some(wgl);
+            self.current_key = target_key;
+        }
+
+        // Release any previous GL lock before writing new frame into local_bgra on D3D11.
+        if let Some(ref mut wgl) = self.wgl_tex {
+            wgl.unlock();
+        }
+
+        // Skip redundant KeyedMutex acquire/VideoProcessorBlt when WebRender repaints the
+        // exact same frame (e.g. during window resize or chrome hover).
+        let frame_sig = (
+            frame.player_id,
+            frame.slot_index,
+            frame.generation,
+            frame.pts_ms,
+        );
+        if self.last_converted == Some(frame_sig) {
+            if let Some(ref mut wgl) = self.wgl_tex {
+                wgl.lock()?;
+            }
+            return Ok((frame.width, frame.height));
+        }
+
+        let (Some(imp), Some(conv), Some(local_tex)) = (
+            self.imported_cache.get(&cache_key),
+            self.converter.as_ref(),
+            self.local_bgra.as_ref(),
+        ) else {
+            return Err(MediaError::Decoder(String::from(
+                "presenter internal state missing",
+            )));
+        };
+
+        imp.acquire_sync(1, timeout_ms)?;
+        let conv_res = conv.convert_into(imp.texture(), local_tex, frame.metadata);
+        let rel_res = imp.release_sync(0);
+        conv_res?;
+        rel_res?;
+        self.last_converted = Some(frame_sig);
+
+        if let Some(ref mut wgl) = self.wgl_tex {
+            wgl.lock()?;
+        }
+        Ok((frame.width, frame.height))
+    }
+
+    /// Nhả lại key `1 -> 0` (non-blocking) cho các slot bị bỏ qua theo mô hình mailbox.
+    pub fn release_superseded_slot(&mut self, frame: &crate::broker::GpuReadyFrame) {
+        let cache_key = (frame.player_id, frame.slot_index, frame.generation);
+        if !self.imported_cache.contains_key(&cache_key) {
+            if self.imported_cache.len() >= 4 {
+                self.imported_cache.clear();
+            }
+            if let Ok(imp) = crate::wmf::shared_texture::ImportedSharedTexture::open(
+                &self.d3d,
+                frame.handle.as_ref(),
+                frame.metadata,
+            ) {
+                self.imported_cache.insert(cache_key, imp);
+            }
+        }
+        if let Some(imp) = self.imported_cache.get(&cache_key) {
+            if imp.acquire_sync(1, 0).is_ok() {
+                let _ = imp.release_sync(0);
+            }
+        }
+    }
+
+    /// Mở khóa texture sau khi WebRender kết thúc lấy mẫu.
+    pub fn unlock(&mut self) {
+        if let Some(ref mut wgl) = self.wgl_tex {
+            wgl.unlock();
+        }
+    }
+
+    /// Giải phóng toàn bộ tài nguyên interop khi WGL context đang current.
+    pub fn release(&mut self) {
+        if let Some(mut wgl) = self.wgl_tex.take() {
+            wgl.unregister();
+        }
+        self.local_bgra = None;
+        self.converter = None;
+        self.imported_cache.clear();
+        self.current_key = (0, 0, 0);
+        self.last_converted = None;
+    }
+}
+
+impl Drop for WglD3d11VideoPresenter {
+    fn drop(&mut self) {
+        self.release();
+    }
+}

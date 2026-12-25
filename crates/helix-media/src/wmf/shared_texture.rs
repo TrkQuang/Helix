@@ -614,16 +614,14 @@ impl D3d11Nv12Converter {
         nv12_tex: &ID3D11Texture2D,
         meta: SharedFrameMetadata,
     ) -> Result<ID3D11Texture2D, MediaError> {
-        let out_tex = create_tex2d(
-            ctx,
-            self.width,
-            self.height,
-            DXGI_FORMAT_B8G8R8A8_UNORM,
-            (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-            0,
-        )?;
+        let out_tex = create_local_bgra_render_target(ctx, self.width, self.height)?;
         self.convert_into(nv12_tex, &out_tex, meta)?;
         Ok(out_tex)
+    }
+
+    /// Kích thước `(width, height)` đã cấu hình.
+    pub const fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
     }
 
     /// Chuyển `nv12_tex` sang `dst_bgra` có sẵn bằng `VideoProcessorBlt` (100% trên GPU).
@@ -1049,6 +1047,23 @@ fn keyed_mutex_acquire(
             hr.0
         )))
     }
+}
+
+/// Tạo texture `DXGI_FORMAT_B8G8R8A8_UNORM` cục bộ (non-shared) làm đích cho `ID3D11VideoProcessor`
+/// và `WGL_NV_DX_interop` mà không cần cấp phát lại mỗi frame.
+pub fn create_local_bgra_render_target(
+    ctx: &D3d11VideoContext,
+    width: u32,
+    height: u32,
+) -> Result<ID3D11Texture2D, MediaError> {
+    create_tex2d(
+        ctx,
+        width,
+        height,
+        DXGI_FORMAT_B8G8R8A8_UNORM,
+        (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+        0,
+    )
 }
 
 fn create_tex2d(

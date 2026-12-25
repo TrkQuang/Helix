@@ -9,6 +9,8 @@
 pub mod chrome;
 #[cfg(feature = "servo-engine")]
 mod engine;
+#[cfg(all(feature = "servo-engine", windows))]
+pub mod gpu_media;
 pub mod input;
 #[cfg(feature = "servo-engine")]
 pub mod media_backend;

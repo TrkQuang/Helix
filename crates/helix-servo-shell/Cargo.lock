@@ -2184,6 +2184,7 @@ dependencies = [
  "servo-media-dummy",
  "servo-media-player",
  "servo-media-streams",
+ "servo-media-thread",
  "servo-media-traits",
  "servo-media-webrtc",
  "servo-paint",

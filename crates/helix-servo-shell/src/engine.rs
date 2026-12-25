@@ -432,6 +432,12 @@ impl servo_constellation::ContentProcessSpawner for HelixAppContainerSpawner {
                     OsString::from(crate::media_backend::ENV_MEDIA_TOKEN),
                     OsString::from(token_hex),
                 ));
+                if crate::media_backend::is_gpu_media_enabled() {
+                    env.push((
+                        OsString::from(crate::media_backend::ENV_GPU_MEDIA),
+                        OsString::from("1"),
+                    ));
+                }
             }
         }
 
@@ -536,11 +542,12 @@ fn configure_windows_appcontainer_spawner() -> Result<(), ServoShellError> {
     Ok(())
 }
 
-fn build_servo_preferences() -> servo::Preferences {
-    // Phase 13.3 Opt-B + Phase 13.4 Milestones 13.4.4-13.4.5:
+fn build_servo_preferences(gpu_media_enabled: bool) -> servo::Preferences {
+    // Phase 13.3 Opt-B + Phase 13.4 Milestones 13.4.4-13.4.5 + Phase 14.3 GPU video:
     // 8GB-host tuned prefs with mature upstream Servo 0.9.0 Web APIs & CSS enabled.
     // Keeps `js_mem_gc_compacting_enabled = false` per Servo upstream #47577.
     servo::Preferences {
+        media_glvideo_enabled: gpu_media_enabled,
         layout_threads: 2,
         thread_pool_workers_max: 2,
         thread_pool_async_runtime_workers_max: 3,
@@ -644,8 +651,17 @@ impl ServoShell {
     ) -> Result<Self, ServoShellError> {
         ensure_crypto_provider();
         // Register lazy MediaBroker (0 MB child overhead until media is actually requested).
-        if let Ok(exe) = std::env::current_exe() {
-            crate::media_backend::set_global_broker(helix_media::MediaBroker::new(exe));
+        if crate::media_backend::get_global_broker().is_none() {
+            if let Ok(exe) = std::env::current_exe() {
+                crate::media_backend::set_global_broker(helix_media::MediaBroker::new(exe));
+            }
+        }
+        let gpu_media_enabled = backend_label == "gpu-wgl-d3d11"
+            && adapter_luid.is_some()
+            && crate::media_backend::is_gpu_media_enabled();
+        if let (Some(luid), Some(broker)) = (adapter_luid, crate::media_backend::get_global_broker())
+        {
+            broker.configure_gpu_target(luid, gpu_media_enabled);
         }
         // Install Helix out-of-process WMF media backend BEFORE ServoBuilder::build().
         crate::media_backend::install_helix_media_backend();
@@ -679,7 +695,7 @@ impl ServoShell {
             ..servo::Opts::default()
         };
 
-        let prefs = build_servo_preferences();
+        let prefs = build_servo_preferences(gpu_media_enabled);
 
         let servo = ServoBuilder::default()
             .opts(opts)
@@ -1623,6 +1639,24 @@ impl ServoShell {
         }
         drop(self.servo.take());
         drop(self.rendering_context.take());
+        if let Some(broker) = crate::media_backend::get_global_broker() {
+            let snap = broker.gpu_registry().snapshot();
+            if snap.gpu_frames_ready > 0
+                || snap.gpu_frames_presented > 0
+                || snap.cpu_readback_frames > 0
+                || snap.cpu_fallback_frames > 0
+            {
+                println!(
+                    "GPU_MEDIA_STATS={{\"active_pools\":{},\"in_use_slots\":{},\"gpu_frames_ready\":{},\"gpu_frames_presented\":{},\"cpu_fallback_frames\":{},\"cpu_readback_frames\":{}}}",
+                    snap.active_pools,
+                    snap.in_use_slots,
+                    snap.gpu_frames_ready,
+                    snap.gpu_frames_presented,
+                    snap.cpu_fallback_frames,
+                    snap.cpu_readback_frames
+                );
+            }
+        }
         crate::media_backend::shutdown_global_broker();
     }
 

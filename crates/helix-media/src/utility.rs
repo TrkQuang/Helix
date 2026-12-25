@@ -59,6 +59,7 @@ impl UtilityPlayer {
         limits: MediaLimits,
         shared_d3d: Option<Arc<D3d11VideoContext>>,
         low_memory_mode: bool,
+        gpu_target_luid: Option<i64>,
     ) {
         if self.started {
             return;
@@ -85,6 +86,7 @@ impl UtilityPlayer {
                     init_mute,
                     shared_d3d,
                     low_memory_mode,
+                    gpu_target_luid,
                 );
             });
         if let Ok(h) = join {
@@ -159,13 +161,19 @@ pub fn run_media_utility_process(pipe_name: &str, token_hex: &str) -> Result<(),
     result
 }
 
-fn acquire_shared_d3d(slot: &mut Option<Arc<D3d11VideoContext>>) -> Option<Arc<D3d11VideoContext>> {
+fn acquire_shared_d3d(
+    slot: &mut Option<Arc<D3d11VideoContext>>,
+    target_luid: Option<i64>,
+) -> Option<Arc<D3d11VideoContext>> {
     if let Some(ref existing) = slot {
-        if existing.check_device_removed().is_ok() {
+        let luid_ok = target_luid.is_none_or(|t| existing.adapter_luid() == t);
+        if luid_ok && existing.check_device_removed().is_ok() {
             return Some(Arc::clone(existing));
         }
     }
-    let created = D3d11VideoContext::try_create().ok().map(Arc::new);
+    let created = D3d11VideoContext::try_create_for_luid(target_luid)
+        .ok()
+        .map(Arc::new);
     *slot = created.clone();
     created
 }
@@ -180,6 +188,7 @@ fn dispatch_loop(
     // Một D3D11/DXVA device duy nhất dùng chung cho mọi player trong tiến trình utility
     // (giảm mạnh heap driver/VRAM khi mở đồng thời 3–5 luồng HD, tự thả khi 0 player).
     let mut shared_d3d: Option<Arc<D3d11VideoContext>> = None;
+    let mut gpu_target_luid: Option<i64> = None;
     loop {
         let cmd = match read_command(reader) {
             Ok(c) => c,
@@ -258,6 +267,15 @@ fn dispatch_loop(
                             },
                         )?;
                     }
+                }
+            }
+            MediaCommand::ConfigureGpuTarget {
+                adapter_luid,
+                enabled,
+            } => {
+                gpu_target_luid = if enabled { Some(adapter_luid) } else { None };
+                if enabled {
+                    let _ = acquire_shared_d3d(&mut shared_d3d, gpu_target_luid);
                 }
             }
             MediaCommand::QueryCapabilities => {
@@ -340,20 +358,34 @@ fn dispatch_loop(
             }
             MediaCommand::EndOfStream { player_id } => {
                 let active_count = players.len();
-                let d3d = acquire_shared_d3d(&mut shared_d3d);
+                let d3d = acquire_shared_d3d(&mut shared_d3d, gpu_target_luid);
                 if let Some(p) = players.get_mut(&player_id) {
                     p.eof_received = true;
                     p.stream.mark_eof();
                     // Open decoder immediately on EOF so HTMLMediaElement receives MetadataUpdated
                     // (and frame #0) and transitions out of HAVE_NOTHING without requiring Play first.
-                    p.ensure_worker_started(player_id, writer, limits, d3d, active_count > 2);
+                    p.ensure_worker_started(
+                        player_id,
+                        writer,
+                        limits,
+                        d3d,
+                        active_count > 2,
+                        gpu_target_luid,
+                    );
                 }
             }
             MediaCommand::Play { player_id } => {
                 let active_count = players.len();
-                let d3d = acquire_shared_d3d(&mut shared_d3d);
+                let d3d = acquire_shared_d3d(&mut shared_d3d, gpu_target_luid);
                 if let Some(p) = players.get_mut(&player_id) {
-                    p.ensure_worker_started(player_id, writer, limits, d3d, active_count > 2);
+                    p.ensure_worker_started(
+                        player_id,
+                        writer,
+                        limits,
+                        d3d,
+                        active_count > 2,
+                        gpu_target_luid,
+                    );
                     if let Some(ref tx) = p.ctrl_tx {
                         let _ = tx.send(WorkerCtrl::Play);
                     }
@@ -437,6 +469,7 @@ fn player_worker_main(
     init_mute: bool,
     shared_d3d: Option<Arc<D3d11VideoContext>>,
     low_memory_mode: bool,
+    gpu_target_luid: Option<i64>,
 ) {
     let start_all = Instant::now();
     let _mf = match MfGuard::new() {
@@ -453,29 +486,175 @@ fn player_worker_main(
         }
     };
 
-    let mut decoder = match WmfSourceDecoder::open_with_d3d(&stream, limits, shared_d3d) {
-        Ok(mut d) => {
-            if low_memory_mode {
-                d.trim_pool_to(1);
+    // Attempt zero-readback NV12 shared-texture pipeline when GPU target matches adapter LUID.
+    let mut gpu_ring: Option<(Arc<D3d11VideoContext>, Vec<SharedGpuSurface>, usize)> = None;
+    let mut decoder = if let (Some(target_luid), Some(ref d3d_arc)) = (gpu_target_luid, &shared_d3d)
+    {
+        if d3d_arc.adapter_luid() == target_luid {
+            match WmfSourceDecoder::open_nv12_with_d3d(&stream, limits, Arc::clone(d3d_arc)) {
+                Ok(dec) if dec.metadata().has_video => {
+                    let meta_v = dec.metadata();
+                    let slots = if low_memory_mode { 2 } else { 3 };
+                    let mut ring = Vec::with_capacity(slots);
+                    let mut ok = true;
+                    for _ in 0..slots {
+                        match SharedGpuSurface::create(
+                            d3d_arc,
+                            meta_v.width,
+                            meta_v.height,
+                            SharedPixelFormat::Nv12,
+                            dec.color_space(),
+                            dec.nominal_range(),
+                            0,
+                        ) {
+                            Ok(s) => ring.push(s),
+                            Err(err) => {
+                                eprintln!(
+                                    "HELIX_GPU_RING_FALLBACK player={player_id}: {err}"
+                                );
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if ok && !ring.is_empty() {
+                        let pool_meta = ring[0].metadata();
+                        let handles_in_utility = ring
+                            .iter()
+                            .map(SharedGpuSurface::raw_handle_in_owner_process)
+                            .collect();
+                        let _ = send_event(
+                            &out,
+                            &MediaEvent::GpuSurfacePoolReady {
+                                player_id,
+                                metadata: pool_meta,
+                                handles_in_utility,
+                            },
+                        );
+                        gpu_ring = Some((Arc::clone(d3d_arc), ring, 0));
+                        dec
+                    } else {
+                        match WmfSourceDecoder::open_with_d3d(
+                            &stream,
+                            limits,
+                            Some(Arc::clone(d3d_arc)),
+                        ) {
+                            Ok(mut d) => {
+                                if low_memory_mode {
+                                    d.trim_pool_to(1);
+                                }
+                                d
+                            }
+                            Err(e) => {
+                                let _ = send_event(
+                                    &out,
+                                    &MediaEvent::Error {
+                                        player_id,
+                                        message: e.to_string(),
+                                    },
+                                );
+                                let _ = send_event(
+                                    &out,
+                                    &MediaEvent::StateChanged {
+                                        player_id,
+                                        state: MediaPlaybackState::Stopped,
+                                    },
+                                );
+                                return;
+                            }
+                        }
+                    }
+                }
+                Ok(dec) => dec, // audio-only
+                Err(err) => {
+                    eprintln!("HELIX_GPU_DECODER_FALLBACK player={player_id}: {err}");
+                    match WmfSourceDecoder::open_with_d3d(
+                        &stream,
+                        limits,
+                        Some(Arc::clone(d3d_arc)),
+                    ) {
+                        Ok(mut d) => {
+                            if low_memory_mode {
+                                d.trim_pool_to(1);
+                            }
+                            d
+                        }
+                        Err(e) => {
+                            let _ = send_event(
+                                &out,
+                                &MediaEvent::Error {
+                                    player_id,
+                                    message: e.to_string(),
+                                },
+                            );
+                            let _ = send_event(
+                                &out,
+                                &MediaEvent::StateChanged {
+                                    player_id,
+                                    state: MediaPlaybackState::Stopped,
+                                },
+                            );
+                            return;
+                        }
+                    }
+                }
             }
-            d
+        } else {
+            eprintln!(
+                "HELIX_GPU_LUID_MISMATCH_FALLBACK player={player_id}: util=0x{:x} target=0x{target_luid:x}",
+                d3d_arc.adapter_luid()
+            );
+            match WmfSourceDecoder::open_with_d3d(&stream, limits, shared_d3d) {
+                Ok(mut d) => {
+                    if low_memory_mode {
+                        d.trim_pool_to(1);
+                    }
+                    d
+                }
+                Err(e) => {
+                    let _ = send_event(
+                        &out,
+                        &MediaEvent::Error {
+                            player_id,
+                            message: e.to_string(),
+                        },
+                    );
+                    let _ = send_event(
+                        &out,
+                        &MediaEvent::StateChanged {
+                            player_id,
+                            state: MediaPlaybackState::Stopped,
+                        },
+                    );
+                    return;
+                }
+            }
         }
-        Err(e) => {
-            let _ = send_event(
-                &out,
-                &MediaEvent::Error {
-                    player_id,
-                    message: e.to_string(),
-                },
-            );
-            let _ = send_event(
-                &out,
-                &MediaEvent::StateChanged {
-                    player_id,
-                    state: MediaPlaybackState::Stopped,
-                },
-            );
-            return;
+    } else {
+        match WmfSourceDecoder::open_with_d3d(&stream, limits, shared_d3d) {
+            Ok(mut d) => {
+                if low_memory_mode {
+                    d.trim_pool_to(1);
+                }
+                d
+            }
+            Err(e) => {
+                let _ = send_event(
+                    &out,
+                    &MediaEvent::Error {
+                        player_id,
+                        message: e.to_string(),
+                    },
+                );
+                let _ = send_event(
+                    &out,
+                    &MediaEvent::StateChanged {
+                        player_id,
+                        state: MediaPlaybackState::Stopped,
+                    },
+                );
+                return;
+            }
         }
     };
     let init_ms = start_all.elapsed().as_secs_f64() * 1000.0;
@@ -518,7 +697,34 @@ fn player_worker_main(
     // Decode and emit frame #0 immediately so paused <video> elements render a real frame
     // and transition cleanly to HAVE_CURRENT_DATA.
     if meta.has_video {
-        if let Ok(Some(frame0)) = decoder.read_next_video_frame() {
+        if let Some((ref d3d_ctx, ref mut ring, ref mut cursor)) = gpu_ring {
+            let slot_idx = *cursor % ring.len();
+            match decoder.read_next_video_into_shared(
+                d3d_ctx,
+                &mut ring[slot_idx],
+                seek_generation,
+                250,
+            ) {
+                Ok(Some((pts_ms, _via_vram))) => {
+                    decoded_frames = 1;
+                    first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
+                    *cursor = (*cursor + 1) % ring.len();
+                    let _ = send_event(
+                        &out,
+                        &MediaEvent::GpuFrameReady {
+                            player_id,
+                            gpu_token: 0,
+                            slot_index: slot_idx as u8,
+                            generation: seek_generation,
+                            width: meta.width,
+                            height: meta.height,
+                            pts_ms,
+                        },
+                    );
+                }
+                _ => video_eof = true,
+            }
+        } else if let Ok(Some(frame0)) = decoder.read_next_video_frame() {
             decoded_frames = 1;
             first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
             let _ = send_video_frame_borrowed(
@@ -691,7 +897,41 @@ fn player_worker_main(
 
                         // 4. Nếu đang pause (seek_while_paused), giải mã & xuất 1 frame mới rồi giữ pause.
                         if paused && !video_eof {
-                            if let Ok(Some(f)) = decoder.read_next_video_frame() {
+                            if let Some((ref d3d_ctx, ref mut ring, ref mut cursor)) = gpu_ring {
+                                let slot_idx = *cursor % ring.len();
+                                if let Ok(Some((pts_ms, _via_vram))) = decoder
+                                    .read_next_video_into_shared(
+                                        d3d_ctx,
+                                        &mut ring[slot_idx],
+                                        seek_generation,
+                                        250,
+                                    )
+                                {
+                                    decoded_frames += 1;
+                                    *cursor = (*cursor + 1) % ring.len();
+                                    let frame_pts_ms = pts_ms as f64;
+                                    if (frame_pts_ms - anchor_ms).abs() > 60.0 {
+                                        clock.reset_to_ms(frame_pts_ms);
+                                        if let Some(ref a) = audio_out {
+                                            a.reanchor_base_pts_ms(frame_pts_ms);
+                                        }
+                                    }
+                                    let _ = send_event(
+                                        &out,
+                                        &MediaEvent::GpuFrameReady {
+                                            player_id,
+                                            gpu_token: 0,
+                                            slot_index: slot_idx as u8,
+                                            generation: seek_generation,
+                                            width: meta.width,
+                                            height: meta.height,
+                                            pts_ms,
+                                        },
+                                    );
+                                } else {
+                                    video_eof = true;
+                                }
+                            } else if let Ok(Some(f)) = decoder.read_next_video_frame() {
                                 decoded_frames += 1;
                                 let frame_pts_ms = f.pts_ms as f64;
                                 if (frame_pts_ms - anchor_ms).abs() > 60.0 {
@@ -805,67 +1045,149 @@ fn player_worker_main(
         }
 
         if !video_eof {
-            match decoder.read_next_video_frame() {
-                Ok(Some(frame)) => {
-                    decoded_frames += 1;
-                    if decoded_frames == 1 {
-                        first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
-                    }
-                    let audio_clk = audio_out.as_ref().and_then(WasapiAudioOutput::clock_ms);
-                    match clock.evaluate_video_frame_gen(
-                        frame.pts_ms as f64,
-                        seek_generation,
-                        audio_clk,
-                    ) {
-                        SyncDecision::DropLate | SyncDecision::DropStaleGeneration => {
-                            decoder.recycle_frame_buffer(frame.bgra);
+            if let Some((ref d3d_ctx, ref mut ring, ref mut cursor)) = gpu_ring {
+                let slot_idx = *cursor % ring.len();
+                match decoder.read_next_video_into_shared(
+                    d3d_ctx,
+                    &mut ring[slot_idx],
+                    seek_generation,
+                    250,
+                ) {
+                    Ok(Some((pts_ms, _via_vram))) => {
+                        decoded_frames += 1;
+                        if decoded_frames == 1 {
+                            first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
                         }
-                        SyncDecision::Wait(dur) => {
-                            thread::sleep(dur);
-                            let _ = send_video_frame_borrowed(
+                        let audio_clk = audio_out.as_ref().and_then(WasapiAudioOutput::clock_ms);
+                        match clock.evaluate_video_frame_gen(
+                            pts_ms as f64,
+                            seek_generation,
+                            audio_clk,
+                        ) {
+                            SyncDecision::DropLate | SyncDecision::DropStaleGeneration => {}
+                            SyncDecision::Wait(dur) => {
+                                thread::sleep(dur);
+                                *cursor = (*cursor + 1) % ring.len();
+                                let _ = send_event(
+                                    &out,
+                                    &MediaEvent::GpuFrameReady {
+                                        player_id,
+                                        gpu_token: 0,
+                                        slot_index: slot_idx as u8,
+                                        generation: seek_generation,
+                                        width: meta.width,
+                                        height: meta.height,
+                                        pts_ms,
+                                    },
+                                );
+                            }
+                            SyncDecision::PresentNow => {
+                                *cursor = (*cursor + 1) % ring.len();
+                                let _ = send_event(
+                                    &out,
+                                    &MediaEvent::GpuFrameReady {
+                                        player_id,
+                                        gpu_token: 0,
+                                        slot_index: slot_idx as u8,
+                                        generation: seek_generation,
+                                        width: meta.width,
+                                        height: meta.height,
+                                        pts_ms,
+                                    },
+                                );
+                            }
+                        }
+                        if last_pos_emit.elapsed() >= Duration::from_millis(100) {
+                            last_pos_emit = Instant::now();
+                            let pos_s = audio_clk.unwrap_or(pts_ms as f64) / 1000.0;
+                            let _ = send_event(
                                 &out,
-                                player_id,
-                                frame.width,
-                                frame.height,
-                                frame.pts_ms,
-                                &frame.bgra,
+                                &MediaEvent::Position {
+                                    player_id,
+                                    position_secs: pos_s.max(0.0),
+                                },
                             );
-                            decoder.recycle_frame_buffer(frame.bgra);
-                        }
-                        SyncDecision::PresentNow => {
-                            let _ = send_video_frame_borrowed(
-                                &out,
-                                player_id,
-                                frame.width,
-                                frame.height,
-                                frame.pts_ms,
-                                &frame.bgra,
-                            );
-                            decoder.recycle_frame_buffer(frame.bgra);
                         }
                     }
-                    if last_pos_emit.elapsed() >= Duration::from_millis(100) {
-                        last_pos_emit = Instant::now();
-                        let pos_s = audio_clk.unwrap_or_else(|| frame.pts_ms as f64) / 1000.0;
+                    Ok(None) => video_eof = true,
+                    Err(e) if e.to_string().contains("WAIT_TIMEOUT") => {
+                        *cursor = (*cursor + 1) % ring.len();
+                        thread::sleep(Duration::from_millis(8));
+                    }
+                    Err(e) => {
+                        video_eof = true;
                         let _ = send_event(
                             &out,
-                            &MediaEvent::Position {
+                            &MediaEvent::Error {
                                 player_id,
-                                position_secs: pos_s.max(0.0),
+                                message: e.to_string(),
                             },
                         );
                     }
                 }
-                Ok(None) => video_eof = true,
-                Err(e) => {
-                    video_eof = true;
-                    let _ = send_event(
-                        &out,
-                        &MediaEvent::Error {
-                            player_id,
-                            message: e.to_string(),
-                        },
-                    );
+            } else {
+                match decoder.read_next_video_frame() {
+                    Ok(Some(frame)) => {
+                        decoded_frames += 1;
+                        if decoded_frames == 1 {
+                            first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
+                        }
+                        let audio_clk = audio_out.as_ref().and_then(WasapiAudioOutput::clock_ms);
+                        match clock.evaluate_video_frame_gen(
+                            frame.pts_ms as f64,
+                            seek_generation,
+                            audio_clk,
+                        ) {
+                            SyncDecision::DropLate | SyncDecision::DropStaleGeneration => {
+                                decoder.recycle_frame_buffer(frame.bgra);
+                            }
+                            SyncDecision::Wait(dur) => {
+                                thread::sleep(dur);
+                                let _ = send_video_frame_borrowed(
+                                    &out,
+                                    player_id,
+                                    frame.width,
+                                    frame.height,
+                                    frame.pts_ms,
+                                    &frame.bgra,
+                                );
+                                decoder.recycle_frame_buffer(frame.bgra);
+                            }
+                            SyncDecision::PresentNow => {
+                                let _ = send_video_frame_borrowed(
+                                    &out,
+                                    player_id,
+                                    frame.width,
+                                    frame.height,
+                                    frame.pts_ms,
+                                    &frame.bgra,
+                                );
+                                decoder.recycle_frame_buffer(frame.bgra);
+                            }
+                        }
+                        if last_pos_emit.elapsed() >= Duration::from_millis(100) {
+                            last_pos_emit = Instant::now();
+                            let pos_s = audio_clk.unwrap_or_else(|| frame.pts_ms as f64) / 1000.0;
+                            let _ = send_event(
+                                &out,
+                                &MediaEvent::Position {
+                                    player_id,
+                                    position_secs: pos_s.max(0.0),
+                                },
+                            );
+                        }
+                    }
+                    Ok(None) => video_eof = true,
+                    Err(e) => {
+                        video_eof = true;
+                        let _ = send_event(
+                            &out,
+                            &MediaEvent::Error {
+                                player_id,
+                                message: e.to_string(),
+                            },
+                        );
+                    }
                 }
             }
         } else if !audio_eof {

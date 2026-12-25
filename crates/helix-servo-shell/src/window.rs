@@ -120,18 +120,49 @@ mod imp {
 
             #[cfg(windows)]
             let (d3d11_ctx, adapter_luid, interop_available) = {
-                let raw_dev = {
+                let (raw_dev, raw_interop) = {
                     let (dev, _ctx) = window_rc.surfman_details();
-                    dev.native_device().d3d11_device as usize
+                    let nd = dev.native_device();
+                    (nd.d3d11_device as usize, nd.gl_dx_interop_device as usize)
                 };
                 let d3d = helix_media::D3d11VideoContext::from_owned_raw_device_ptr(raw_dev).ok();
                 let luid = d3d.as_ref().map(helix_media::D3d11VideoContext::adapter_luid);
                 let desc = d3d.as_ref().map_or("unknown", |d| d.adapter_description());
-                let interop = helix_media::is_wgl_dx_interop_available();
+                let interop = helix_media::is_wgl_dx_interop_available() && raw_interop != 0;
                 println!(
                     "RENDER_BACKEND=gpu-wgl-d3d11 adapter=\"{desc}\" luid={} interop={interop}",
                     luid.map_or_else(|| String::from("none"), |l| format!("0x{l:x}"))
                 );
+                if interop {
+                    if crate::media_backend::get_global_broker().is_none() {
+                        if let Ok(exe) = std::env::current_exe() {
+                            crate::media_backend::set_global_broker(helix_media::MediaBroker::new(
+                                exe,
+                            ));
+                        }
+                    }
+                    if let (Some(target_luid), Some(broker)) =
+                        (luid, crate::media_backend::get_global_broker())
+                    {
+                        broker.configure_gpu_target(target_luid, true);
+                        crate::media_backend::set_gpu_media_enabled(true);
+                        let raw_dev_for_handler = {
+                            let (dev, _ctx) = window_rc.surfman_details();
+                            dev.native_device().d3d11_device as usize
+                        };
+                        servo::Servo::initialize_gl_accelerated_media(
+                            servo::MediaNativeDisplay::Headless,
+                            servo::MediaGlApi::OpenGL3,
+                            servo::MediaGlContext::Egl(1),
+                        );
+                        crate::gpu_media::install_webrender_media_external_image_factory(
+                            Rc::clone(&gl),
+                            raw_dev_for_handler,
+                            raw_interop,
+                            broker.gpu_registry(),
+                        );
+                    }
+                }
                 (d3d, luid, interop)
             };
             #[cfg(not(windows))]
@@ -362,6 +393,7 @@ mod imp {
         screenshot_saved: Option<PathBuf>,
         init_error: Option<String>,
         timer_spawned: bool,
+        last_gpu_frames_ready: u64,
     }
 
     impl HelixServoWindowApp {
@@ -1147,7 +1179,17 @@ mod imp {
 
         fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
             self.process_shell_events();
-            if self.shell.as_ref().is_some_and(ServoShell::has_dirty_frame) {
+            let mut want_redraw = self.shell.as_ref().is_some_and(ServoShell::has_dirty_frame);
+            if self.gpu_presenter.is_some() {
+                if let Some(broker) = crate::media_backend::get_global_broker() {
+                    let ready = broker.gpu_registry().snapshot().gpu_frames_ready;
+                    if ready != self.last_gpu_frames_ready {
+                        self.last_gpu_frames_ready = ready;
+                        want_redraw = true;
+                    }
+                }
+            }
+            if want_redraw {
                 if let Some(ref w) = self.window {
                     w.request_redraw();
                 }
@@ -1194,6 +1236,7 @@ mod imp {
             screenshot_saved: None,
             init_error: None,
             timer_spawned: false,
+            last_gpu_frames_ready: 0,
         };
 
         event_loop
