@@ -116,7 +116,10 @@ impl ShellMetricsSnapshot {
             }
             let _ = write!(out, "{pid}");
         }
-        let _ = write!(out, "],\"init_ms\":{init_ms:.2},\"elapsed_ms\":{elapsed_ms:.2},\"tabs\":[");
+        let _ = write!(
+            out,
+            "],\"init_ms\":{init_ms:.2},\"elapsed_ms\":{elapsed_ms:.2},\"tabs\":["
+        );
         for (i, tab) in tabs.iter().enumerate() {
             if i > 0 {
                 out.push(',');

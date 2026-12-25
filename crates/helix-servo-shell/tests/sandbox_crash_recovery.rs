@@ -80,7 +80,10 @@ mod win_crash_recovery {
 
         for &cpid in &children {
             let insp = inspect_process_sandbox(cpid).expect("inspect child");
-            assert!(insp.is_app_container, "child PID {cpid} must be AppContainer");
+            assert!(
+                insp.is_app_container,
+                "child PID {cpid} must be AppContainer"
+            );
             assert_eq!(insp.integrity_level_rid, 0x1000);
             assert_eq!(insp.capability_sids, [] as [String; 0]);
             assert!(insp.in_job_object);

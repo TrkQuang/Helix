@@ -132,7 +132,10 @@ mod win_sop_tests {
         }));
         let u1 = format!("http://127.0.0.1:{}/a", srv.port);
         let u2 = format!("http://127.0.0.1:{}/b", srv.port);
-        let (json, _) = run_servo_metrics(&[String::from("--tab"), u1, String::from("--tab"), u2], "same");
+        let (json, _) = run_servo_metrics(
+            &[String::from("--tab"), u1, String::from("--tab"), u2],
+            "same",
+        );
         assert!(
             json.contains("\"content_process_count\":1")
                 && json.contains("\"sandbox_verified_count\":1")
@@ -308,7 +311,10 @@ mod win_sop_tests {
             .lines()
             .find(|l| l.starts_with("PROBE_JSON="))
             .unwrap_or("");
-        assert!(!probe_line.is_empty(), "missing PROBE_JSON in stdout:\n{stdout}");
+        assert!(
+            !probe_line.is_empty(),
+            "missing PROBE_JSON in stdout:\n{stdout}"
+        );
         let expected_xorigin = format!("http://127.0.0.1:{}", s2.port);
         assert!(
             probe_line.contains("\"sameDom\":\"SAME_CHILD\""),

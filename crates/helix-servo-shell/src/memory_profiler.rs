@@ -216,7 +216,8 @@ impl MemoryProfiler {
             sample.total_private_bytes += row.private_bytes;
             sample.total_ws_private_bytes += row.working_set_private_bytes;
             sample.total_ws_sum_bytes += row.working_set_bytes;
-            sample.max_ws_shared_bytes = sample.max_ws_shared_bytes.max(row.working_set_shared_bytes);
+            sample.max_ws_shared_bytes =
+                sample.max_ws_shared_bytes.max(row.working_set_shared_bytes);
             sample.sum_peak_ws_bytes += row.peak_working_set_bytes;
             sample.total_handles += u64::from(row.handle_count);
             sample.total_threads += u64::from(row.thread_count);
@@ -225,8 +226,8 @@ impl MemoryProfiler {
             sample.browser = Some(row);
         }
 
-        let children: Vec<u32> = explicit_children
-            .map_or_else(|| enumerate_child_pids(browser_pid), ToOwned::to_owned);
+        let children: Vec<u32> =
+            explicit_children.map_or_else(|| enumerate_child_pids(browser_pid), ToOwned::to_owned);
         for cpid in children {
             if cpid == browser_pid {
                 continue;
@@ -315,7 +316,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn sample_tree_reads_self_process_without_unsafe() {
-        let sample = MemoryProfiler::sample_tree(helix_sandbox::current_pid(), Some(&[]), "self", 0, false);
+        let sample =
+            MemoryProfiler::sample_tree(helix_sandbox::current_pid(), Some(&[]), "self", 0, false);
         assert_eq!(sample.process_count, 1);
         assert!(sample.total_private_bytes > 0);
         assert!(sample.total_ws_private_bytes > 0);
