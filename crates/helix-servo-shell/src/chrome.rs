@@ -63,6 +63,10 @@ pub const TAB_BAR_HEIGHT: f32 = 38.0;
 pub const NAV_BAR_HEIGHT: f32 = 44.0;
 /// Total logical height of the default Helix Browser Chrome bars.
 pub const DEFAULT_CHROME_HEIGHT: f32 = TAB_BAR_HEIGHT + NAV_BAR_HEIGHT;
+/// Logical height of the optional bookmarks summary bar (`Ctrl+Shift+B`).
+pub const BOOKMARKS_BAR_HEIGHT: f32 = 26.0;
+/// Logical height of the optional find-in-page bar (`Ctrl+F`).
+pub const FIND_BAR_HEIGHT: f32 = 34.0;
 
 /// Dark modern palette matching Helix's reference browser UI.
 pub mod theme {
@@ -100,6 +104,10 @@ pub mod theme {
     pub const ACCENT_HTTPS: Color = Color::rgb(0x38, 0xbd, 0x7e);
     /// Helix shield accent (`#E85D3F`).
     pub const ACCENT_SHIELD: Color = Color::rgb(0xe8, 0x5d, 0x3f);
+    /// Bookmarked star accent (`#F5C542`).
+    pub const ACCENT_BOOKMARK: Color = Color::rgb(0xf5, 0xc5, 0x42);
+    /// Private tab accent (`#9B7CF7`).
+    pub const ACCENT_PRIVATE: Color = Color::rgb(0x9b, 0x7c, 0xf7);
     /// Close hover red (`#C42B1C`).
     pub const CLOSE_HOVER: Color = Color::rgb(0xc4, 0x2b, 0x1c);
 }
@@ -139,6 +147,8 @@ pub enum KeyCode {
     PageDown,
     /// F5.
     F5,
+    /// F11 (fullscreen toggle).
+    F11,
     /// Any other key.
     Other,
 }
@@ -164,6 +174,8 @@ pub enum ActiveOverlay {
     None,
     /// Main menu open.
     MainMenu,
+    /// Find-in-page bar active (`Ctrl+F`).
+    FindInPage,
 }
 
 /// Cursor icon hint emitted by Chrome hit testing or Servo.
@@ -266,6 +278,12 @@ pub enum ChromeHitTarget {
     ReloadOrStop,
     /// Editable Omnibox.
     AddressBar,
+    /// Bookmark toggle star button inside the Omnibox.
+    BookmarkToggle,
+    /// Zoom indicator badge (clicks reset zoom to 100%).
+    ZoomBadge,
+    /// Close button on the find-in-page bar.
+    FindClose,
     /// Quick-launch shortcut tile on New Tab Page.
     NtpShortcut(usize),
 }
@@ -291,6 +309,14 @@ pub enum ChromeAction {
     SelectTab(usize),
     /// Close tab by index.
     CloseTab(usize),
+    /// Toggle bookmark state for the active tab.
+    ToggleBookmark,
+    /// Reset page zoom to 100%.
+    ResetZoom,
+    /// Close the find-in-page bar.
+    CloseFindBar,
+    /// Find-in-page query text updated.
+    FindQueryChanged(String),
     /// OS window command.
     WindowCmd(WindowCommand),
     /// Visual-only update (hover/caret/focus).
@@ -418,6 +444,26 @@ pub struct BrowserChromeState {
     pub active_url: String,
     /// Active page title.
     pub active_title: String,
+    /// True when the active URL is saved in bookmarks.
+    pub is_bookmarked: bool,
+    /// True when the bookmarks bar is visible (`Ctrl+Shift+B`).
+    pub show_bookmarks_bar: bool,
+    /// Total number of saved bookmarks displayed in the bookmarks bar.
+    pub bookmarks_count: usize,
+    /// Current zoom percentage (`50..=300`).
+    pub zoom_pct: u16,
+    /// True when the find-in-page bar is open (`Ctrl+F`).
+    pub find_bar_open: bool,
+    /// Current find-in-page query string.
+    pub find_query: String,
+    /// True when the active tab is a private-browsing tab.
+    pub active_tab_is_private: bool,
+    /// True when the active tab renderer has crashed.
+    pub active_tab_crashed: bool,
+    /// True when the window is in borderless fullscreen mode (`F11`).
+    pub is_fullscreen: bool,
+    /// Optional short status notice shown in the bookmarks/status strip.
+    pub status_message: Option<String>,
 }
 
 impl Default for BrowserChromeState {
@@ -447,6 +493,91 @@ impl BrowserChromeState {
             window_title: String::from("Helix Browser"),
             active_url: String::from(NEW_TAB_URL),
             active_title: String::from(NEW_TAB_TITLE),
+            is_bookmarked: false,
+            show_bookmarks_bar: false,
+            bookmarks_count: 0,
+            zoom_pct: 100,
+            find_bar_open: false,
+            find_query: String::new(),
+            active_tab_is_private: false,
+            active_tab_crashed: false,
+            is_fullscreen: false,
+            status_message: None,
+        }
+    }
+
+    /// Recomputes `self.height` based on visible optional Chrome bars.
+    pub fn recompute_height(&mut self) {
+        let mut h = DEFAULT_CHROME_HEIGHT;
+        if self.show_bookmarks_bar {
+            h += BOOKMARKS_BAR_HEIGHT;
+        }
+        if self.find_bar_open {
+            h += FIND_BAR_HEIGHT;
+        }
+        self.height = h;
+    }
+
+    /// Toggles visibility of the bookmarks bar (`Ctrl+Shift+B`).
+    pub fn toggle_bookmarks_bar(&mut self) {
+        self.show_bookmarks_bar = !self.show_bookmarks_bar;
+        self.recompute_height();
+    }
+
+    /// Opens and focuses the find-in-page bar (`Ctrl+F`).
+    pub fn open_find_bar(&mut self) {
+        self.find_bar_open = true;
+        self.address_focused = false;
+        self.overlay = ActiveOverlay::FindInPage;
+        self.recompute_height();
+    }
+
+    /// Closes the find-in-page bar.
+    pub fn close_find_bar(&mut self) {
+        self.find_bar_open = false;
+        if self.overlay == ActiveOverlay::FindInPage {
+            self.overlay = ActiveOverlay::None;
+        }
+        self.recompute_height();
+    }
+
+    /// Handles a key-down while the find-in-page bar is open.
+    pub fn handle_find_key(
+        &mut self,
+        key: &KeyCode,
+        text: Option<&str>,
+        mods: Modifiers,
+    ) -> Option<ChromeAction> {
+        if !self.find_bar_open {
+            return None;
+        }
+        match key {
+            KeyCode::Escape => {
+                self.close_find_bar();
+                Some(ChromeAction::CloseFindBar)
+            }
+            KeyCode::Enter => Some(ChromeAction::FindQueryChanged(self.find_query.clone())),
+            KeyCode::Backspace => {
+                self.find_query.pop();
+                Some(ChromeAction::FindQueryChanged(self.find_query.clone()))
+            }
+            KeyCode::Space => {
+                if self.find_query.len() < 256 {
+                    self.find_query.push(' ');
+                }
+                Some(ChromeAction::FindQueryChanged(self.find_query.clone()))
+            }
+            _ => {
+                if let Some(t) = text {
+                    if !mods.ctrl && !mods.alt && t.chars().all(|c| !c.is_control()) {
+                        if self.find_query.len() + t.len() <= 256 {
+                            self.find_query.push_str(t);
+                        }
+                        return Some(ChromeAction::FindQueryChanged(self.find_query.clone()));
+                    }
+                }
+                None
+            }
         }
     }
 
@@ -495,8 +626,26 @@ impl BrowserChromeState {
         let forward = UiRect::new(40.0, nav_y + 7.0, 30.0, 30.0);
         let reload = UiRect::new(72.0, nav_y + 7.0, 30.0, 30.0);
         let addr_x = 112.0_f32;
-        let addr_w = (w - addr_x - 24.0).max(120.0);
+        let zoom_reserve = if self.zoom_pct == 100 { 0.0 } else { 52.0 };
+        let addr_w = (w - addr_x - 24.0 - zoom_reserve).max(120.0);
         let address_bar = UiRect::new(addr_x, nav_y + 6.0, addr_w, 32.0);
+        let bookmark = UiRect::new(addr_x + addr_w - 28.0, nav_y + 10.0, 24.0, 24.0);
+        let zoom_badge = if self.zoom_pct == 100 {
+            UiRect::new(0.0, 0.0, 0.0, 0.0)
+        } else {
+            UiRect::new(addr_x + addr_w + 6.0, nav_y + 9.0, 44.0, 26.0)
+        };
+        let find_close = if self.find_bar_open {
+            let fy = DEFAULT_CHROME_HEIGHT
+                + if self.show_bookmarks_bar {
+                    BOOKMARKS_BAR_HEIGHT
+                } else {
+                    0.0
+                };
+            UiRect::new(w - 34.0, fy + 7.0, 20.0, 20.0)
+        } else {
+            UiRect::new(0.0, 0.0, 0.0, 0.0)
+        };
 
         ChromeLayout {
             tabs,
@@ -508,6 +657,9 @@ impl BrowserChromeState {
             forward,
             reload,
             address_bar,
+            bookmark,
+            zoom_badge,
+            find_close,
         }
     }
 
@@ -538,17 +690,29 @@ impl BrowserChromeState {
             return Some(ChromeHitTarget::TabStripEmpty);
         }
         if y < self.height {
-            if lay.back.contains(x, y) {
-                return Some(ChromeHitTarget::Back);
+            if y < DEFAULT_CHROME_HEIGHT {
+                if lay.back.contains(x, y) {
+                    return Some(ChromeHitTarget::Back);
+                }
+                if lay.forward.contains(x, y) {
+                    return Some(ChromeHitTarget::Forward);
+                }
+                if lay.reload.contains(x, y) {
+                    return Some(ChromeHitTarget::ReloadOrStop);
+                }
+                if lay.bookmark.contains(x, y) {
+                    return Some(ChromeHitTarget::BookmarkToggle);
+                }
+                if lay.zoom_badge.contains(x, y) {
+                    return Some(ChromeHitTarget::ZoomBadge);
+                }
+                if lay.address_bar.contains(x, y) {
+                    return Some(ChromeHitTarget::AddressBar);
+                }
+                return None;
             }
-            if lay.forward.contains(x, y) {
-                return Some(ChromeHitTarget::Forward);
-            }
-            if lay.reload.contains(x, y) {
-                return Some(ChromeHitTarget::ReloadOrStop);
-            }
-            if lay.address_bar.contains(x, y) {
-                return Some(ChromeHitTarget::AddressBar);
+            if self.find_bar_open && lay.find_close.contains(x, y) {
+                return Some(ChromeHitTarget::FindClose);
             }
             return None;
         }
@@ -588,6 +752,12 @@ impl BrowserChromeState {
             ChromeHitTarget::AddressBar => {
                 self.address_selected_all = true;
                 Some(ChromeAction::RedrawOnly)
+            }
+            ChromeHitTarget::BookmarkToggle => Some(ChromeAction::ToggleBookmark),
+            ChromeHitTarget::ZoomBadge => Some(ChromeAction::ResetZoom),
+            ChromeHitTarget::FindClose => {
+                self.close_find_bar();
+                Some(ChromeAction::CloseFindBar)
             }
             ChromeHitTarget::NtpShortcut(idx) => DEFAULT_NTP_SHORTCUTS
                 .get(idx)
@@ -687,6 +857,12 @@ pub struct ChromeLayout {
     pub reload: UiRect,
     /// Omnibox rectangle.
     pub address_bar: UiRect,
+    /// Bookmark toggle button rectangle inside Omnibox.
+    pub bookmark: UiRect,
+    /// Zoom reset badge rectangle (zero-sized when zoom == 100%).
+    pub zoom_badge: UiRect,
+    /// Find-in-page close button rectangle (zero-sized when closed).
+    pub find_close: UiRect,
 }
 
 fn ntp_tile_rects(win_w: f32, chrome_h: f32) -> Vec<(usize, UiRect)> {
@@ -707,8 +883,8 @@ fn ntp_tile_rects(win_w: f32, chrome_h: f32) -> Vec<(usize, UiRect)> {
         .collect()
 }
 
-/// Resolves raw Omnibox input into an HTTP(S)/internal URL or search URL.
-pub fn resolve_omnibox_or_search(raw: &str) -> String {
+/// Resolves raw Omnibox input into an HTTP(S)/internal URL or search URL using `search_url_prefix`.
+pub fn resolve_omnibox_with_search_base(raw: &str, search_url_prefix: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case(NEW_TAB_URL) {
         return String::from(NEW_TAB_URL);
@@ -735,7 +911,12 @@ pub fn resolve_omnibox_or_search(raw: &str) -> String {
             other => format!("%{other:02X}").chars().collect(),
         })
         .collect();
-    format!("https://www.google.com/search?q={encoded}")
+    format!("{search_url_prefix}{encoded}")
+}
+
+/// Resolves raw Omnibox input into an HTTP(S)/internal URL or search URL (Google default).
+pub fn resolve_omnibox_or_search(raw: &str) -> String {
+    resolve_omnibox_with_search_base(raw, "https://www.google.com/search?q=")
 }
 
 /// Renders the dark modern Helix Chrome bars (and NTP when `state.is_new_tab`) into RGBA8.
@@ -1133,7 +1314,9 @@ pub fn rasterize_chrome_rgba(
             icon_sz,
         );
     } else {
-        let badge_col = if state.is_https {
+        let badge_col = if state.active_tab_is_private {
+            theme::ACCENT_PRIVATE
+        } else if state.is_https {
             theme::ACCENT_HTTPS
         } else {
             theme::ACCENT_SHIELD
@@ -1161,7 +1344,7 @@ pub fn rasterize_chrome_rgba(
     } else {
         theme::TEXT_PRIMARY
     };
-    let max_url_chars = ((lay.address_bar.w - 42.0) / 6.5).max(10.0) as usize;
+    let max_url_chars = ((lay.address_bar.w - 72.0) / 6.5).max(10.0) as usize;
     draw_text(
         &mut buf,
         phys_w,
@@ -1173,6 +1356,174 @@ pub fn rasterize_chrome_rgba(
         text_col,
         max_url_chars,
     );
+
+    // Bookmark toggle star button inside Omnibox right edge.
+    let bkx = (lay.bookmark.x * scale) as i32;
+    let bky = (lay.bookmark.y * scale) as i32;
+    if state.hovered == Some(ChromeHitTarget::BookmarkToggle) {
+        fill_round_rect(
+            &mut buf,
+            phys_w,
+            phys_h,
+            bkx,
+            bky,
+            (lay.bookmark.w * scale) as u32,
+            (lay.bookmark.h * scale) as u32,
+            6,
+            theme::TAB_HOVER_BG,
+        );
+    }
+    let star_col = if state.is_bookmarked {
+        theme::ACCENT_BOOKMARK
+    } else {
+        theme::TEXT_MUTED
+    };
+    draw_text(
+        &mut buf,
+        phys_w,
+        phys_h,
+        "*",
+        bkx + (8.0 * scale) as i32,
+        bky + (8.0 * scale) as i32,
+        scale.round().max(1.0) as u32,
+        star_col,
+        1,
+    );
+
+    // Optional Zoom badge (only when zoom != 100%).
+    if state.zoom_pct != 100 {
+        let zx = (lay.zoom_badge.x * scale) as i32;
+        let zy = (lay.zoom_badge.y * scale) as i32;
+        let zw = (lay.zoom_badge.w * scale) as u32;
+        let zh = (lay.zoom_badge.h * scale) as u32;
+        fill_round_rect(
+            &mut buf,
+            phys_w,
+            phys_h,
+            zx,
+            zy,
+            zw,
+            zh,
+            6,
+            if state.hovered == Some(ChromeHitTarget::ZoomBadge) {
+                theme::TAB_ACTIVE_BG
+            } else {
+                theme::OMNIBOX_BG
+            },
+        );
+        let zlabel = format!("{}%", state.zoom_pct);
+        draw_text(
+            &mut buf,
+            phys_w,
+            phys_h,
+            &zlabel,
+            zx + (6.0 * scale) as i32,
+            zy + (9.0 * scale) as i32,
+            scale.round().max(1.0) as u32,
+            theme::TEXT_PRIMARY,
+            5,
+        );
+    }
+
+    // Optional Bookmarks summary / status bar (`Ctrl+Shift+B`).
+    let mut extra_y = (DEFAULT_CHROME_HEIGHT * scale).round() as u32;
+    if state.show_bookmarks_bar {
+        let bh = (BOOKMARKS_BAR_HEIGHT * scale).round() as u32;
+        fill_rect(
+            &mut buf,
+            phys_w,
+            phys_h,
+            0,
+            extra_y,
+            phys_w,
+            bh,
+            theme::TAB_STRIP_BG,
+        );
+        let msg = if let Some(ref status) = state.status_message {
+            status.as_str()
+        } else {
+            ""
+        };
+        let label = if msg.is_empty() {
+            format!("BOOKMARKS: {}", state.bookmarks_count)
+        } else {
+            format!("BOOKMARKS: {}  |  {msg}", state.bookmarks_count)
+        };
+        draw_text(
+            &mut buf,
+            phys_w,
+            phys_h,
+            &label,
+            (12.0 * scale) as i32,
+            extra_y as i32 + (9.0 * scale) as i32,
+            scale.round().max(1.0) as u32,
+            theme::TEXT_SECONDARY,
+            ((lw - 24.0) / 6.0).max(10.0) as usize,
+        );
+        extra_y += bh;
+    }
+
+    // Optional Find-in-page bar (`Ctrl+F`).
+    if state.find_bar_open {
+        let fh = (FIND_BAR_HEIGHT * scale).round() as u32;
+        fill_rect(
+            &mut buf,
+            phys_w,
+            phys_h,
+            0,
+            extra_y,
+            phys_w,
+            fh,
+            theme::NAV_BAR_BG,
+        );
+        let qtext = if state.find_query.is_empty() {
+            "FIND: (type query...)"
+        } else {
+            state.find_query.as_str()
+        };
+        let prefix = if state.find_query.is_empty() {
+            String::from(qtext)
+        } else {
+            format!("FIND: {qtext}")
+        };
+        draw_text(
+            &mut buf,
+            phys_w,
+            phys_h,
+            &prefix,
+            (14.0 * scale) as i32,
+            extra_y as i32 + (13.0 * scale) as i32,
+            scale.round().max(1.0) as u32,
+            theme::TEXT_PRIMARY,
+            ((lw - 64.0) / 6.0).max(10.0) as usize,
+        );
+        let fcx = (lay.find_close.x * scale) as i32;
+        let fcy = (lay.find_close.y * scale) as i32;
+        if state.hovered == Some(ChromeHitTarget::FindClose) {
+            fill_round_rect(
+                &mut buf,
+                phys_w,
+                phys_h,
+                fcx,
+                fcy,
+                (lay.find_close.w * scale) as u32,
+                (lay.find_close.h * scale) as u32,
+                4,
+                theme::CLOSE_HOVER,
+            );
+        }
+        draw_text(
+            &mut buf,
+            phys_w,
+            phys_h,
+            "x",
+            fcx + (6.0 * scale) as i32,
+            fcy + (6.0 * scale) as i32,
+            scale.round().max(1.0) as u32,
+            theme::TEXT_SECONDARY,
+            1,
+        );
+    }
 
     buf
 }
@@ -1507,6 +1858,33 @@ fn glyph_5x7(ch: char) -> [u8; 7] {
         ],
         '?' => [
             0b01110, 0b10001, 0b00010, 0b00100, 0b00100, 0b00000, 0b00100,
+        ],
+        '*' => [
+            0b00100, 0b10101, 0b01110, 0b11111, 0b01110, 0b10101, 0b00100,
+        ],
+        '%' => [
+            0b11001, 0b11010, 0b00010, 0b00100, 0b01000, 0b01011, 0b10011,
+        ],
+        '=' => [
+            0b00000, 0b00000, 0b11111, 0b00000, 0b11111, 0b00000, 0b00000,
+        ],
+        '(' => [
+            0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010,
+        ],
+        ')' => [
+            0b01000, 0b00100, 0b00010, 0b00010, 0b00010, 0b00100, 0b01000,
+        ],
+        '|' => [
+            0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        '!' => [
+            0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00000, 0b00100,
+        ],
+        '#' => [
+            0b01010, 0b01010, 0b11111, 0b01010, 0b11111, 0b01010, 0b01010,
+        ],
+        ',' => [
+            0b00000, 0b00000, 0b00000, 0b00000, 0b00100, 0b00100, 0b01000,
         ],
         ' ' => [0; 7],
         _ => [

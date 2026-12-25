@@ -276,6 +276,8 @@ pub struct ServoTab {
     pub first_render_ms: Option<u64>,
     /// Total number of crashes observed on this tab.
     pub crash_count: u32,
+    /// True when this tab is an ephemeral private-browsing tab (excluded from history/session/closed stack).
+    pub is_private: bool,
     /// True once the tab has been closed (prevents stale updates).
     pub destroyed: bool,
 }
@@ -283,6 +285,15 @@ pub struct ServoTab {
 impl ServoTab {
     /// Creates a new tab starting at `initial_url`.
     pub fn new(id: ServoTabId, initial_url: &str) -> Self {
+        Self::new_with_privacy(id, initial_url, false)
+    }
+
+    /// Creates a new private-browsing tab starting at `initial_url`.
+    pub fn new_private(id: ServoTabId, initial_url: &str) -> Self {
+        Self::new_with_privacy(id, initial_url, true)
+    }
+
+    fn new_with_privacy(id: ServoTabId, initial_url: &str, is_private: bool) -> Self {
         let is_internal = initial_url.eq_ignore_ascii_case("helix://newtab");
         let nav = ServoNavigationState {
             url: initial_url.to_owned(),
@@ -310,6 +321,7 @@ impl ServoTab {
             visible: false,
             first_render_ms: None,
             crash_count: 0,
+            is_private,
             destroyed: false,
         }
     }

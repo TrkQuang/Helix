@@ -58,10 +58,11 @@ mod imp {
     use winit::window::{CursorIcon, Icon, ResizeDirection, Window, WindowId};
 
     use crate::chrome::{
-        helix_icon_rgba_64, rasterize_chrome_rgba, resolve_omnibox_or_search, write_png_rgba,
-        ActiveOverlay, BrowserChromeState, ChromeAction, CursorHint, KeyCode, Modifiers,
-        ResizeEdge, WindowCommand, DEFAULT_CHROME_HEIGHT, NEW_TAB_URL,
+        helix_icon_rgba_64, rasterize_chrome_rgba, resolve_omnibox_with_search_base,
+        write_png_rgba, ActiveOverlay, BrowserChromeState, ChromeAction, CursorHint, KeyCode,
+        Modifiers, ResizeEdge, WindowCommand, DEFAULT_CHROME_HEIGHT, NEW_TAB_URL,
     };
+    use crate::user_data::{default_profile_dir, SessionSnapshot, UserProfileStore};
 
     fn load_window_icon() -> Option<Icon> {
         let (w, h, rgba) = helix_icon_rgba_64()?;
@@ -376,6 +377,7 @@ mod imp {
         shell: Option<ServoShell>,
         gpu_presenter: Option<GpuWindowPresenter>,
         chrome: BrowserChromeState,
+        profile: UserProfileStore,
         window: Option<Arc<Window>>,
         sb_ctx: Option<softbuffer::Context<Arc<Window>>>,
         sb_surface: Option<softbuffer::Surface<Arc<Window>, Arc<Window>>>,
@@ -538,10 +540,37 @@ mod imp {
                             let _ = shell.open_tab(NEW_TAB_URL, true);
                         }
                     }
+                    ServoTabEvent::LoadStatusChanged {
+                        tab_id,
+                        status: TabLoadStatus::Complete,
+                    } => {
+                        if let Some(tab) = shell.tabs.get(tab_id) {
+                            let is_priv = self.profile.private_mode || tab.is_private;
+                            self.profile.history.record_visit(
+                                &tab.nav.url,
+                                &tab.nav.title,
+                                is_priv,
+                            );
+                        }
+                    }
+                    ServoTabEvent::Crashed { tab_id, reason } => {
+                        self.chrome.status_message =
+                            Some(format!("Tab {tab_id} crashed ({reason}) - press Ctrl+R"));
+                    }
+                    ServoTabEvent::DownloadUnsupported { .. } => {
+                        self.chrome.status_message =
+                            Some(String::from("Downloads not yet wired in engine"));
+                    }
                     _ => {}
                 }
             }
             shell.tabs.sync_chrome(&mut self.chrome);
+            self.chrome.is_bookmarked = self
+                .profile
+                .bookmarks
+                .is_bookmarked(&self.chrome.active_url);
+            self.chrome.bookmarks_count = self.profile.bookmarks.len();
+            self.chrome.zoom_pct = self.profile.settings.zoom_pct;
             if self.chrome.window_title != self.last_title {
                 self.last_title.clone_from(&self.chrome.window_title);
                 if let Some(ref w) = self.window {
@@ -550,13 +579,18 @@ mod imp {
             }
         }
 
+        #[allow(clippy::too_many_lines)]
         fn apply_chrome_action(&mut self, event_loop: &ActiveEventLoop, action: ChromeAction) {
             let Some(ref mut shell) = self.shell else {
                 return;
             };
+            let mut close_find_resize = false;
             match action {
                 ChromeAction::NavigateInput(raw) => {
-                    let target = resolve_omnibox_or_search(&raw);
+                    let target = resolve_omnibox_with_search_base(
+                        &raw,
+                        self.profile.settings.search_engine.url_prefix(),
+                    );
                     self.chrome.address_focused = false;
                     self.focus = FocusTarget::WebContent;
                     if let Some(id) = shell.tabs.active_tab_id() {
@@ -616,17 +650,53 @@ mod imp {
                         self.last_rgba = None;
                     }
                 }
+                ChromeAction::ToggleBookmark => {
+                    let url = self.chrome.active_url.clone();
+                    let title = self.chrome.active_title.clone();
+                    if !url.is_empty() && !url.eq_ignore_ascii_case(NEW_TAB_URL) {
+                        let now_saved = self.profile.bookmarks.toggle(&url, &title);
+                        self.chrome.is_bookmarked = now_saved;
+                        self.chrome.bookmarks_count = self.profile.bookmarks.len();
+                        self.chrome.status_message = Some(if now_saved {
+                            String::from("Bookmarked")
+                        } else {
+                            String::from("Bookmark removed")
+                        });
+                        let _ = self.profile.save_bookmarks();
+                    }
+                }
+                ChromeAction::ResetZoom => {
+                    self.profile.settings.reset_zoom();
+                    self.chrome.zoom_pct = self.profile.settings.zoom_pct;
+                    shell.set_active_zoom(self.profile.settings.zoom_factor());
+                    self.chrome.status_message = Some(String::from("Zoom 100%"));
+                }
+                ChromeAction::CloseFindBar => {
+                    self.chrome.close_find_bar();
+                    self.focus = FocusTarget::WebContent;
+                    shell.set_content_focused(true);
+                    close_find_resize = true;
+                }
+                ChromeAction::FindQueryChanged(_) | ChromeAction::RedrawOnly => {}
                 ChromeAction::WindowCmd(cmd) => self.apply_window_command(event_loop, cmd),
-                ChromeAction::RedrawOnly => {}
+            }
+            if close_find_resize {
+                self.sync_resize();
             }
             if let Some(ref shell) = self.shell {
                 shell.tabs.sync_chrome(&mut self.chrome);
             }
+            self.chrome.is_bookmarked = self
+                .profile
+                .bookmarks
+                .is_bookmarked(&self.chrome.active_url);
+            self.chrome.bookmarks_count = self.profile.bookmarks.len();
             if let Some(ref w) = self.window {
                 w.request_redraw();
             }
         }
 
+        #[allow(clippy::too_many_lines)]
         fn apply_shortcut(&mut self, event_loop: &ActiveEventLoop, sc: BrowserShortcut) {
             match sc {
                 BrowserShortcut::NewTab => {
@@ -636,6 +706,19 @@ mod imp {
                     if let Some(idx) = self.shell.as_ref().map(|s| s.tabs.active_index()) {
                         self.apply_chrome_action(event_loop, ChromeAction::CloseTab(idx));
                     }
+                }
+                BrowserShortcut::RestoreClosedTab => {
+                    if let Some(ref mut shell) = self.shell {
+                        if let Some(entry) = shell.tabs.pop_last_closed_tab() {
+                            let _ = shell.open_tab(&entry.url, true);
+                            self.last_rgba = None;
+                            self.chrome.status_message =
+                                Some(format!("Restored tab: {}", entry.url));
+                        }
+                    }
+                }
+                BrowserShortcut::ToggleBookmark => {
+                    self.apply_chrome_action(event_loop, ChromeAction::ToggleBookmark);
                 }
                 BrowserShortcut::NextTab => {
                     if let Some(ref mut shell) = self.shell {
@@ -669,9 +752,58 @@ mod imp {
                 BrowserShortcut::Reload => {
                     self.apply_chrome_action(event_loop, ChromeAction::Reload);
                 }
-                BrowserShortcut::ToggleBookmarksBar => {}
+                BrowserShortcut::ToggleBookmarksBar => {
+                    self.chrome.toggle_bookmarks_bar();
+                    self.chrome.bookmarks_count = self.profile.bookmarks.len();
+                    self.sync_resize();
+                }
+                BrowserShortcut::ZoomIn => {
+                    let pct = self.profile.settings.zoom_in();
+                    self.chrome.zoom_pct = pct;
+                    if let Some(ref shell) = self.shell {
+                        shell.set_active_zoom(self.profile.settings.zoom_factor());
+                    }
+                    self.chrome.status_message = Some(format!("Zoom {pct}%"));
+                }
+                BrowserShortcut::ZoomOut => {
+                    let pct = self.profile.settings.zoom_out();
+                    self.chrome.zoom_pct = pct;
+                    if let Some(ref shell) = self.shell {
+                        shell.set_active_zoom(self.profile.settings.zoom_factor());
+                    }
+                    self.chrome.status_message = Some(format!("Zoom {pct}%"));
+                }
+                BrowserShortcut::ResetZoom => {
+                    self.apply_chrome_action(event_loop, ChromeAction::ResetZoom);
+                }
+                BrowserShortcut::FindInPage => {
+                    self.focus = FocusTarget::BrowserChrome;
+                    if let Some(ref shell) = self.shell {
+                        shell.set_content_focused(false);
+                    }
+                    self.chrome.open_find_bar();
+                    self.sync_resize();
+                }
+                BrowserShortcut::ToggleFullscreen => {
+                    let next = !self.chrome.is_fullscreen;
+                    self.chrome.is_fullscreen = next;
+                    if let Some(ref win) = self.window {
+                        win.set_fullscreen(if next {
+                            Some(winit::window::Fullscreen::Borderless(None))
+                        } else {
+                            None
+                        });
+                    }
+                }
                 BrowserShortcut::Escape => {
-                    if self.chrome.overlay != ActiveOverlay::None {
+                    if self.chrome.find_bar_open {
+                        self.chrome.close_find_bar();
+                        self.focus = FocusTarget::WebContent;
+                        if let Some(ref shell) = self.shell {
+                            shell.set_content_focused(true);
+                        }
+                        self.sync_resize();
+                    } else if self.chrome.overlay != ActiveOverlay::None {
                         self.chrome.overlay = ActiveOverlay::None;
                     } else if self.chrome.address_focused {
                         self.chrome.address_focused = false;
@@ -937,15 +1069,38 @@ mod imp {
             shell.resize_content(cw, ch);
             self.window = Some(window);
 
-            let urls = if self.config.initial_urls.is_empty() {
-                vec![String::from(NEW_TAB_URL)]
-            } else {
+            let urls = if !self.config.initial_urls.is_empty() {
                 self.config.initial_urls.clone()
+            } else if !self.config.private_browsing
+                && self.profile.settings.restore_session
+                && !self.profile.session.urls.is_empty()
+            {
+                self.profile.session.urls.clone()
+            } else {
+                vec![String::from(NEW_TAB_URL)]
+            };
+            let target_active = if self.config.initial_urls.is_empty()
+                && !self.config.private_browsing
+                && self.profile.settings.restore_session
+                && !self.profile.session.urls.is_empty()
+            {
+                self.profile
+                    .session
+                    .active_index
+                    .min(urls.len().saturating_sub(1))
+            } else {
+                urls.len().saturating_sub(1)
             };
             for (i, u) in urls.iter().enumerate() {
-                let _ = shell.open_tab(u, i == urls.len() - 1);
+                let _ = shell.open_tab(u, i == target_active);
             }
             shell.tabs.sync_chrome(&mut self.chrome);
+            self.chrome.bookmarks_count = self.profile.bookmarks.len();
+            self.chrome.is_bookmarked = self
+                .profile
+                .bookmarks
+                .is_bookmarked(&self.chrome.active_url);
+            self.chrome.zoom_pct = self.profile.settings.zoom_pct;
             self.shell = Some(shell);
             self.init_ms = self.launch_start.elapsed().as_secs_f64() * 1000.0;
             self.spawn_auto_close_if_needed();
@@ -1133,17 +1288,25 @@ mod imp {
                             &key,
                             mods,
                             self.focus,
-                            self.chrome.address_focused,
+                            self.chrome.address_focused || self.chrome.find_bar_open,
                             false,
                             self.chrome.is_new_tab,
                         ) {
                             KeyRoute::Shortcut(sc) => self.apply_shortcut(event_loop, sc),
                             KeyRoute::Chrome => {
-                                if let Some(act) = self.chrome.handle_address_key(
-                                    &key,
-                                    event.text.as_deref(),
-                                    mods,
-                                ) {
+                                let act = if self.chrome.find_bar_open
+                                    && !self.chrome.address_focused
+                                {
+                                    self.chrome
+                                        .handle_find_key(&key, event.text.as_deref(), mods)
+                                } else {
+                                    self.chrome.handle_address_key(
+                                        &key,
+                                        event.text.as_deref(),
+                                        mods,
+                                    )
+                                };
+                                if let Some(act) = act {
                                     self.apply_chrome_action(event_loop, act);
                                 }
                             }
@@ -1215,11 +1378,13 @@ mod imp {
             let _ = wake_proxy.send_event(ShellWakeEvent::EngineReady);
         });
 
+        let profile = UserProfileStore::open(default_profile_dir(), config.private_browsing);
         let mut app = HelixServoWindowApp {
             config: config.clone(),
             shell: None,
             gpu_presenter: None,
             chrome: BrowserChromeState::new(DEFAULT_CHROME_HEIGHT),
+            profile,
             window: None,
             sb_ctx: None,
             sb_surface: None,
@@ -1256,6 +1421,11 @@ mod imp {
 
         let elapsed_ms = launch_start.elapsed().as_secs_f64() * 1000.0;
         let (metrics, tabs) = if let Some(ref mut sh) = app.shell {
+            if !app.profile.private_mode {
+                app.profile.session =
+                    SessionSnapshot::from_tabs(sh.tabs.tabs(), sh.tabs.active_index());
+                let _ = app.profile.save_all();
+            }
             let m = sh.snapshot_metrics();
             let t = sh.tabs.summaries();
             (m, t)
@@ -1558,6 +1728,7 @@ mod imp {
             Key::Named(NamedKey::PageUp) => KeyCode::PageUp,
             Key::Named(NamedKey::PageDown) => KeyCode::PageDown,
             Key::Named(NamedKey::F5) => KeyCode::F5,
+            Key::Named(NamedKey::F11) => KeyCode::F11,
             _ => KeyCode::Other,
         }
     }

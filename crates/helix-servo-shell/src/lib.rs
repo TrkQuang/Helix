@@ -19,6 +19,7 @@ pub mod metrics;
 pub mod security;
 pub mod tabs;
 pub mod types;
+pub mod user_data;
 pub mod window;
 
 pub use chrome::{
@@ -37,6 +38,10 @@ pub use types::{
     CapturedScreenshot, FrameLifecycleState, NavigationDecision, RenderingMode,
     ServoNavigationRequest, ServoNavigationState, ServoShellConfig, ServoShellError, ServoTab,
     ServoTabEvent, ServoTabId, ShellRunReport, TabLoadStatus, TabRunSummary,
+};
+pub use user_data::{
+    BookmarkEntry, BookmarksStore, BrowserSettings, DownloadItem, DownloadState, DownloadsStore,
+    HistoryEntry, HistoryStore, SearchEngine, SessionSnapshot, UserProfileStore,
 };
 pub use window::{is_servo_engine_compiled, run_servo_browser_window, run_servo_headless};
 
