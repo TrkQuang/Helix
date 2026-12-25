@@ -89,7 +89,7 @@ struct DelegateState {
     frame_ready_tabs: HashSet<ServoTabId>,
     first_render_at: HashMap<ServoTabId, Instant>,
     /// Shared rendering context reused when handling `window.open` auxiliary tabs.
-    shared_rc: Rc<SoftwareRenderingContext>,
+    shared_rc: Rc<dyn RenderingContext>,
     /// Reference to this delegate populated immediately after creation.
     self_delegate: Option<Rc<HelixWebViewDelegate>>,
     /// Next synthetic ID counter for auxiliary tabs pending registration.
@@ -432,6 +432,12 @@ impl servo_constellation::ContentProcessSpawner for HelixAppContainerSpawner {
                     OsString::from(crate::media_backend::ENV_MEDIA_TOKEN),
                     OsString::from(token_hex),
                 ));
+                if crate::media_backend::is_gpu_media_enabled() {
+                    env.push((
+                        OsString::from(crate::media_backend::ENV_GPU_MEDIA),
+                        OsString::from("1"),
+                    ));
+                }
             }
         }
 
@@ -536,11 +542,12 @@ fn configure_windows_appcontainer_spawner() -> Result<(), ServoShellError> {
     Ok(())
 }
 
-fn build_servo_preferences() -> servo::Preferences {
-    // Phase 13.3 Opt-B + Phase 13.4 Milestones 13.4.4-13.4.5:
+fn build_servo_preferences(gpu_media_enabled: bool) -> servo::Preferences {
+    // Phase 13.3 Opt-B + Phase 13.4 Milestones 13.4.4-13.4.5 + Phase 14.3 GPU video:
     // 8GB-host tuned prefs with mature upstream Servo 0.9.0 Web APIs & CSS enabled.
     // Keeps `js_mem_gc_compacting_enabled = false` per Servo upstream #47577.
     servo::Preferences {
+        media_glvideo_enabled: gpu_media_enabled,
         layout_threads: 2,
         thread_pool_workers_max: 2,
         thread_pool_async_runtime_workers_max: 3,
@@ -551,9 +558,12 @@ fn build_servo_preferences() -> servo::Preferences {
         js_mem_gc_high_frequency_low_limit_mb: 32,
         js_mem_gc_high_frequency_high_limit_mb: 128,
         js_mem_gc_high_frequency_heap_growth_max: 150,
+        js_mem_gc_high_frequency_heap_growth_min: 125,
+        js_mem_gc_high_frequency_time_limit_ms: 500,
         js_mem_gc_low_frequency_heap_growth: 125,
         js_mem_gc_urgent_threshold_mb: 8,
         js_mem_gc_incremental_enabled: true,
+        js_mem_gc_incremental_slice_ms: 8,
         js_mem_gc_per_zone_enabled: true,
         network_http_cache_size: 500,
         session_history_max_length: 10,
@@ -574,11 +584,13 @@ fn build_servo_preferences() -> servo::Preferences {
 }
 
 /// High-level Helix browser shell owning one `Servo` instance, one shared
-/// `SoftwareRenderingContext`, and all per-tab `WebView` handles.
+/// [`RenderingContext`], and all per-tab `WebView` handles.
 pub struct ServoShell {
     launch_start: Instant,
     servo: Option<Servo>,
-    rendering_context: Option<Rc<SoftwareRenderingContext>>,
+    rendering_context: Option<Rc<dyn RenderingContext>>,
+    backend_label: &'static str,
+    adapter_luid: Option<i64>,
     delegate_state: Rc<RefCell<DelegateState>>,
     delegate: Rc<HelixWebViewDelegate>,
     webviews: HashMap<ServoTabId, WebView>,
@@ -608,10 +620,52 @@ impl ServoShell {
         content_height: u32,
         wake_callback: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Result<Self, ServoShellError> {
+        let safe_size = PhysicalSize::new(content_width.max(1), content_height.max(1));
+        let rc: Rc<dyn RenderingContext> =
+            Rc::new(SoftwareRenderingContext::new(safe_size).map_err(|e| {
+                ServoShellError::WindowInit(format!("SoftwareRenderingContext: {e:?}"))
+            })?);
+        Self::new_with_rendering_context(
+            config,
+            content_width,
+            content_height,
+            rc,
+            "cpu-software",
+            None,
+            wake_callback,
+        )
+    }
+
+    /// Initializes one `Servo` instance attached to a caller-provided [`RenderingContext`]
+    /// (for example a GPU `OffscreenRenderingContext` backed by `WindowRenderingContext`).
+    ///
+    /// # Errors
+    /// Returns [`ServoShellError::WindowInit`] if mandatory Windows `AppContainer` sandbox
+    /// initialization fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_rendering_context(
+        config: &ServoShellConfig,
+        content_width: u32,
+        content_height: u32,
+        rendering_context: Rc<dyn RenderingContext>,
+        backend_label: &'static str,
+        adapter_luid: Option<i64>,
+        wake_callback: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Result<Self, ServoShellError> {
         ensure_crypto_provider();
         // Register lazy MediaBroker (0 MB child overhead until media is actually requested).
-        if let Ok(exe) = std::env::current_exe() {
-            crate::media_backend::set_global_broker(helix_media::MediaBroker::new(exe));
+        if crate::media_backend::get_global_broker().is_none() {
+            if let Ok(exe) = std::env::current_exe() {
+                crate::media_backend::set_global_broker(helix_media::MediaBroker::new(exe));
+            }
+        }
+        let gpu_media_enabled = backend_label == "gpu-wgl-d3d11"
+            && adapter_luid.is_some()
+            && crate::media_backend::is_gpu_media_enabled();
+        if let (Some(luid), Some(broker)) =
+            (adapter_luid, crate::media_backend::get_global_broker())
+        {
+            broker.configure_gpu_target(luid, gpu_media_enabled);
         }
         // Install Helix out-of-process WMF media backend BEFORE ServoBuilder::build().
         crate::media_backend::install_helix_media_backend();
@@ -631,10 +685,7 @@ impl ServoShell {
         servo_constellation::set_default_private_browsing(config.private_browsing);
 
         let safe_size = PhysicalSize::new(content_width.max(1), content_height.max(1));
-        let rc = Rc::new(SoftwareRenderingContext::new(safe_size).map_err(|e| {
-            ServoShellError::WindowInit(format!("SoftwareRenderingContext: {e:?}"))
-        })?);
-        let _ = rc.make_current();
+        let _ = rendering_context.make_current();
 
         let woke = Arc::new(AtomicBool::new(false));
         let waker = SignalWaker::new(Arc::clone(&woke), wake_callback);
@@ -648,7 +699,7 @@ impl ServoShell {
             ..servo::Opts::default()
         };
 
-        let prefs = build_servo_preferences();
+        let prefs = build_servo_preferences(gpu_media_enabled);
 
         let servo = ServoBuilder::default()
             .opts(opts)
@@ -671,7 +722,7 @@ impl ServoShell {
             last_cursor: Cursor::Default,
             frame_ready_tabs: HashSet::new(),
             first_render_at: HashMap::new(),
-            shared_rc: Rc::clone(&rc),
+            shared_rc: Rc::clone(&rendering_context),
             self_delegate: None,
             pending_tab_counter: 0,
             launch_start,
@@ -687,7 +738,9 @@ impl ServoShell {
         Ok(Self {
             launch_start,
             servo: Some(servo),
-            rendering_context: Some(rc),
+            rendering_context: Some(rendering_context),
+            backend_label,
+            adapter_luid,
             delegate_state,
             delegate,
             webviews: HashMap::new(),
@@ -703,6 +756,16 @@ impl ServoShell {
             sandbox_enabled,
             shut_down: false,
         })
+    }
+
+    /// Active rendering backend label (`"gpu-wgl-d3d11"` or `"cpu-software"`).
+    pub const fn backend_label(&self) -> &'static str {
+        self.backend_label
+    }
+
+    /// DXGI adapter LUID associated with the active GPU rendering context, if any.
+    pub const fn adapter_luid(&self) -> Option<i64> {
+        self.adapter_luid
     }
 
     /// Creates a new browser tab attached to the single shared `SoftwareRenderingContext`.
@@ -962,10 +1025,10 @@ impl ServoShell {
         });
     }
 
-    /// Sets zoom factor on active `WebView` (`0.5..=2.0`).
+    /// Sets zoom factor on active `WebView` (`0.5..=3.0`).
     pub fn set_active_zoom(&self, zoom: f32) {
         if let Some(wv) = self.active_webview() {
-            wv.set_page_zoom(zoom.clamp(0.5, 2.0));
+            wv.set_page_zoom(zoom.clamp(0.5, 3.0));
         }
     }
 
@@ -1518,7 +1581,15 @@ impl ServoShell {
         };
         let mut snap = ShellMetricsSnapshot {
             gpu_memory_bytes: None,
-            gpu_memory_note: String::from("software-gl-readback (no dedicated VRAM allocation)"),
+            gpu_memory_note: if self.backend_label == "gpu-wgl-d3d11" {
+                format!(
+                    "gpu-wgl-d3d11 (adapter_luid={})",
+                    self.adapter_luid
+                        .map_or_else(|| String::from("none"), |l| format!("0x{l:x}"))
+                )
+            } else {
+                String::from("software-gl-readback (no dedicated VRAM allocation)")
+            },
             webview_count: self.webviews.len(),
             tab_count: self.tabs.len(),
             content_process_count: proc_count,
@@ -1537,6 +1608,18 @@ impl ServoShell {
         };
         snap.sample_current_process();
         snap
+    }
+
+    /// Marks one frame presented when presented directly on GPU without CPU readback.
+    pub fn record_gpu_frame_presented(&mut self) {
+        if let Some(active_id) = self.tabs.active_tab_id() {
+            self.tabs.mark_frame_presented(active_id);
+        }
+        self.frames_presented += 1;
+        if self.first_render_ms.get().is_none() {
+            self.first_render_ms
+                .set(Some(self.launch_start.elapsed().as_millis() as u64));
+        }
     }
 
     /// Runs a deterministic shutdown: drops all `WebView`s, spins once, drops `Servo` & context.
@@ -1560,6 +1643,24 @@ impl ServoShell {
         }
         drop(self.servo.take());
         drop(self.rendering_context.take());
+        if let Some(broker) = crate::media_backend::get_global_broker() {
+            let snap = broker.gpu_registry().snapshot();
+            if snap.gpu_frames_ready > 0
+                || snap.gpu_frames_presented > 0
+                || snap.cpu_readback_frames > 0
+                || snap.cpu_fallback_frames > 0
+            {
+                println!(
+                    "GPU_MEDIA_STATS={{\"active_pools\":{},\"in_use_slots\":{},\"gpu_frames_ready\":{},\"gpu_frames_presented\":{},\"cpu_fallback_frames\":{},\"cpu_readback_frames\":{}}}",
+                    snap.active_pools,
+                    snap.in_use_slots,
+                    snap.gpu_frames_ready,
+                    snap.gpu_frames_presented,
+                    snap.cpu_fallback_frames,
+                    snap.cpu_readback_frames
+                );
+            }
+        }
         crate::media_backend::shutdown_global_broker();
     }
 

@@ -135,13 +135,27 @@ impl DualPipeServer {
     }
 
     /// Accepts the client on `{base}-cmd` then `{base}-evt` and returns separate reader/writer halves.
+    ///
+    /// Also verifies that when Windows reports client PIDs for both pipe halves, they belong to
+    /// the exact same client process (prevents cross-process squatting on the `-evt` half).
     pub fn accept(self) -> Result<(PipeReader, PipeWriter, u32), MediaError> {
         let client_pid = accept_one_pipe(&self.cmd_in)?;
-        let _ = accept_one_pipe(&self.evt_out)?;
+        let evt_client_pid = accept_one_pipe(&self.evt_out)?;
+        if client_pid != 0 && evt_client_pid != 0 && evt_client_pid != client_pid {
+            return Err(MediaError::Unauthorized(format!(
+                "pipe client PID mismatch on {}: cmd={client_pid}, evt={evt_client_pid}",
+                self.base_name
+            )));
+        }
+        let resolved_pid = if client_pid != 0 {
+            client_pid
+        } else {
+            evt_client_pid
+        };
         Ok((
             PipeReader(self.cmd_in),
             PipeWriter(self.evt_out),
-            client_pid,
+            resolved_pid,
         ))
     }
 }
@@ -191,6 +205,15 @@ fn verify_server_pid(file: &File, expected_pid: u32, name: &str) -> Result<(), M
     Ok(())
 }
 
+/// Checks that `sid` is a strictly numeric Windows SID string safe to interpolate into SDDL.
+pub fn is_valid_sddl_sid(sid: &str) -> bool {
+    sid.starts_with("S-1-")
+        && sid.len() <= 184
+        && sid
+            .bytes()
+            .all(|b| b == b'S' || b == b'-' || b.is_ascii_digit())
+}
+
 fn create_one_pipe(
     name: &str,
     open_mode: windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
@@ -198,14 +221,25 @@ fn create_one_pipe(
     in_buf_bytes: u32,
     appcontainer_sid: Option<&str>,
 ) -> Result<File, MediaError> {
+    let logon_sid = crate::sandbox::query_current_logon_sid_string()?;
+    if !is_valid_sddl_sid(&logon_sid) {
+        return Err(MediaError::Ipc(format!(
+            "invalid LogonSid string for SDDL: {logon_sid}"
+        )));
+    }
     let sddl = match appcontainer_sid {
-        // Owner & SYSTEM: full access; exact AppContainer SID: read+write only;
-        // Low Mandatory Label so Low-IL AppContainer children can open the pipe while
-        // other AppContainers and unauthorized users cannot.
-        Some(sid) => format!("D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)"),
-        // Utility pipe cũng cần Low Mandatory Label để tiến trình con Low-IL giao tiếp được
-        // với tiến trình cha Medium-IL mà vẫn chặn mọi user/AppContainer khác.
-        None => String::from("D:(A;;GA;;;OW)(A;;GA;;;SY)S:(ML;;NW;;;LW)"),
+        // LogonSid của phiên hiện tại & SYSTEM: toàn quyền; exact AppContainer SID: đọc+ghi;
+        // Low Mandatory Label cho phép tiến trình con Low-IL kết nối nhưng chặn phiên/AppContainer khác.
+        Some(sid) => {
+            if !is_valid_sddl_sid(sid) {
+                return Err(MediaError::Unauthorized(format!(
+                    "invalid AppContainer SID for SDDL: {sid}"
+                )));
+            }
+            format!("D:(A;;GA;;;{logon_sid})(A;;GA;;;SY)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)")
+        }
+        // Utility pipe thay thế `OW` bằng `LogonSid` cụ thể của phiên đăng nhập.
+        None => format!("D:(A;;GA;;;{logon_sid})(A;;GA;;;SY)S:(ML;;NW;;;LW)"),
     };
     let sddl_w = to_wide_nul(&sddl);
     let name_w = to_wide_nul(name);

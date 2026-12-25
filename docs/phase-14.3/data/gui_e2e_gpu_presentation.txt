@@ -1,0 +1,35 @@
+﻿=== PHASE 14.3 STAGE D LIVE NATIVE GPU GUI VIDEO PRESENTATION ===
+--- CASE 480p (exit=0) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+GUI_SCREENSHOT_META={"backend":"gpu-wgl-d3d11","width":1200,"height":775,"path":"docs/phase-14.3/screenshots/gui_480p.png"}
+GPU_MEDIA_STATS={"active_pools":0,"in_use_slots":0,"gpu_frames_ready":4,"gpu_frames_presented":1,"cpu_fallback_frames":0,"cpu_readback_frames":0}
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=25 init_ms=797.23 elapsed_ms=8404.32 private_B=269234176 ws_B=152883200
+  tab-1 status=complete url=http://127.0.0.1:18434/page_480p.html title="" hist=1 back=false fwd=false
+screenshot=docs\phase-14.3\screenshots\gui_480p.png
+--- CASE 720p (exit=0) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+GUI_SCREENSHOT_META={"backend":"gpu-wgl-d3d11","width":1200,"height":775,"path":"docs/phase-14.3/screenshots/gui_720p.png"}
+GPU_MEDIA_STATS={"active_pools":0,"in_use_slots":0,"gpu_frames_ready":5,"gpu_frames_presented":3,"cpu_fallback_frames":0,"cpu_readback_frames":0}
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=28 init_ms=613.64 elapsed_ms=8243.92 private_B=273625088 ws_B=154124288
+  tab-1 status=complete url=http://127.0.0.1:18434/page_720p.html title="" hist=1 back=false fwd=false
+screenshot=docs\phase-14.3\screenshots\gui_720p.png
+--- CASE 1080p (exit=0) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+GUI_SCREENSHOT_META={"backend":"gpu-wgl-d3d11","width":1200,"height":775,"path":"docs/phase-14.3/screenshots/gui_1080p.png"}
+GPU_MEDIA_STATS={"active_pools":0,"in_use_slots":0,"gpu_frames_ready":5,"gpu_frames_presented":4,"cpu_fallback_frames":0,"cpu_readback_frames":0}
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=31 init_ms=609.23 elapsed_ms=8218.17 private_B=283414528 ws_B=155181056
+  tab-1 status=complete url=http://127.0.0.1:18434/page_1080p.html title="" hist=1 back=false fwd=false
+screenshot=docs\phase-14.3\screenshots\gui_1080p.png
+--- CASE wav (exit=0) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=28 init_ms=552.31 elapsed_ms=5067.40 private_B=271478784 ws_B=151257088
+  tab-1 status=complete url=http://127.0.0.1:18434/page_wav.html title="" hist=1 back=false fwd=false
+

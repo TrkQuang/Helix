@@ -18,13 +18,17 @@ fn main() {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
-    use helix_media::{generate_test_mp4, MediaBroker, MediaEvent, MediaPlayerMetrics};
+    use helix_media::{
+        generate_test_mp4, generate_test_wav, MediaBroker, MediaEvent, MediaPlayerMetrics,
+    };
 
     let args: Vec<String> = std::env::args().collect();
     let mut exe_arg: Option<PathBuf> = None;
     let mut seek_loop_secs: u64 = 0;
     let mut run_d3d11 = false;
     let mut save_480p: Option<PathBuf> = None;
+    let mut save_mp4: Option<(PathBuf, u32, u32, f32)> = None;
+    let mut save_wav: Option<(PathBuf, f32)> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -47,6 +51,30 @@ fn main() {
                     continue;
                 }
             }
+            "--save-mp4" => {
+                if let (Some(p), Some(w), Some(h), Some(s)) = (
+                    args.get(i + 1),
+                    args.get(i + 2),
+                    args.get(i + 3),
+                    args.get(i + 4),
+                ) {
+                    save_mp4 = Some((
+                        PathBuf::from(p),
+                        w.parse().unwrap_or(1280),
+                        h.parse().unwrap_or(720),
+                        s.parse().unwrap_or(3.0),
+                    ));
+                    i += 5;
+                    continue;
+                }
+            }
+            "--save-wav" => {
+                if let (Some(p), Some(s)) = (args.get(i + 1), args.get(i + 2)) {
+                    save_wav = Some((PathBuf::from(p), s.parse().unwrap_or(2.0)));
+                    i += 3;
+                    continue;
+                }
+            }
             _ => {
                 if exe_arg.is_none() {
                     exe_arg = Some(PathBuf::from(&args[i]));
@@ -59,6 +87,16 @@ fn main() {
     if let Some(out_mp4) = save_480p {
         generate_test_mp4(&out_mp4, 854, 480, 30, 2.5).expect("generate 2.5s 480p fixture");
         println!("SAVED_480P={}", out_mp4.display());
+        return;
+    }
+    if let Some((out_mp4, w, h, secs)) = save_mp4 {
+        generate_test_mp4(&out_mp4, w, h, 30, secs).expect("generate mp4 fixture");
+        println!("SAVED_MP4={} ({w}x{h} {secs}s)", out_mp4.display());
+        return;
+    }
+    if let Some((out_wav, secs)) = save_wav {
+        generate_test_wav(&out_wav, 44_100, secs).expect("generate wav fixture");
+        println!("SAVED_WAV={} ({secs}s)", out_wav.display());
         return;
     }
 

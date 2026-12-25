@@ -37,9 +37,23 @@ use servo_media_dummy::DummyBackend;
 pub const ENV_MEDIA_PIPE: &str = "HELIX_MEDIA_PIPE";
 /// Environment variable passing the 64-hex-char CSPRNG auth token for the media bridge.
 pub const ENV_MEDIA_TOKEN: &str = "HELIX_MEDIA_TOKEN";
+/// Environment variable enabling zero-copy GPU `VideoFrameData::Texture` mode in children.
+pub const ENV_GPU_MEDIA: &str = "HELIX_GPU_MEDIA";
 
 static NEXT_LOCAL_PLAYER_ID: AtomicUsize = AtomicUsize::new(1);
 static GLOBAL_BROKER: OnceLock<Mutex<Option<MediaBroker>>> = OnceLock::new();
+static GPU_MEDIA_ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Enables or disables GPU `VideoFrameData::Texture` emission in this process.
+pub fn set_gpu_media_enabled(enabled: bool) {
+    GPU_MEDIA_ENABLED.store(enabled, Ordering::Release);
+}
+
+/// Returns true when GPU zero-copy media mode is enabled (via API or `HELIX_GPU_MEDIA=1`).
+pub fn is_gpu_media_enabled() -> bool {
+    GPU_MEDIA_ENABLED.load(Ordering::Acquire)
+        || std::env::var(ENV_GPU_MEDIA).is_ok_and(|v| v == "1")
+}
 
 /// Registers the Browser-process [`MediaBroker`] used by in-process mode and cleanup.
 pub fn set_global_broker(broker: MediaBroker) {
@@ -131,6 +145,21 @@ impl MallocSizeOf for RawBgraBuffer {
 impl Buffer for RawBgraBuffer {
     fn to_vec(&self) -> Option<VideoFrameData> {
         Some(VideoFrameData::Raw(Arc::clone(&self.0)))
+    }
+}
+
+/// Zero-copy token buffer carrying a Browser-assigned 32-bit `gpu_token` (0 pixel bytes!).
+struct GpuTextureToken(u32);
+
+impl MallocSizeOf for GpuTextureToken {
+    fn size_of(&self, _ops: &mut malloc_size_of::MallocSizeOfOps) -> usize {
+        std::mem::size_of::<Self>()
+    }
+}
+
+impl Buffer for GpuTextureToken {
+    fn to_vec(&self) -> Option<VideoFrameData> {
+        Some(VideoFrameData::Texture(self.0))
     }
 }
 
@@ -450,6 +479,22 @@ fn dispatch_event(
             }));
             let _ = sender.send(PlayerEvent::DurationChanged(duration));
         }
+        MediaEvent::GpuFrameReady {
+            gpu_token,
+            width,
+            height,
+            ..
+        } => {
+            if let Some(vr) = video_renderer {
+                let buf = Arc::new(GpuTextureToken(gpu_token));
+                if let Some(frame) = VideoFrame::new(width as i32, height as i32, buf) {
+                    if let Ok(mut renderer) = vr.lock() {
+                        renderer.render(frame);
+                    }
+                    let _ = sender.send(PlayerEvent::VideoFrameUpdated);
+                }
+            }
+        }
         MediaEvent::VideoFrame {
             width,
             height,
@@ -499,6 +544,7 @@ fn dispatch_event(
         | MediaEvent::PlayerDestroyed { .. }
         | MediaEvent::SelfSecurityReport(_)
         | MediaEvent::SharedFrameExported { .. }
+        | MediaEvent::GpuSurfacePoolReady { .. }
         | MediaEvent::Metrics(_)
         | MediaEvent::ShutdownAck => {}
     }
@@ -673,8 +719,7 @@ impl Player for HelixServoPlayer {
     }
 
     fn render_use_gl(&self) -> bool {
-        // Uses WebRender's ImageFormat::BGRA8 GenericSharedMemory path natively.
-        false
+        is_gpu_media_enabled()
     }
 
     fn set_audio_track(&self, _stream_index: i32, _enabled: bool) -> Result<(), PlayerError> {

@@ -1,0 +1,17 @@
+﻿sandboxed_probe=true
+  h264     support=Probably    hw=false detail=H.264 / AVC: 1 SW MFT (no HW MFT)
+  vp8      support=Probably    hw=false detail=VP8: 1 SW MFT (no HW MFT)
+  vp9      support=Probably    hw=false detail=VP9: 1 SW MFT (no HW MFT)
+  av1      support=Unsupported hw=false detail=AV1: no MFT registered on host
+  aac      support=Probably    hw=false detail=AAC: 1 SW MFT (no HW MFT)
+  mp3      support=Probably    hw=false detail=MP3: 1 SW MFT (no HW MFT)
+  pcm      support=Probably    hw=false detail=Native PCM/WAV parser + WASAPI
+  opus     support=Probably    hw=false detail=Opus: 1 SW MFT (no HW MFT)
+  vorbis   support=Probably    hw=false detail=Vorbis: 1 SW MFT (no HW MFT)
+  mp4      support=Probably    hw=false detail=WMF MPEG-4 byte stream handler (IMFSourceReader)
+  webm     support=Maybe       hw=false detail=Requires OS WebMediaExtensions/VP9 byte-stream verification
+canPlayType(video/mp4;avc1+mp4a)="probably"
+canPlayType(video/mp4;av01)=""
+canPlayType(audio/mpeg)="probably"
+canPlayType(audio/wav)="probably"
+

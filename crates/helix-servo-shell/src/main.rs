@@ -125,7 +125,7 @@ fn main() -> ExitCode {
              \x20      [--auto-close-ms MS] [--timeout-ms MS] [--screenshot <file.png>]\n\
              \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]\n\
              \x20      [--lifecycle-test] [--trace-resources] [--probe-js <expr>]\n\
-             \x20      [--probe-media]",
+             \x20      [--probe-media] [--cpu-render]",
             is_servo_engine_compiled()
         );
         return ExitCode::SUCCESS;
@@ -144,7 +144,13 @@ fn main() -> ExitCode {
                 };
                 tabs.push(v.clone());
             }
-            "--headless" => cfg.headless = true,
+            "--headless" => {
+                cfg.headless = true;
+                cfg.rendering_mode = helix_servo_shell::RenderingMode::CpuSoftware;
+            }
+            "--cpu-render" => {
+                cfg.rendering_mode = helix_servo_shell::RenderingMode::CpuSoftware;
+            }
             "--private" => cfg.private_browsing = true,
             "--lifecycle-test" => cfg.lifecycle_test = true,
             "--trace-resources" => cfg.trace_resources = true,

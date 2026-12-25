@@ -1,0 +1,14 @@
+﻿[phase15-release:A_startup_0_tabs] ok=1/1 procs=1 ac=0 browser=115.25MB renderer=0.00MB media=0.00MB priv_med=115.25MB (p95=115.25) privWS_med=48.96MB delta=N/A init_med=457.8ms
+[phase15-release:B_1_blank_tab] ok=1/1 procs=2 ac=1 browser=121.60MB renderer=12.50MB media=0.00MB priv_med=134.10MB (p95=134.10) privWS_med=57.37MB delta=N/A init_med=482.4ms
+[phase15-release:C_5_blank_tabs] ok=1/1 procs=6 ac=5 browser=181.23MB renderer=63.16MB media=0.00MB priv_med=244.39MB (p95=244.39) privWS_med=90.29MB delta=N/A init_med=533.1ms
+[phase15-release:D_10_blank_tabs] ok=1/1 procs=11 ac=10 browser=183.38MB renderer=126.05MB media=0.00MB priv_med=309.43MB (p95=309.43) privWS_med=124.29MB delta=N/A init_med=514.5ms
+[phase15-release:E_5_ordinary_sites_local] ok=1/1 procs=2 ac=1 browser=184.40MB renderer=15.34MB media=0.00MB priv_med=199.75MB (p95=199.75) privWS_med=68.67MB delta=N/A init_med=482.8ms
+[phase15-release:F_10_ordinary_sites_local] ok=1/1 procs=2 ac=1 browser=247.98MB renderer=18.93MB media=0.00MB priv_med=266.91MB (p95=266.91) privWS_med=75.12MB delta=N/A init_med=470.5ms
+[phase15-release:G_js_heavy_local] ok=1/1 procs=2 ac=1 browser=180.20MB renderer=33.17MB media=0.00MB priv_med=213.38MB (p95=213.38) privWS_med=83.94MB delta=N/A init_med=457.6ms
+[phase15-release:H_images_20png_local] ok=1/1 procs=2 ac=1 browser=208.44MB renderer=20.35MB media=0.00MB priv_med=228.79MB (p95=228.79) privWS_med=80.99MB delta=N/A init_med=501.7ms
+[phase15-release:I_video_playback_local] ok=1/1 procs=3 ac=1 browser=183.23MB renderer=14.89MB media=103.98MB priv_med=302.10MB (p95=302.10) privWS_med=114.82MB delta=N/A init_med=530.1ms
+[phase15-release:J_10_tabs_plus_video_local] ok=1/1 procs=13 ac=11 browser=187.70MB renderer=141.85MB media=104.16MB priv_med=433.71MB (p95=433.71) privWS_med=183.78MB delta=N/A init_med=498.8ms
+[phase15-release:K_close_all_recovery] ok=1/1 procs=2 ac=1 browser=185.11MB renderer=15.00MB media=0.00MB priv_med=200.11MB (p95=200.11) privWS_med=68.77MB delta=-18.59 MB init_med=470.8ms
+[phase15-release:L_open_close_100_tabs] ok=1/1 procs=2 ac=1 browser=248.37MB renderer=18.78MB media=0.00MB priv_med=267.15MB (p95=267.15) privWS_med=75.89MB delta=-25.13 MB init_med=530.9ms
+Wrote C:\Users\shuut\Documents\HelixEngine\docs\phase-15\data\mem_bench\mem_bench_release.json, C:\Users\shuut\Documents\HelixEngine\docs\phase-15\data\mem_bench\mem_bench_release.csv, and C:\Users\shuut\Documents\HelixEngine\docs\phase-15\data\mem_bench\mem_bench_release.md
+

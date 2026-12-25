@@ -1,0 +1,111 @@
+﻿=== PHASE 15 RELEASE NATIVE GPU GUI STATS ===
+--- HELIX_ABOUT_BLANK (exit=) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=8 init_ms=495.10 elapsed_ms=6503.17 private_B=232476672 ws_B=120389632
+  tab-1 status=complete url=about:blank title="" hist=1 back=false fwd=false
+
+--- HELIX_1_BLANK_TAB (exit=) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=8 init_ms=505.27 elapsed_ms=6513.33 private_B=234278912 ws_B=120492032
+  tab-1 status=complete url=about:blank title="" hist=1 back=false fwd=false
+
+--- HELIX_5_BLANK_TABS (exit=) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=5 webviews=5 contexts=1 frames=20 init_ms=499.52 elapsed_ms=7508.00 private_B=240250880 ws_B=125255680
+  tab-1 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-2 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-3 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-4 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-5 status=complete url=about:blank title="" hist=1 back=false fwd=false
+
+--- HELIX_10_BLANK_TABS (exit=) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=10 webviews=10 contexts=1 frames=45 init_ms=502.19 elapsed_ms=8514.05 private_B=245096448 ws_B=126603264
+  tab-1 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-2 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-3 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-4 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-5 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-6 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-7 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-8 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-9 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-10 status=complete url=about:blank title="" hist=1 back=false fwd=false
+
+--- HELIX_5_LOCAL_SITES (exit=) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=5 webviews=5 contexts=1 frames=6 init_ms=492.31 elapsed_ms=9501.46 private_B=310022144 ws_B=133021696
+  tab-1 status=complete url=http://127.0.0.1:18515/site_1.html title="Local Ordinary Site 1" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://127.0.0.1:18515/site_2.html title="Local Ordinary Site 2" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:18515/site_3.html title="Local Ordinary Site 3" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://127.0.0.1:18515/site_4.html title="Local Ordinary Site 4" hist=1 back=false fwd=false
+  tab-5 status=complete url=http://127.0.0.1:18515/site_5.html title="Local Ordinary Site 5" hist=1 back=false fwd=false
+
+--- HELIX_JS_HEAVY (exit=) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=7 init_ms=475.90 elapsed_ms=9480.95 private_B=256184320 ws_B=128778240
+  tab-1 status=complete url=http://127.0.0.1:18515/js_heavy.html title="Helix JS-Heavy Bench" hist=1 back=false fwd=false
+
+--- HELIX_GUI_1080P (exit=) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+GUI_SCREENSHOT_META={"backend":"gpu-wgl-d3d11","width":1600,"height":950,"path":"C:/Users/shuut/Documents/HelixEngine/docs/phase-15/screenshots/gui_p15_1080p.png"}
+GPU_MEDIA_STATS={"active_pools":0,"in_use_slots":0,"gpu_frames_ready":111,"gpu_frames_presented":117,"cpu_fallback_frames":0,"cpu_readback_frames":0}
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=324 init_ms=496.78 elapsed_ms=11528.23 private_B=284913664 ws_B=147349504
+  tab-1 status=complete url=http://127.0.0.1:18515/page_1080p.html title="Helix Bench 1080p" hist=1 back=false fwd=false
+screenshot=C:\Users\shuut\Documents\HelixEngine\docs\phase-15\screenshots\gui_p15_1080p.png
+
+--- HELIX_10_PLUS_1_VIDEO (exit=) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+GPU_MEDIA_STATS={"active_pools":0,"in_use_slots":0,"gpu_frames_ready":90,"gpu_frames_presented":93,"cpu_fallback_frames":0,"cpu_readback_frames":0}
+Closed Helix Servo shell: tabs=11 webviews=11 contexts=1 frames=276 init_ms=499.10 elapsed_ms=11511.08 private_B=269926400 ws_B=143962112
+  tab-1 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-2 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-3 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-4 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-5 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-6 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-7 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-8 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-9 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-10 status=complete url=about:blank title="" hist=1 back=false fwd=false
+  tab-11 status=complete url=http://127.0.0.1:18515/page_480p.html title="Helix Bench 480p" hist=1 back=false fwd=false
+
+--- HELIX_LIFECYCLE_CHURN (exit=) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=5 webviews=5 contexts=1 frames=13 init_ms=506.79 elapsed_ms=30511.50 private_B=309960704 ws_B=136040448
+  tab-1 status=complete url=http://127.0.0.1:18515/site_1.html title="Local Ordinary Site 1" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://127.0.0.1:18515/site_2.html title="Local Ordinary Site 2" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:18515/site_3.html title="Local Ordinary Site 3" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://127.0.0.1:18515/site_4.html title="Local Ordinary Site 4" hist=1 back=false fwd=false
+  tab-5 status=complete url=http://127.0.0.1:18515/site_5.html title="Local Ordinary Site 5" hist=1 back=false fwd=false
+
+--- HELIX_IDLE_5_SITES (exit=) ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=5 webviews=5 contexts=1 frames=5 init_ms=494.99 elapsed_ms=186505.40 private_B=290009088 ws_B=132214784
+  tab-1 status=complete url=http://127.0.0.1:18515/site_1.html title="Local Ordinary Site 1" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://127.0.0.1:18515/site_2.html title="Local Ordinary Site 2" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:18515/site_3.html title="Local Ordinary Site 3" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://127.0.0.1:18515/site_4.html title="Local Ordinary Site 4" hist=1 back=false fwd=false
+  tab-5 status=complete url=http://127.0.0.1:18515/site_5.html title="Local Ordinary Site 5" hist=1 back=false fwd=false
+
+

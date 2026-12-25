@@ -19,6 +19,10 @@ pub enum BrowserShortcut {
     NewTab,
     /// Close active tab (`Ctrl+W`).
     CloseTab,
+    /// Restore most recently closed non-private tab (`Ctrl+Shift+T`).
+    RestoreClosedTab,
+    /// Toggle bookmark on active tab (`Ctrl+D`).
+    ToggleBookmark,
     /// Switch to next tab (`Ctrl+Tab`).
     NextTab,
     /// Switch to previous tab (`Ctrl+Shift+Tab`).
@@ -33,10 +37,20 @@ pub enum BrowserShortcut {
     Forward,
     /// Reload active tab (`F5` or `Ctrl+R`).
     Reload,
-    /// Dismiss overlay or stop active load (`Escape`).
+    /// Dismiss overlay/find bar or stop active load (`Escape`).
     Escape,
     /// Toggle bookmarks bar (`Ctrl+Shift+B`).
     ToggleBookmarksBar,
+    /// Zoom in (`Ctrl++` / `Ctrl+=`).
+    ZoomIn,
+    /// Zoom out (`Ctrl+-`).
+    ZoomOut,
+    /// Reset zoom to 100% (`Ctrl+0`).
+    ResetZoom,
+    /// Open or focus find-in-page bar (`Ctrl+F`).
+    FindInPage,
+    /// Toggle fullscreen window mode (`F11`).
+    ToggleFullscreen,
 }
 
 /// Routing destination for a pointer event inside the browser window.
@@ -71,8 +85,14 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
             KeyCode::Character(c) if c.eq_ignore_ascii_case("t") && !mods.shift => {
                 return Some(BrowserShortcut::NewTab);
             }
+            KeyCode::Character(c) if c.eq_ignore_ascii_case("t") && mods.shift => {
+                return Some(BrowserShortcut::RestoreClosedTab);
+            }
             KeyCode::Character(c) if c.eq_ignore_ascii_case("w") && !mods.shift => {
                 return Some(BrowserShortcut::CloseTab);
+            }
+            KeyCode::Character(c) if c.eq_ignore_ascii_case("d") && !mods.shift => {
+                return Some(BrowserShortcut::ToggleBookmark);
             }
             KeyCode::Character(c) if c.eq_ignore_ascii_case("l") && !mods.shift => {
                 return Some(BrowserShortcut::FocusAddressBar);
@@ -80,8 +100,20 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
             KeyCode::Character(c) if c.eq_ignore_ascii_case("r") && !mods.shift => {
                 return Some(BrowserShortcut::Reload);
             }
+            KeyCode::Character(c) if c.eq_ignore_ascii_case("f") && !mods.shift => {
+                return Some(BrowserShortcut::FindInPage);
+            }
             KeyCode::Character(c) if c.eq_ignore_ascii_case("b") && mods.shift => {
                 return Some(BrowserShortcut::ToggleBookmarksBar);
+            }
+            KeyCode::Character(c) if c == "+" || c == "=" => {
+                return Some(BrowserShortcut::ZoomIn);
+            }
+            KeyCode::Character(c) if c == "-" || c == "_" => {
+                return Some(BrowserShortcut::ZoomOut);
+            }
+            KeyCode::Character(c) if c == "0" && !mods.shift => {
+                return Some(BrowserShortcut::ResetZoom);
             }
             KeyCode::Tab => {
                 return Some(if mods.shift {
@@ -112,6 +144,7 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
     if !mods.ctrl && !mods.alt {
         match key {
             KeyCode::F5 => return Some(BrowserShortcut::Reload),
+            KeyCode::F11 => return Some(BrowserShortcut::ToggleFullscreen),
             KeyCode::Escape => return Some(BrowserShortcut::Escape),
             _ => {}
         }

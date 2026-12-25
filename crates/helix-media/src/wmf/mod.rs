@@ -7,6 +7,7 @@ pub mod memory_stream;
 pub mod probe;
 pub mod shared_texture;
 pub mod synth;
+pub mod wgl_interop;
 
 use windows::Win32::Media::MediaFoundation::{
     MFShutdown, MFStartup, MFSTARTUP_NOSOCKET, MF_VERSION,

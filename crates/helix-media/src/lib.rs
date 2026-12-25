@@ -36,10 +36,14 @@ pub use protocol::{
 };
 
 #[cfg(windows)]
-pub use broker::{MediaBridgeClient, MediaBroker, MediaBrokerStats, MediaPlayerClient};
+pub use broker::{
+    GpuFrameRegistry, GpuFrameRegistrySnapshot, GpuReadyFrame, MediaBridgeClient, MediaBroker,
+    MediaBrokerStats, MediaPlayerClient,
+};
 #[cfg(windows)]
 pub use sandbox::{
-    run_self_security_probe, spawn_sandboxed_media_process, SandboxedMediaChild, SelfSecurityReport,
+    query_current_logon_sid_string, run_self_security_probe, spawn_sandboxed_media_process,
+    SandboxedMediaChild, SelfSecurityReport,
 };
 #[cfg(windows)]
 pub use utility::run_media_utility_process;
@@ -55,3 +59,8 @@ pub use wmf::shared_texture::{
 };
 #[cfg(windows)]
 pub use wmf::synth::{generate_test_mp4, generate_test_wav};
+#[cfg(windows)]
+pub use wmf::wgl_interop::{
+    close_interop_device, is_wgl_dx_interop_available, open_interop_device,
+    set_resource_share_handle, WglD3d11VideoPresenter, WglInteropTexture,
+};

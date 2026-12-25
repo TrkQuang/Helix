@@ -133,6 +133,11 @@ pub(crate) struct Painter {
     /// for animated images, which only need to update their offset in the data.
     animation_image_cache: FxHashMap<ImageKey, Arc<Vec<u8>>>,
 
+    /// External GL media images (`<video>`) tracked so empty `UpdateImages` notifications
+    /// from Servo's `MediaFrameRenderer` invalidate WebRender picture-cache tiles.
+    external_media_images:
+        FxHashMap<ImageKey, (webrender_api::ImageDescriptor, webrender_api::ExternalImageData)>,
+
     /// A [`WebContentAnimator`] used to manage web content-derived animations. Currently this only
     /// manages blinking caret animations.
     web_content_animator: WebContentAnimator,
@@ -188,6 +193,16 @@ impl Painter {
         );
 
         WindowGLContext::initialize_image_handler(&mut external_image_handlers);
+        let has_custom_media =
+            if let Some(custom_media) = crate::create_custom_media_external_image_handler(
+                external_image_handlers.id_manager(),
+            ) {
+                external_image_handlers
+                    .set_handler(custom_media, paint_api::WebRenderImageHandlerType::Media);
+                true
+            } else {
+                false
+            };
 
         let embedder_to_constellation_sender = paint.embedder_to_constellation_sender.clone();
         let timer_refresh_driver = LazyCell::default();
@@ -271,7 +286,37 @@ impl Painter {
         )
         .expect("Unable to initialize WebRender.");
 
-        webrender_renderer.set_external_image_handler(external_image_handlers);
+        struct HelixTopDownMediaWrapper {
+            inner: Box<WebRenderExternalImageHandlers>,
+            use_top_down_media: bool,
+        }
+        impl webrender_api::ExternalImageHandler for HelixTopDownMediaWrapper {
+            fn lock(
+                &mut self,
+                key: webrender_api::ExternalImageId,
+                channel_index: u8,
+                is_composited: bool,
+            ) -> webrender_api::ExternalImage<'_> {
+                let is_media = self.use_top_down_media
+                    && matches!(
+                        self.inner.id_manager().get(&key),
+                        Some(paint_api::WebRenderImageHandlerType::Media)
+                    );
+                let mut img = self.inner.lock(key, channel_index, is_composited);
+                if is_media {
+                    // D3D11 textures are top-down; swap UV Y bounds so video renders upright.
+                    std::mem::swap(&mut img.uv.uv0.y, &mut img.uv.uv1.y);
+                }
+                img
+            }
+            fn unlock(&mut self, key: webrender_api::ExternalImageId, channel_index: u8) {
+                self.inner.unlock(key, channel_index);
+            }
+        }
+        webrender_renderer.set_external_image_handler(Box::new(HelixTopDownMediaWrapper {
+            inner: external_image_handlers,
+            use_top_down_media: has_custom_media,
+        }));
 
         let webrender_api = webrender_api_sender.create_api_by_client(painter_id.into());
         let webrender_document = webrender_api.add_document(rendering_context.size2d().to_i32());
@@ -298,6 +343,7 @@ impl Painter {
             last_mouse_move_position: None,
             frame_delayer: Default::default(),
             animation_image_cache: FxHashMap::default(),
+            external_media_images: FxHashMap::default(),
             web_content_animator: WebContentAnimator::new(
                 paint.event_loop_waker.clone_box(),
                 (*timer_refresh_driver).clone(),
@@ -1183,9 +1229,21 @@ impl Painter {
 
     pub(crate) fn update_images(&mut self, updates: SmallVec<[ImageUpdate; 1]>) {
         let mut txn = Transaction::new();
+        if updates.is_empty() && !self.external_media_images.is_empty() {
+            for (&key, &(desc, ext_data)) in &self.external_media_images {
+                txn.update_image(key, desc, ImageData::External(ext_data), &DirtyRect::All);
+            }
+            self.generate_frame(&mut txn, RenderReasons::ANIMATED_PROPERTY);
+            self.send_transaction(txn);
+            return;
+        }
         for update in updates {
             match update {
                 ImageUpdate::AddImage(key, description, data, is_animated_image) => {
+                    if let SerializableImageData::External(ext_data) = &data {
+                        self.external_media_images
+                            .insert(key, (description, *ext_data));
+                    }
                     txn.add_image(
                         key,
                         description,
@@ -1201,6 +1259,7 @@ impl Painter {
                     txn.delete_image(key);
                     self.frame_delayer.delete_image(key);
                     self.animation_image_cache.remove(&key);
+                    self.external_media_images.remove(&key);
                 },
                 ImageUpdate::UpdateImage(key, desc, data, epoch) => {
                     if let Some(epoch) = epoch {

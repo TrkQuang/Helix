@@ -8,6 +8,20 @@ use crate::types::{
     FrameLifecycleState, ServoTab, ServoTabEvent, ServoTabId, TabLoadStatus, TabRunSummary,
 };
 
+/// Maximum number of recently closed non-private tabs remembered for restore (`Ctrl+Shift+T`).
+pub const MAX_CLOSED_TABS: usize = 25;
+
+/// Metadata snapshot of a recently closed non-private tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClosedTabEntry {
+    /// Last URL open before closing.
+    pub url: String,
+    /// Last page title before closing.
+    pub title: String,
+    /// Tab strip index before closing.
+    pub index: usize,
+}
+
 /// Manages ordered browser tabs, active tab selection, and tombstones for destroyed tabs.
 #[derive(Clone, Debug)]
 pub struct TabRegistry {
@@ -15,6 +29,7 @@ pub struct TabRegistry {
     tabs: Vec<ServoTab>,
     active_index: usize,
     destroyed_ids: HashSet<ServoTabId>,
+    closed_stack: Vec<ClosedTabEntry>,
     total_created: u64,
     total_closed: u64,
 }
@@ -33,6 +48,7 @@ impl TabRegistry {
             tabs: Vec::new(),
             active_index: 0,
             destroyed_ids: HashSet::new(),
+            closed_stack: Vec::new(),
             total_created: 0,
             total_closed: 0,
         }
@@ -40,9 +56,27 @@ impl TabRegistry {
 
     /// Creates a new tab starting at `initial_url`, optionally activating it immediately.
     pub fn create_tab(&mut self, initial_url: &str, activate: bool) -> ServoTabId {
+        self.create_tab_internal(initial_url, activate, false)
+    }
+
+    /// Creates a new ephemeral private-browsing tab (excluded from closed-tab stack & session restore).
+    pub fn create_private_tab(&mut self, initial_url: &str, activate: bool) -> ServoTabId {
+        self.create_tab_internal(initial_url, activate, true)
+    }
+
+    fn create_tab_internal(
+        &mut self,
+        initial_url: &str,
+        activate: bool,
+        is_private: bool,
+    ) -> ServoTabId {
         let id = ServoTabId(self.next_id);
         self.next_id += 1;
-        let tab = ServoTab::new(id, initial_url);
+        let tab = if is_private {
+            ServoTab::new_private(id, initial_url)
+        } else {
+            ServoTab::new(id, initial_url)
+        };
         self.tabs.push(tab);
         self.total_created += 1;
         if activate || self.tabs.len() == 1 {
@@ -52,14 +86,75 @@ impl TabRegistry {
         id
     }
 
+    /// Duplicates an existing live tab right after it, preserving URL, title, privacy, and history.
+    pub fn duplicate_tab(&mut self, id: ServoTabId, activate: bool) -> Option<ServoTabId> {
+        let pos = self.tabs.iter().position(|t| t.id == id)?;
+        let src = self.tabs[pos].clone();
+        let new_id = ServoTabId(self.next_id);
+        self.next_id += 1;
+        let mut dup = if src.is_private {
+            ServoTab::new_private(new_id, &src.nav.url)
+        } else {
+            ServoTab::new(new_id, &src.nav.url)
+        };
+        dup.nav.title = src.nav.title;
+        dup.nav.history_entries = src.nav.history_entries;
+        dup.nav.history_index = src.nav.history_index;
+        dup.nav.can_go_back = src.nav.can_go_back;
+        dup.nav.can_go_forward = src.nav.can_go_forward;
+        dup.nav.is_internal_page = src.nav.is_internal_page;
+        let insert_idx = pos + 1;
+        self.tabs.insert(insert_idx, dup);
+        self.total_created += 1;
+        if activate {
+            self.set_active_index(insert_idx);
+        } else if insert_idx <= self.active_index {
+            self.set_active_index(self.active_index + 1);
+        }
+        Some(new_id)
+    }
+
+    /// Reorders the tab at `from_idx` to `to_idx`, keeping the same active tab selected.
+    pub fn reorder_tab(&mut self, from_idx: usize, to_idx: usize) -> bool {
+        if from_idx >= self.tabs.len() || to_idx >= self.tabs.len() {
+            return false;
+        }
+        if from_idx == to_idx {
+            return true;
+        }
+        let active_id = self.active_tab_id();
+        let tab = self.tabs.remove(from_idx);
+        self.tabs.insert(to_idx, tab);
+        if let Some(id) = active_id {
+            if let Some(new_active) = self.tabs.iter().position(|t| t.id == id) {
+                self.set_active_index(new_active);
+            }
+        }
+        true
+    }
+
     /// Closes `id`, marks it destroyed in the tombstone set, and returns whether it was open.
     ///
+    /// Non-private, non-newtab pages are pushed to the bounded closed-tab stack (max 25).
     /// Returns `(closed_ok, new_active_tab_id)`.
     pub fn close_tab(&mut self, id: ServoTabId) -> (bool, Option<ServoTabId>) {
         let Some(pos) = self.tabs.iter().position(|t| t.id == id) else {
             return (false, self.active_tab_id());
         };
         let mut removed = self.tabs.remove(pos);
+        if !removed.is_private
+            && !removed.nav.url.trim().is_empty()
+            && !removed.nav.url.eq_ignore_ascii_case(NEW_TAB_URL)
+        {
+            if self.closed_stack.len() >= MAX_CLOSED_TABS {
+                let _ = self.closed_stack.remove(0);
+            }
+            self.closed_stack.push(ClosedTabEntry {
+                url: removed.nav.url.clone(),
+                title: removed.nav.title.clone(),
+                index: pos,
+            });
+        }
         removed.destroyed = true;
         self.destroyed_ids.insert(id);
         self.total_closed += 1;
@@ -78,6 +173,56 @@ impl TabRegistry {
         };
         self.set_active_index(next_idx);
         (true, self.active_tab_id())
+    }
+
+    /// Number of recently closed non-private tabs available to restore.
+    pub fn closed_tab_count(&self) -> usize {
+        self.closed_stack.len()
+    }
+
+    /// Pops the most recently closed non-private tab metadata without inserting a tab.
+    pub fn pop_last_closed_tab(&mut self) -> Option<ClosedTabEntry> {
+        self.closed_stack.pop()
+    }
+
+    /// Restores the most recently closed non-private tab with a fresh [`ServoTabId`].
+    pub fn restore_last_closed_tab(&mut self) -> Option<ServoTabId> {
+        let entry = self.closed_stack.pop()?;
+        let new_id = ServoTabId(self.next_id);
+        self.next_id += 1;
+        let mut tab = ServoTab::new(new_id, &entry.url);
+        if !entry.title.is_empty() {
+            tab.nav.title = entry.title;
+        }
+        let insert_idx = entry.index.min(self.tabs.len());
+        self.tabs.insert(insert_idx, tab);
+        self.total_created += 1;
+        self.set_active_index(insert_idx);
+        Some(new_id)
+    }
+
+    /// Marks `id` as crashed with a reason string (returns `false` for unknown/destroyed tabs).
+    pub fn set_tab_crashed(&mut self, id: ServoTabId, reason: &str) -> bool {
+        self.apply_event(&ServoTabEvent::Crashed {
+            tab_id: id,
+            reason: reason.to_owned(),
+        })
+    }
+
+    /// Resets a crashed tab so the caller can reload its last URL cleanly.
+    pub fn prepare_crash_recovery(&mut self, id: ServoTabId) -> Option<String> {
+        if self.is_destroyed(id) {
+            return None;
+        }
+        let tab = self.get_mut(id)?;
+        if tab.frame_state != FrameLifecycleState::Crashed {
+            return None;
+        }
+        tab.frame_state = FrameLifecycleState::Idle;
+        tab.nav.load_status = TabLoadStatus::Idle;
+        tab.nav.last_error = None;
+        tab.navigation_generation = tab.navigation_generation.saturating_add(1);
+        Some(tab.nav.url.clone())
     }
 
     /// Activates the tab at `index`, returning its ID if valid.
@@ -363,6 +508,8 @@ impl TabRegistry {
             chrome.can_go_back = active.nav.can_go_back;
             chrome.can_go_forward = active.nav.can_go_forward;
             chrome.is_https = active.nav.url.starts_with("https://");
+            chrome.active_tab_is_private = active.is_private;
+            chrome.active_tab_crashed = active.frame_state == FrameLifecycleState::Crashed;
             chrome.active_url.clone_from(&active.nav.url);
             chrome.active_title.clone_from(&active.nav.title);
             if !chrome.address_focused {

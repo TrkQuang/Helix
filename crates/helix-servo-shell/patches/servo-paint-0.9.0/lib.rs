@@ -8,15 +8,52 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::{Mutex, OnceLock};
 
 use crossbeam_channel::Sender;
 use embedder_traits::{EventLoopWaker, ShutdownState};
-use paint_api::{PaintMessage, PaintProxy};
+use paint_api::{
+    PaintMessage, PaintProxy, WebRenderExternalImageApi, WebRenderExternalImageIdManager,
+};
 use profile_traits::{mem, time};
 use servo_base::generic_channel::RoutedReceiver;
 use servo_constellation_traits::EmbedderToConstellationMessage;
 
 pub use crate::paint::{Paint, WebRenderDebugOption};
+
+/// Factory registered by the embedder (Helix) to install a custom WebRender
+/// `ExternalImage` handler for [`WebRenderImageHandlerType::Media`].
+pub type MediaExternalImageHandlerFactory = Box<
+    dyn Fn(WebRenderExternalImageIdManager) -> Option<Box<dyn WebRenderExternalImageApi>>
+        + Send
+        + Sync,
+>;
+
+static CUSTOM_MEDIA_HANDLER_FACTORY: OnceLock<Mutex<Option<MediaExternalImageHandlerFactory>>> =
+    OnceLock::new();
+
+/// Registers a custom [`WebRenderExternalImageApi`] factory for media video frames.
+///
+/// Replaces the default `GLPlayerExternalImages` handler inside `Painter::new` without
+/// modifying upstream `servo-media-thread` or `servo-script`.
+pub fn set_custom_media_external_image_handler_factory(
+    factory: Option<MediaExternalImageHandlerFactory>,
+) {
+    let slot = CUSTOM_MEDIA_HANDLER_FACTORY.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = slot.lock() {
+        *guard = factory;
+    }
+}
+
+pub(crate) fn create_custom_media_external_image_handler(
+    id_manager: WebRenderExternalImageIdManager,
+) -> Option<Box<dyn WebRenderExternalImageApi>> {
+    let slot = CUSTOM_MEDIA_HANDLER_FACTORY.get()?;
+    let guard = slot.lock().ok()?;
+    guard.as_ref().and_then(|f| f(id_manager))
+}
+
+pub use paint_api::WebRenderImageHandlerType as _HelixKeepHandlerType;
 
 #[macro_use]
 mod tracing;

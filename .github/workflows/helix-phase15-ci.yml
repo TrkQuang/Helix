@@ -1,0 +1,135 @@
+name: Helix Phase 15 Non-GPU CI
+
+on:
+  push:
+    branches:
+      - main
+      - feature/phase-15-browser-productization
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Match local 8 GB RAM host constraint and keep Windows CI memory usage predictable.
+  CARGO_BUILD_JOBS: "2"
+
+# NOTE ON SKIPPED HARDWARE / LIVE-NETWORK CHECKS:
+# GitHub-hosted `windows-latest` runners do NOT provide a physical D3D11/DXVA hardware GPU,
+# interactive WGL_NV_DX_interop display session, or real WASAPI audio endpoint.
+# Therefore, the following suites are intentionally NOT executed in this workflow and must
+# be run on a real Windows desktop GPU host via `tools/phase15_validate.ps1`,
+# `tools/phase15_bench.ps1`, and `tools/phase15_compat.ps1`:
+#   - D3D11/DXVA hardware decode & WGL_NV_DX_interop zero-copy GUI presentation tests
+#   - Real-time WASAPI audio playback & 3-minute media seek-loop soak
+#   - Fair GUI-vs-GUI Brave Stable comparison & screenshot capture
+#   - External live website compatibility checks (auth/anti-bot/network variance)
+
+jobs:
+  validate-non-gpu:
+    name: Windows MSVC (fmt, clippy, static audit, offline lib tests)
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust MSVC toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Ensure LLVM / libclang is available
+        shell: pwsh
+        run: |
+          $candidates = @(
+            $env:LIBCLANG_PATH,
+            "C:\Program Files\LLVM\bin",
+            "C:\Program Files (x86)\LLVM\bin"
+          ) | Where-Object { $_ -and (Test-Path (Join-Path $_ "libclang.dll")) }
+          if (-not $candidates) {
+            choco install llvm --no-progress -y
+            $candidates = @("C:\Program Files\LLVM\bin")
+          }
+          $chosen = $candidates | Select-Object -First 1
+          if (-not (Test-Path (Join-Path $chosen "libclang.dll"))) {
+            throw "libclang.dll not found under $chosen"
+          }
+          "LIBCLANG_PATH=$chosen" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Using LIBCLANG_PATH=$chosen"
+
+      - name: Cache Cargo registry & build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "crates/helix-servo-shell"
+
+      - name: Check formatting (cargo fmt --check)
+        shell: pwsh
+        run: |
+          cargo fmt --manifest-path crates/helix-servo-shell/Cargo.toml -- --check
+          cargo fmt --manifest-path crates/helix-media/Cargo.toml -- --check
+
+      - name: Run Clippy (-D warnings, servo-engine)
+        shell: pwsh
+        run: |
+          cargo clippy --manifest-path crates/helix-servo-shell/Cargo.toml `
+            --no-deps --all-targets --features servo-engine -- -D warnings
+
+      - name: Static Rust safety audit (forbid unsafe, 0 transmute, 0 prod unwrap)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $forbidTargets = @(
+            "crates/helix-servo-shell/src/lib.rs",
+            "crates/helix-servo-shell/src/main.rs",
+            "crates/helix-servo-shell/src/bin/media_benchmark.rs",
+            "crates/helix-servo-shell/src/bin/memory_benchmark.rs"
+          )
+          foreach ($t in $forbidTargets) {
+            $txt = Get-Content -Path $t -Raw
+            if ($txt -notmatch '#!\[forbid\(unsafe_code\)\]') {
+              throw "Missing #![forbid(unsafe_code)] in $t"
+            }
+          }
+
+          $files = @(Get-ChildItem -Path "crates/helix-servo-shell/src","crates/helix-media/src" -Filter "*.rs" -Recurse -File)
+          $errors = @()
+          foreach ($f in $files) {
+            $raw = Get-Content -Path $f.FullName -Raw
+            $m = [regex]::Match($raw, '(?m)^\s*#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+')
+            $prod = if ($m.Success) { $raw.Substring(0, $m.Index) } else { $raw }
+            $isBin = $f.FullName -match 'helix-servo-shell[\\/]src[\\/]bin[\\/]'
+            $isShell = $f.FullName -match 'helix-servo-shell[\\/]src[\\/]'
+            $lineNo = 0
+            foreach ($line in ($prod -split "`r?`n")) {
+              $lineNo++
+              $code = ($line -split '//', 2)[0]
+              if ($code -match '\btransmute\b') {
+                $errors += "$($f.FullName):$lineNo transmute"
+              }
+              if ($isShell -and ($code -match '\bunsafe\b') -and ($code -notmatch 'unsafe_code')) {
+                $errors += "$($f.FullName):$lineNo unsafe in helix-servo-shell"
+              }
+              if (-not $isBin -and ($code -match '\.unwrap\s*\(')) {
+                $errors += "$($f.FullName):$lineNo runtime .unwrap()"
+              }
+            }
+          }
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+          Write-Host "Static safety audit PASSED across $($files.Count) Rust files."
+
+      - name: Run offline non-GPU unit tests (helix-servo-shell + helix-media libs)
+        shell: pwsh
+        run: |
+          # Runs pure library unit tests only; hardware GPU/D3D11/WGL/WASAPI and live-web
+          # integration tests are excluded because CI runners are headless without a GPU.
+          cargo test --manifest-path crates/helix-servo-shell/Cargo.toml --lib --features servo-engine
+          cargo test --manifest-path crates/helix-media/Cargo.toml --lib

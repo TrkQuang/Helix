@@ -35,6 +35,7 @@ const TAG_CMD_DESTROY_PLAYER: u8 = 0x1A;
 const TAG_CMD_SET_INPUT_SIZE: u8 = 0x1B;
 const TAG_CMD_SELF_SECURITY_CHECK: u8 = 0x1C;
 const TAG_CMD_EXPORT_SHARED_TEST_FRAME: u8 = 0x1D;
+const TAG_CMD_CONFIGURE_GPU_TARGET: u8 = 0x1E;
 const TAG_CMD_SHUTDOWN: u8 = 0x1F;
 
 const TAG_EVT_CAPABILITIES: u8 = 0x20;
@@ -53,6 +54,8 @@ const TAG_EVT_PLAYER_DESTROYED: u8 = 0x2C;
 const TAG_EVT_SELF_SECURITY_REPORT: u8 = 0x2D;
 const TAG_EVT_SHARED_FRAME_EXPORTED: u8 = 0x2E;
 const TAG_EVT_SHUTDOWN_ACK: u8 = 0x2F;
+const TAG_EVT_GPU_SURFACE_POOL_READY: u8 = 0x30;
+const TAG_EVT_GPU_FRAME_READY: u8 = 0x31;
 
 /// Playback lifecycle state reported over IPC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -248,6 +251,13 @@ pub enum MediaCommand {
         /// Giá trị kênh V (hoặc B với BGRA8).
         v_val: u8,
     },
+    /// Cấu hình GPU adapter LUID mục tiêu từ Browser Process (cấm Renderer gọi qua bridge).
+    ConfigureGpuTarget {
+        /// LUID của GPU adapter sở hữu `WindowRenderingContext`.
+        adapter_luid: i64,
+        /// Bật/tắt chế độ giải mã `NV12` VRAM shared-texture.
+        enabled: bool,
+    },
     /// Request clean shutdown of the Media Utility Process.
     Shutdown,
 }
@@ -347,6 +357,33 @@ pub enum MediaEvent {
         raw_handle_in_utility: u64,
         /// Metadata đầy đủ để Broker xác minh adapter LUID và descriptor.
         metadata: SharedFrameMetadata,
+    },
+    /// Danh sách NT handle của vòng `SharedGpuSurface` (2 slot) để Broker nhân bản an toàn.
+    /// TUYỆT ĐỐI KHÔNG chuyển tiếp sự kiện này sang Renderer `AppContainer`!
+    GpuSurfacePoolReady {
+        /// ID player nguồn.
+        player_id: u64,
+        /// Metadata chung của toàn bộ slot (format, color space, adapter LUID, kích thước).
+        metadata: SharedFrameMetadata,
+        /// Các raw NT handle trong không gian PID của Media Utility (tối đa 4).
+        handles_in_utility: Vec<u64>,
+    },
+    /// Thông báo metadata một frame GPU đã sẵn sàng trong `GpuFrameRegistry` (0 pixel bytes!).
+    GpuFrameReady {
+        /// ID player nguồn.
+        player_id: u64,
+        /// Token 32-bit duy nhất toàn Browser do Broker đóng dấu (cho `VideoFrameData::Texture(u32)`).
+        gpu_token: u32,
+        /// Chỉ số slot trong vòng ring (`0..=3`).
+        slot_index: u8,
+        /// Thế hệ seek/pool để chống hiển thị frame cũ.
+        generation: u64,
+        /// Chiều rộng frame (pixel).
+        width: u32,
+        /// Chiều cao frame (pixel).
+        height: u32,
+        /// Presentation timestamp (ms).
+        pts_ms: u64,
     },
     /// Utility process acknowledged shutdown.
     ShutdownAck,
@@ -677,6 +714,14 @@ pub fn encode_command(cmd: &MediaCommand) -> Result<Vec<u8>, MediaError> {
             out.push(*u_val);
             out.push(*v_val);
         }
+        MediaCommand::ConfigureGpuTarget {
+            adapter_luid,
+            enabled,
+        } => {
+            out.push(TAG_CMD_CONFIGURE_GPU_TARGET);
+            out.extend_from_slice(&adapter_luid.to_le_bytes());
+            out.push(u8::from(*enabled));
+        }
         MediaCommand::Shutdown => out.push(TAG_CMD_SHUTDOWN),
     }
     Ok(out)
@@ -771,6 +816,10 @@ pub fn decode_command(payload: &[u8]) -> Result<MediaCommand, MediaError> {
             luma: cur.u8()?,
             u_val: cur.u8()?,
             v_val: cur.u8()?,
+        },
+        TAG_CMD_CONFIGURE_GPU_TARGET => MediaCommand::ConfigureGpuTarget {
+            adapter_luid: i64::from_le_bytes(cur.take(8)?.try_into().expect("8 bytes")),
+            enabled: cur.bool()?,
         },
         TAG_CMD_SHUTDOWN => MediaCommand::Shutdown,
         other => {
@@ -969,6 +1018,7 @@ pub fn encode_event(ev: &MediaEvent) -> Result<Vec<u8>, MediaError> {
             out.push(TAG_EVT_SELF_SECURITY_REPORT);
             out.push(u8::from(r.win_temp_write_blocked));
             out.push(u8::from(r.user_profile_write_blocked));
+            out.push(u8::from(r.user_profile_read_blocked));
             out.push(u8::from(r.parent_open_all_access_blocked));
             out.push(u8::from(r.child_spawn_blocked));
             out.extend_from_slice(&r.self_integrity_rid.to_le_bytes());
@@ -992,6 +1042,53 @@ pub fn encode_event(ev: &MediaEvent) -> Result<Vec<u8>, MediaError> {
             out.extend_from_slice(&metadata.adapter_luid.to_le_bytes());
             out.extend_from_slice(&metadata.y_stride.to_le_bytes());
             out.extend_from_slice(&metadata.uv_stride.to_le_bytes());
+        }
+        MediaEvent::GpuSurfacePoolReady {
+            player_id,
+            metadata,
+            handles_in_utility,
+        } => {
+            if handles_in_utility.len() > 4 {
+                return Err(MediaError::LimitExceeded {
+                    resource: "gpu_surface_pool_handles",
+                    actual: handles_in_utility.len(),
+                    limit: 4,
+                });
+            }
+            out.push(TAG_EVT_GPU_SURFACE_POOL_READY);
+            out.extend_from_slice(&player_id.to_le_bytes());
+            out.extend_from_slice(&metadata.width.to_le_bytes());
+            out.extend_from_slice(&metadata.height.to_le_bytes());
+            out.extend_from_slice(&metadata.pts_ms.to_le_bytes());
+            out.extend_from_slice(&metadata.generation.to_le_bytes());
+            out.push(metadata.format as u8);
+            out.push(metadata.color_space as u8);
+            out.push(metadata.nominal_range as u8);
+            out.extend_from_slice(&metadata.adapter_luid.to_le_bytes());
+            out.extend_from_slice(&metadata.y_stride.to_le_bytes());
+            out.extend_from_slice(&metadata.uv_stride.to_le_bytes());
+            out.push(handles_in_utility.len() as u8);
+            for h in handles_in_utility {
+                out.extend_from_slice(&h.to_le_bytes());
+            }
+        }
+        MediaEvent::GpuFrameReady {
+            player_id,
+            gpu_token,
+            slot_index,
+            generation,
+            width,
+            height,
+            pts_ms,
+        } => {
+            out.push(TAG_EVT_GPU_FRAME_READY);
+            out.extend_from_slice(&player_id.to_le_bytes());
+            out.extend_from_slice(&gpu_token.to_le_bytes());
+            out.push(*slot_index);
+            out.extend_from_slice(&generation.to_le_bytes());
+            out.extend_from_slice(&width.to_le_bytes());
+            out.extend_from_slice(&height.to_le_bytes());
+            out.extend_from_slice(&pts_ms.to_le_bytes());
         }
         MediaEvent::ShutdownAck => out.push(TAG_EVT_SHUTDOWN_ACK),
     }
@@ -1127,6 +1224,7 @@ pub fn decode_event(payload: &[u8], limits: &MediaLimits) -> Result<MediaEvent, 
         TAG_EVT_SELF_SECURITY_REPORT => MediaEvent::SelfSecurityReport(SelfSecurityReport {
             win_temp_write_blocked: cur.bool()?,
             user_profile_write_blocked: cur.bool()?,
+            user_profile_read_blocked: cur.bool()?,
             parent_open_all_access_blocked: cur.bool()?,
             child_spawn_blocked: cur.bool()?,
             self_integrity_rid: cur.u32()?,
@@ -1148,6 +1246,47 @@ pub fn decode_event(payload: &[u8], limits: &MediaLimits) -> Result<MediaEvent, 
                 y_stride: cur.u32()?,
                 uv_stride: cur.u32()?,
             },
+        },
+        TAG_EVT_GPU_SURFACE_POOL_READY => {
+            let player_id = cur.u64()?;
+            let metadata = SharedFrameMetadata {
+                width: cur.u32()?,
+                height: cur.u32()?,
+                pts_ms: cur.u64()?,
+                generation: cur.u64()?,
+                format: SharedPixelFormat::from_u8(cur.u8()?)?,
+                color_space: VideoColorSpace::from_u8(cur.u8()?)?,
+                nominal_range: VideoNominalRange::from_u8(cur.u8()?)?,
+                adapter_luid: i64::from_le_bytes(cur.take(8)?.try_into().expect("8 bytes")),
+                y_stride: cur.u32()?,
+                uv_stride: cur.u32()?,
+            };
+            let count = cur.u8()? as usize;
+            if count > 4 {
+                return Err(MediaError::LimitExceeded {
+                    resource: "gpu_surface_pool_handles",
+                    actual: count,
+                    limit: 4,
+                });
+            }
+            let mut handles_in_utility = Vec::with_capacity(count);
+            for _ in 0..count {
+                handles_in_utility.push(cur.u64()?);
+            }
+            MediaEvent::GpuSurfacePoolReady {
+                player_id,
+                metadata,
+                handles_in_utility,
+            }
+        }
+        TAG_EVT_GPU_FRAME_READY => MediaEvent::GpuFrameReady {
+            player_id: cur.u64()?,
+            gpu_token: cur.u32()?,
+            slot_index: cur.u8()?,
+            generation: cur.u64()?,
+            width: cur.u32()?,
+            height: cur.u32()?,
+            pts_ms: cur.u64()?,
         },
         TAG_EVT_SHUTDOWN_ACK => MediaEvent::ShutdownAck,
         other => {
