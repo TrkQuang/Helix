@@ -1,0 +1,22 @@
+﻿=== PHASE 14.2 D3D11 5-PIPELINE COMPARISON (adapter="NVIDIA GeForce RTX 3050 Laptop GPU", luid=0xfee3) ===
+ADAPTER [0] "NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 vram=3962MB sw=false
+ADAPTER [1] "Intel(R) UHD Graphics" luid=0x11119 vram=128MB sw=false
+ADAPTER [2] "Microsoft Basic Render Driver" luid=0x110b9 vram=0MB sw=true
+| Res | Pipeline | Frames | Med ms | P95 ms | Min ms | Max ms | FPS | Copy BW MiB/s | GPU Ded MB | GPU Shr MB |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 480p | A: BGRA8 CPU (HW) | 30 | 6.58 | 9.67 | 4.50 | 11.12 | 143.0 | 46.9 | 34.26 | 33.36 |
+| 480p | E: Software CPU | 30 | 2.54 | 3.02 | 2.34 | 3.04 | 388.6 | 46.9 | 12.78 | 1.45 |
+| 480p | B: NV12 Shared (vram=30/30) | 30 | 0.33 | 0.70 | 0.09 | 0.79 | 1444.4 | 17.6 | 29.87 | 39.39 |
+| 480p | C: NV12+GPU VP (shared) | 30 | 0.39 | 0.96 | 0.19 | 20.78 | 932.4 | 0.0 | 40.57 | 57.41 |
+| 480p | D: BGRA8 Shared sync | 30 | 0.04 | 0.12 | 0.03 | 1.07 | 12442.5 | 46.9 | 32.98 | 34.85 |
+| 720p | A: BGRA8 CPU (HW) | 30 | 9.80 | 12.21 | 5.77 | 13.20 | 110.0 | 105.5 | 70.67 | 72.46 |
+| 720p | E: Software CPU | 30 | 5.96 | 9.16 | 5.33 | 9.16 | 158.7 | 105.5 | 32.98 | 34.85 |
+| 720p | B: NV12 Shared (vram=30/30) | 30 | 0.35 | 1.15 | 0.09 | 1.21 | 1563.3 | 39.6 | 66.38 | 79.55 |
+| 720p | C: NV12+GPU VP (shared) | 30 | 0.49 | 7.72 | 0.18 | 9.07 | 1014.6 | 0.0 | 87.51 | 96.45 |
+| 720p | D: BGRA8 Shared sync | 30 | 0.05 | 0.19 | 0.03 | 0.72 | 13476.5 | 105.5 | 75.42 | 71.88 |
+| 1080p | A: BGRA8 CPU (HW) | 30 | 13.06 | 17.28 | 9.11 | 17.84 | 77.8 | 237.3 | 148.39 | 138.21 |
+| 1080p | E: Software CPU | 30 | 15.09 | 17.32 | 13.29 | 18.93 | 65.4 | 237.3 | 75.42 | 71.88 |
+| 1080p | B: NV12 Shared (vram=30/30) | 30 | 0.77 | 9.19 | 0.12 | 16.16 | 596.0 | 89.0 | 143.51 | 183.32 |
+| 1080p | C: NV12+GPU VP (shared) | 30 | 0.83 | 12.91 | 0.15 | 17.70 | 523.5 | 0.0 | 187.49 | 195.63 |
+| 1080p | D: BGRA8 Shared sync | 30 | 0.15 | 0.44 | 0.05 | 2.41 | 3889.6 | 237.3 | 168.23 | 168.07 |
+

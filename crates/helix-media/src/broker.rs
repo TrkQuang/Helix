@@ -75,6 +75,7 @@ struct GpuPoolState {
     handles: Vec<Arc<std::os::windows::io::OwnedHandle>>,
     ring: FrameSlotRing,
     latest_ready: Option<(u8, u64, u32, u32, u64)>,
+    latest_presented: bool,
     superseded: Vec<(u8, u64)>,
 }
 
@@ -140,6 +141,7 @@ impl GpuFrameRegistry {
                     handles: handles.into_iter().map(Arc::new).collect(),
                     ring: FrameSlotRing::new(count.max(1)),
                     latest_ready: None,
+                    latest_presented: false,
                     superseded: Vec::new(),
                 },
             );
@@ -175,11 +177,13 @@ impl GpuFrameRegistry {
                 pool.ring.advance_generation(generation);
             }
             if let Some((old_slot, old_gen, _, _, _)) = pool.latest_ready {
-                if old_slot != slot_index {
+                if !pool.latest_presented && old_slot != slot_index {
                     pool.superseded.push((old_slot, old_gen));
                 }
             }
+            pool.superseded.retain(|(s, _)| *s != slot_index);
             pool.latest_ready = Some((slot_index, generation, width, height, pts_ms));
+            pool.latest_presented = false;
             if let Some(id) = pool.ring.acquire_for_decode(pts_ms) {
                 let _ = pool.ring.mark_ready(id);
             }
@@ -274,6 +278,9 @@ impl GpuFrameRegistry {
                 g.gpu_frames_presented = g.gpu_frames_presented.saturating_add(1);
             }
             if let Some(pool) = g.pools.get_mut(&player_id) {
+                if pool.latest_ready.is_some_and(|(s, ..)| s == slot_index) {
+                    pool.latest_presented = true;
+                }
                 if !pool.ring.finish_present(slot_index as usize) {
                     pool.ring.release_retired(slot_index as usize);
                 }

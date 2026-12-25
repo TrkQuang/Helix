@@ -133,6 +133,11 @@ pub(crate) struct Painter {
     /// for animated images, which only need to update their offset in the data.
     animation_image_cache: FxHashMap<ImageKey, Arc<Vec<u8>>>,
 
+    /// External GL media images (`<video>`) tracked so empty `UpdateImages` notifications
+    /// from Servo's `MediaFrameRenderer` invalidate WebRender picture-cache tiles.
+    external_media_images:
+        FxHashMap<ImageKey, (webrender_api::ImageDescriptor, webrender_api::ExternalImageData)>,
+
     /// A [`WebContentAnimator`] used to manage web content-derived animations. Currently this only
     /// manages blinking caret animations.
     web_content_animator: WebContentAnimator,
@@ -338,6 +343,7 @@ impl Painter {
             last_mouse_move_position: None,
             frame_delayer: Default::default(),
             animation_image_cache: FxHashMap::default(),
+            external_media_images: FxHashMap::default(),
             web_content_animator: WebContentAnimator::new(
                 paint.event_loop_waker.clone_box(),
                 (*timer_refresh_driver).clone(),
@@ -1223,9 +1229,21 @@ impl Painter {
 
     pub(crate) fn update_images(&mut self, updates: SmallVec<[ImageUpdate; 1]>) {
         let mut txn = Transaction::new();
+        if updates.is_empty() && !self.external_media_images.is_empty() {
+            for (&key, &(desc, ext_data)) in &self.external_media_images {
+                txn.update_image(key, desc, ImageData::External(ext_data), &DirtyRect::All);
+            }
+            self.generate_frame(&mut txn, RenderReasons::ANIMATED_PROPERTY);
+            self.send_transaction(txn);
+            return;
+        }
         for update in updates {
             match update {
                 ImageUpdate::AddImage(key, description, data, is_animated_image) => {
+                    if let SerializableImageData::External(ext_data) = &data {
+                        self.external_media_images
+                            .insert(key, (description, *ext_data));
+                    }
                     txn.add_image(
                         key,
                         description,
@@ -1241,6 +1259,7 @@ impl Painter {
                     txn.delete_image(key);
                     self.frame_delayer.delete_image(key);
                     self.animation_image_cache.remove(&key);
+                    self.external_media_images.remove(&key);
                 },
                 ImageUpdate::UpdateImage(key, desc, data, epoch) => {
                     if let Some(epoch) = epoch {

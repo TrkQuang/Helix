@@ -1,4 +1,4 @@
-﻿# Phase 14.3 — Release Benchmark, D3D11 Zero-Copy, Seek-Loop Soak & Fair GUI-vs-GUI Brave Comparison
+# Phase 14.3 — Release Benchmark, D3D11 Zero-Copy, Seek-Loop Soak & Fair GUI-vs-GUI Brave Comparison
 # TUYỆT ĐỐI không chạm hoặc đóng trình duyệt Brave đang mở của người dùng (chỉ theo dõi PID do script sinh).
 $ErrorActionPreference = "Continue"
 $repo = Split-Path -Parent $PSScriptRoot
