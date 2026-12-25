@@ -35,7 +35,8 @@ use crate::metrics::ShellMetricsSnapshot;
 use crate::security::HelixNavigationGate;
 use crate::tabs::TabRegistry;
 use crate::types::{
-    NavigationDecision, ServoShellConfig, ServoShellError, ServoTabEvent, ServoTabId, TabLoadStatus,
+    CapturedScreenshot, FrameLifecycleState, NavigationDecision, ServoShellConfig, ServoShellError,
+    ServoTabEvent, ServoTabId, TabLoadStatus,
 };
 
 /// Shared wake signal triggered by Servo's background threads.
@@ -83,6 +84,7 @@ struct DelegateState {
     pending_popups: Vec<(ServoTabId, WebView, Option<String>)>,
     gate: HelixNavigationGate,
     dirty_frame: bool,
+    frame_ready_dirty: bool,
     last_cursor: Cursor,
     frame_ready_tabs: HashSet<ServoTabId>,
     first_render_at: HashMap<ServoTabId, Instant>,
@@ -194,6 +196,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
             st.dirty_frame = true;
+            st.frame_ready_dirty = true;
             st.frame_ready_tabs.insert(tab_id);
             st.first_render_at
                 .entry(tab_id)
@@ -637,6 +640,7 @@ impl ServoShell {
             pending_popups: Vec::new(),
             gate: gate.clone(),
             dirty_frame: false,
+            frame_ready_dirty: false,
             last_cursor: Cursor::Default,
             frame_ready_tabs: HashSet::new(),
             first_render_at: HashMap::new(),
@@ -699,6 +703,10 @@ impl ServoShell {
         }
 
         if decision == NavigationDecision::Allow {
+            self.tabs.begin_navigation(tab_id);
+            if let Some(tab) = self.tabs.get_mut(tab_id) {
+                tab.nav.load_status = TabLoadStatus::Started;
+            }
             self.ensure_webview_for_tab(tab_id, raw_url)?;
         }
 
@@ -787,6 +795,7 @@ impl ServoShell {
             NavigationDecision::Allow => {
                 let parsed = Url::parse(raw_url)
                     .map_err(|e| ServoShellError::InvalidUrl(format!("{raw_url}: {e}")))?;
+                self.tabs.begin_navigation(tab_id);
                 if let Some(tab) = self.tabs.get_mut(tab_id) {
                     tab.nav.url = parsed.to_string();
                     tab.nav.is_internal_page = false;
@@ -878,18 +887,25 @@ impl ServoShell {
     }
 
     /// Navigates back in history for `tab_id`.
-    pub fn go_back(&self, tab_id: ServoTabId) {
-        if let Some(wv) = self.webviews.get(&tab_id) {
-            if wv.can_go_back() {
+    pub fn go_back(&mut self, tab_id: ServoTabId) {
+        let should_go = self.webviews.get(&tab_id).is_some_and(WebView::can_go_back);
+        if should_go {
+            self.tabs.begin_navigation(tab_id);
+            if let Some(wv) = self.webviews.get(&tab_id) {
                 wv.go_back(1);
             }
         }
     }
 
     /// Navigates forward in history for `tab_id`.
-    pub fn go_forward(&self, tab_id: ServoTabId) {
-        if let Some(wv) = self.webviews.get(&tab_id) {
-            if wv.can_go_forward() {
+    pub fn go_forward(&mut self, tab_id: ServoTabId) {
+        let should_go = self
+            .webviews
+            .get(&tab_id)
+            .is_some_and(WebView::can_go_forward);
+        if should_go {
+            self.tabs.begin_navigation(tab_id);
+            if let Some(wv) = self.webviews.get(&tab_id) {
                 wv.go_forward(1);
             }
         }
@@ -902,6 +918,7 @@ impl ServoShell {
             .stop_requested
             .remove(&tab_id);
         if let Some(wv) = self.webviews.get(&tab_id) {
+            self.tabs.begin_navigation(tab_id);
             wv.reload();
         }
     }
@@ -1041,6 +1058,218 @@ impl ServoShell {
         }
     }
 
+    /// Calls `paint()` on the active `WebView` without full RGBA readback.
+    ///
+    /// Needed to drive Servo's internal `ScreenshotTaker::maybe_take_screenshots()`
+    /// inside `Painter::paint()` when awaiting `WebView::take_screenshot()`.
+    pub fn paint_active_only(&mut self) -> bool {
+        let Some(active_id) = self.tabs.active_tab_id() else {
+            return false;
+        };
+        if self
+            .tabs
+            .get(active_id)
+            .is_none_or(|t| t.nav.is_internal_page)
+        {
+            return false;
+        }
+        let (Some(wv), Some(rc)) = (self.webviews.get(&active_id), self.rendering_context.as_ref())
+        else {
+            return false;
+        };
+        let _ = rc.make_current();
+        wv.paint();
+        let mut st = self.delegate_state.borrow_mut();
+        st.dirty_frame = false;
+        st.frame_ready_dirty = false;
+        true
+    }
+
+    /// Captures a compositor-synchronized RGBA8 screenshot of the active tab.
+    ///
+    /// Uses Servo `0.9.0`'s 3-phase `WebView::take_screenshot()` readiness pipeline
+    /// while pumping `poll()` and `paint_active_only()` so `Painter::paint()` resolves
+    /// pending screenshots without fixed sleeps. Rejects stale or superseded navigation
+    /// generations. Falls back to a `FrameReady`-verified readback only on timeout if a
+    /// frame was already committed for the active navigation generation (e.g. pages with
+    /// never-ending background subresources or animations).
+    ///
+    /// # Errors
+    /// Returns [`ServoShellError`] if no active web tab exists, the tab is closed or
+    /// crashed, navigation is superseded, or waiting times out without any committed frame.
+    pub fn capture_active_screenshot(
+        &mut self,
+        timeout: std::time::Duration,
+    ) -> Result<CapturedScreenshot, ServoShellError> {
+        let (start_tab_id, start_gen) = {
+            let tab = self
+                .tabs
+                .active_tab()
+                .ok_or_else(|| ServoShellError::Render(String::from("no active tab")))?;
+            if tab.nav.is_internal_page {
+                return Err(ServoShellError::Render(String::from(
+                    "cannot capture web screenshot of internal page",
+                )));
+            }
+            if tab.frame_state == FrameLifecycleState::Crashed {
+                return Err(ServoShellError::Render(format!(
+                    "tab {} crashed before screenshot",
+                    tab.id
+                )));
+            }
+            (tab.id, tab.navigation_generation)
+        };
+
+        let start = Instant::now();
+        // Wait for the active navigation pipeline to finish loading before issuing
+        // `take_screenshot`, preventing Servo from capturing the previous pipeline's
+        // already-complete document during a rapid `navigate()` -> `capture()` sequence.
+        while start.elapsed() < timeout {
+            let tab_loading = self
+                .tabs
+                .get(start_tab_id)
+                .is_some_and(|t| t.nav.load_status.is_loading());
+            let is_failed = self
+                .tabs
+                .get(start_tab_id)
+                .is_some_and(|t| matches!(t.nav.load_status, TabLoadStatus::Failed(_)));
+            let wv_loading = self
+                .webviews
+                .get(&start_tab_id)
+                .is_some_and(|wv| !matches!(wv.load_status(), LoadStatus::Complete));
+            if is_failed || (!tab_loading && !wv_loading) {
+                break;
+            }
+            let _ = self.poll();
+            let Some(tab) = self.tabs.get(start_tab_id) else {
+                return Err(ServoShellError::TabNotFound(start_tab_id));
+            };
+            if tab.destroyed || tab.frame_state == FrameLifecycleState::Crashed {
+                return Err(ServoShellError::Render(format!(
+                    "tab {start_tab_id} closed or crashed while loading"
+                )));
+            }
+            if tab.navigation_generation != start_gen {
+                return Err(ServoShellError::Render(format!(
+                    "navigation superseded while loading (expected gen {start_gen}, now {})",
+                    tab.navigation_generation
+                )));
+            }
+            if self.delegate_state.borrow().frame_ready_dirty {
+                let _ = self.paint_active_only();
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+        }
+
+        let result_slot: Rc<
+            RefCell<Option<Result<servo::RgbaImage, servo::ScreenshotCaptureError>>>,
+        > = Rc::new(RefCell::new(None));
+        let slot_cb = Rc::clone(&result_slot);
+        {
+            let wv = self
+                .webviews
+                .get(&start_tab_id)
+                .ok_or(ServoShellError::TabNotFound(start_tab_id))?;
+            wv.show();
+            wv.resize(self.content_size);
+            wv.take_screenshot(None, move |res| {
+                *slot_cb.borrow_mut() = Some(res);
+            });
+        }
+
+        let mut last_paint = Instant::now();
+        // Do NOT call `paint_active_only()` eagerly right after `take_screenshot()`:
+        // calling `render()` before WebRender publishes the new pipeline's display list
+        // can clear the framebuffer to white and let `maybe_take_screenshots()` read back
+        // a blank (255,255,255) frame. Wait for `FrameReady` / `dirty_frame` instead.
+
+        while start.elapsed() < timeout {
+            let events = self.poll();
+            let saw_frame_ready = events.iter().any(|ev| {
+                matches!(
+                    ev,
+                    ServoTabEvent::FrameReady { tab_id } if *tab_id == start_tab_id
+                )
+            });
+
+            let Some(tab) = self.tabs.get(start_tab_id) else {
+                return Err(ServoShellError::TabNotFound(start_tab_id));
+            };
+            if tab.destroyed || tab.frame_state == FrameLifecycleState::Crashed {
+                return Err(ServoShellError::Render(format!(
+                    "tab {start_tab_id} closed or crashed during screenshot"
+                )));
+            }
+            if tab.navigation_generation != start_gen {
+                return Err(ServoShellError::Render(format!(
+                    "navigation superseded during screenshot (expected gen {start_gen}, now {})",
+                    tab.navigation_generation
+                )));
+            }
+
+            if let Some(res) = result_slot.borrow_mut().take() {
+                return match res {
+                    Ok(img) => {
+                        let (w, h) = img.dimensions();
+                        self.tabs.mark_frame_presented(start_tab_id);
+                        self.frames_presented += 1;
+                        if self.first_render_ms.get().is_none() {
+                            self.first_render_ms
+                                .set(Some(self.launch_start.elapsed().as_millis() as u64));
+                        }
+                        Ok(CapturedScreenshot {
+                            width: w,
+                            height: h,
+                            rgba: img.into_raw(),
+                            navigation_generation: start_gen,
+                            capture_ms: start.elapsed().as_millis() as u64,
+                            source: "servo_take_screenshot",
+                        })
+                    }
+                    Err(err) => Err(ServoShellError::Render(format!(
+                        "take_screenshot failed: {err:?}"
+                    ))),
+                };
+            }
+
+            let periodic_pump = start.elapsed() >= std::time::Duration::from_millis(250)
+                && last_paint.elapsed() >= std::time::Duration::from_millis(50);
+            let frame_ready_dirty = self.delegate_state.borrow().frame_ready_dirty;
+            if saw_frame_ready || frame_ready_dirty || periodic_pump {
+                let _ = self.paint_active_only();
+                last_paint = Instant::now();
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+
+        // Timeout fallback: ONLY if Servo already committed a frame for this exact generation.
+        let has_committed_frame = self.tabs.get(start_tab_id).is_some_and(|t| {
+            t.navigation_generation == start_gen
+                && t.frame_ready_generation >= start_gen
+                && t.committed_frames > 0
+        });
+        if has_committed_frame {
+            if let Some((w, h, rgba)) = self.paint_active_to_rgba() {
+                return Ok(CapturedScreenshot {
+                    width: w,
+                    height: h,
+                    rgba,
+                    navigation_generation: start_gen,
+                    capture_ms: start.elapsed().as_millis() as u64,
+                    source: "frame_ready_fallback",
+                });
+            }
+        }
+
+        self.tabs.mark_frame_timed_out(start_tab_id);
+        Err(ServoShellError::Timeout(format!(
+            "screenshot timed out after {}ms (tab={start_tab_id}, gen={start_gen}, committed={has_committed_frame})",
+            timeout.as_millis()
+        )))
+    }
+
     /// Paints the active `WebView` and reads back top-down RGBA8 pixels from the shared context.
     pub fn paint_active_to_rgba(&mut self) -> Option<(u32, u32, Vec<u8>)> {
         let active_id = self.tabs.active_tab_id()?;
@@ -1057,7 +1286,12 @@ impl ServoShell {
             DeviceIntSize::new(sz.width as i32, sz.height as i32),
         );
         let img = rc.read_to_image(rect)?;
-        self.delegate_state.borrow_mut().dirty_frame = false;
+        {
+            let mut st = self.delegate_state.borrow_mut();
+            st.dirty_frame = false;
+            st.frame_ready_dirty = false;
+        }
+        self.tabs.mark_frame_presented(active_id);
         self.frames_presented += 1;
         if self.first_render_ms.get().is_none() {
             self.first_render_ms

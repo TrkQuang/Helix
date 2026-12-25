@@ -30,9 +30,9 @@ pub use metrics::ShellMetricsSnapshot;
 pub use security::HelixNavigationGate;
 pub use tabs::TabRegistry;
 pub use types::{
-    NavigationDecision, ServoNavigationRequest, ServoNavigationState, ServoShellConfig,
-    ServoShellError, ServoTab, ServoTabEvent, ServoTabId, ShellRunReport, TabLoadStatus,
-    TabRunSummary,
+    CapturedScreenshot, FrameLifecycleState, NavigationDecision, ServoNavigationRequest,
+    ServoNavigationState, ServoShellConfig, ServoShellError, ServoTab, ServoTabEvent, ServoTabId,
+    ShellRunReport, TabLoadStatus, TabRunSummary,
 };
 pub use window::{is_servo_engine_compiled, run_servo_browser_window, run_servo_headless};
 

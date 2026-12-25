@@ -878,10 +878,13 @@ mod imp {
     fn settle_and_probe(shell: &mut ServoShell, start: Instant, config: &ServoShellConfig) {
         if let Some(ms) = config.auto_close_after_ms {
             let target = Duration::from_millis(ms);
-            if config.probe_js.is_some() {
+            if config.probe_js.is_some() || config.screenshot_path.is_some() {
                 while start.elapsed() < target {
                     let _ = shell.poll();
-                    thread::sleep(Duration::from_millis(20));
+                    if shell.has_dirty_frame() {
+                        let _ = shell.paint_active_only();
+                    }
+                    thread::sleep(Duration::from_millis(16));
                 }
             } else {
                 let remaining = target.saturating_sub(start.elapsed());
@@ -956,6 +959,9 @@ mod imp {
                     _ => {}
                 }
             }
+            if shell.has_dirty_frame() {
+                let _ = shell.paint_active_only();
+            }
             let all_settled = shell.tabs.tabs().iter().all(|t| {
                 t.nav.is_internal_page
                     || matches!(
@@ -966,18 +972,47 @@ mod imp {
             if all_settled || start.elapsed() >= timeout {
                 break;
             }
-            thread::sleep(Duration::from_millis(20));
+            thread::sleep(Duration::from_millis(16));
         }
+
+        // Allow optional SPA hydration / probe settle window before synchronized capture.
+        settle_and_probe(&mut shell, start, &config);
 
         let mut screenshot_saved = None;
-        if let Some((w, h, rgba)) = shell.paint_active_to_rgba() {
-            if let Some(ref path) = config.screenshot_path {
-                write_png_rgba(path, w, h, &rgba).map_err(ServoShellError::Io)?;
-                screenshot_saved = Some(path.clone());
+        if let Some(ref path) = config.screenshot_path {
+            let active_is_internal = shell
+                .tabs
+                .active_tab()
+                .is_none_or(|t| t.nav.is_internal_page);
+            if !active_is_internal {
+                let cap_timeout = Duration::from_millis(config.load_timeout_ms.clamp(5_000, 20_000));
+                match shell.capture_active_screenshot(cap_timeout) {
+                    Ok(cap) => {
+                        write_png_rgba(path, cap.width, cap.height, &cap.rgba)
+                            .map_err(ServoShellError::Io)?;
+                        let fstate = shell
+                            .tabs
+                            .active_tab()
+                            .map_or("unknown", |t| t.frame_state.label());
+                        println!(
+                            "SCREENSHOT_META={{\"source\":\"{}\",\"capture_ms\":{},\"width\":{},\"height\":{},\"navigation_generation\":{},\"frame_state\":\"{}\"}}",
+                            cap.source,
+                            cap.capture_ms,
+                            cap.width,
+                            cap.height,
+                            cap.navigation_generation,
+                            fstate
+                        );
+                        screenshot_saved = Some(path.clone());
+                    }
+                    Err(err) => {
+                        println!("SCREENSHOT_ERR={err}");
+                        shell.shutdown();
+                        return Err(err);
+                    }
+                }
             }
         }
-
-        settle_and_probe(&mut shell, start, &config);
 
         if config.lifecycle_test {
             run_lifecycle_checkpoints(&mut shell, launch_start, config.enable_multiprocess);

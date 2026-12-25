@@ -2228,11 +2228,17 @@ where
             },
             ScriptToConstellationMessage::RespondToScreenshotReadinessRequest(response) => {
                 if let Some(webview) = self.webviews.get_mut(&webview_id) {
-                    webview.handle_screenshot_readiness_response(
+                    let needs_retry = webview.handle_screenshot_readiness_response(
                         source_pipeline_id,
                         response,
                         &self.paint_proxy,
                     );
+                    if needs_retry && !webview.has_pending_change() {
+                        webview.send_screenshot_readiness_requests_to_pipelines(
+                            &self.browsing_contexts,
+                            &self.pipelines,
+                        );
+                    }
                 }
             },
             ScriptToConstellationMessage::TriggerGarbageCollection => {

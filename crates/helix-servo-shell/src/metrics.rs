@@ -123,11 +123,14 @@ impl ShellMetricsSnapshot {
             }
             let _ = write!(
                 out,
-                "{{\"id\":{},\"url\":\"{}\",\"title\":\"{}\",\"status\":\"{}\",\"history_len\":{},\"can_go_back\":{},\"can_go_forward\":{}}}",
+                "{{\"id\":{},\"url\":\"{}\",\"title\":\"{}\",\"status\":\"{}\",\"frame_state\":\"{}\",\"navigation_generation\":{},\"committed_frames\":{},\"history_len\":{},\"can_go_back\":{},\"can_go_forward\":{}}}",
                 tab.id.0,
                 json_escape(&tab.url),
                 json_escape(&tab.title),
                 json_escape(&tab.status),
+                json_escape(&tab.frame_state),
+                tab.navigation_generation,
+                tab.committed_frames,
                 tab.history_len,
                 tab.can_go_back,
                 tab.can_go_forward
@@ -192,6 +195,9 @@ mod tests {
             url: String::from("https://example.com/"),
             title: String::from("Example \"Quoted\"\nDomain"),
             status: String::from("complete"),
+            frame_state: String::from("presented"),
+            navigation_generation: 1,
+            committed_frames: 2,
             can_go_back: false,
             can_go_forward: false,
             history_len: 1,
