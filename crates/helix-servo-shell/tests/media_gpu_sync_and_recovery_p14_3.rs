@@ -6,14 +6,12 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use helix_media::pipe::connect_dual_pipe;
-use helix_media::protocol::{
-    decode_token_hex, read_event, write_command, PROTOCOL_VERSION,
-};
+use helix_media::protocol::{decode_token_hex, read_event, write_command, PROTOCOL_VERSION};
 use helix_media::{
     duplicate_shared_handle_from_self, enumerate_dxgi_adapters, generate_test_mp4,
     D3d11Nv12Converter, D3d11VideoContext, FrameLifecycleState, FrameSlotRing, GpuFrameRegistry,
-    ImportedSharedTexture, MediaBroker, MediaCommand, MediaEvent, MediaLimits,
-    SharedFrameMetadata, SharedGpuSurface, SharedPixelFormat, VideoColorSpace, VideoNominalRange,
+    ImportedSharedTexture, MediaBroker, MediaCommand, MediaEvent, MediaLimits, SharedFrameMetadata,
+    SharedGpuSurface, SharedPixelFormat, VideoColorSpace, VideoNominalRange,
 };
 
 fn helix_exe() -> PathBuf {
@@ -23,7 +21,8 @@ fn helix_exe() -> PathBuf {
 #[test]
 fn gpu_keyed_mutex_raw_hresult_timeout_and_stale_generation() {
     let prod = D3d11VideoContext::try_create().expect("prod d3d11");
-    let cons = D3d11VideoContext::try_create_for_luid(Some(prod.adapter_luid())).expect("cons d3d11");
+    let cons =
+        D3d11VideoContext::try_create_for_luid(Some(prod.adapter_luid())).expect("cons d3d11");
 
     let surf = SharedGpuSurface::create(
         &prod,
@@ -70,7 +69,8 @@ fn gpu_keyed_mutex_raw_hresult_timeout_and_stale_generation() {
 #[test]
 fn gpu_handoffs_1000_and_resize_50_cycles() {
     let prod = D3d11VideoContext::try_create().expect("prod d3d11");
-    let cons = D3d11VideoContext::try_create_for_luid(Some(prod.adapter_luid())).expect("cons d3d11");
+    let cons =
+        D3d11VideoContext::try_create_for_luid(Some(prod.adapter_luid())).expect("cons d3d11");
     let vram_before = prod.query_memory_usage().dedicated_bytes;
 
     let mut surf = SharedGpuSurface::create(
@@ -133,7 +133,7 @@ fn gpu_handoffs_1000_and_resize_50_cycles() {
             (i + 1) as u64,
         )
         .expect("resize shared surface");
-        let conv = D3d11Nv12Converter::new(&cons, w, h).expect("resize converter");
+        let converter = D3d11Nv12Converter::new(&cons, w, h).expect("resize converter");
         let rmeta = rs.metadata();
         let rdup = duplicate_shared_handle_from_self(
             rs.raw_handle_in_owner_process(),
@@ -142,22 +142,26 @@ fn gpu_handoffs_1000_and_resize_50_cycles() {
         )
         .expect("resize dup");
         let rimp = ImportedSharedTexture::open(&cons, &rdup, rmeta).expect("resize import");
-        let _ = conv.convert_to_bgra(&cons, rimp.texture(), rs.metadata());
+        let _ = converter.convert_to_bgra(&cons, rimp.texture(), rs.metadata());
     }
     let vram_after = prod.query_memory_usage().dedicated_bytes;
     let delta_mb = (vram_after as f64 - vram_before as f64) / (1024.0 * 1024.0);
-    println!("STAGE_E_HANDOFF_1000_RESIZE_50_OK elapsed_ms={elapsed_ms:.1} vram_delta_mb={delta_mb:.2}");
+    println!(
+        "STAGE_E_HANDOFF_1000_RESIZE_50_OK elapsed_ms={elapsed_ms:.1} vram_delta_mb={delta_mb:.2}"
+    );
 }
 
 #[test]
 fn gpu_device_recreation_10_and_adapter_mismatch() {
     let adapters = enumerate_dxgi_adapters();
-    assert!(!adapters.is_empty());
-    let primary_luid = adapters[0].luid;
+    let primary_luid = adapters
+        .first()
+        .expect("expected at least one DXGI adapter")
+        .luid;
     for i in 0..10 {
         let mut ctx = D3d11VideoContext::try_create_for_luid(Some(primary_luid))
             .expect("create d3d11 context");
-        assert_eq!(ctx.recreate_if_removed().expect("check removed"), false);
+        assert!(!ctx.recreate_if_removed().expect("check removed"));
         assert_eq!(ctx.adapter_luid(), primary_luid, "cycle {i}");
     }
 
@@ -226,7 +230,10 @@ fn gpu_utility_crash_recovery_20_and_bridge_isolation() {
     );
     drop(bw);
     drop(br);
-    assert!(rejected, "bridge MUST reject ConfigureGpuTarget, got: {ev:?}");
+    assert!(
+        rejected,
+        "bridge MUST reject ConfigureGpuTarget, got: {ev:?}"
+    );
 
     // 2. 20 forced Media Utility crash recoveries verifying clean pool cleanup and respawn.
     let dir = std::env::temp_dir().join("helix-p14-3-stagee");

@@ -78,7 +78,7 @@ mod imp {
 
     const RESIZE_BORDER_PX: f64 = 6.0;
 
-    /// Safe-Rust GPU presenter combining Servo's `OffscreenRenderingContext` WebView FBO
+    /// Safe-Rust GPU presenter combining Servo's `OffscreenRenderingContext` `WebView` FBO
     /// with a cached GL texture for Helix Chrome UI, composited into `WindowRenderingContext`.
     struct GpuWindowPresenter {
         window_rc: Rc<WindowRenderingContext>,
@@ -126,7 +126,9 @@ mod imp {
                     (nd.d3d11_device as usize, nd.gl_dx_interop_device as usize)
                 };
                 let d3d = helix_media::D3d11VideoContext::from_owned_raw_device_ptr(raw_dev).ok();
-                let luid = d3d.as_ref().map(helix_media::D3d11VideoContext::adapter_luid);
+                let luid = d3d
+                    .as_ref()
+                    .map(helix_media::D3d11VideoContext::adapter_luid);
                 let desc = d3d.as_ref().map_or("unknown", |d| d.adapter_description());
                 let interop = helix_media::is_wgl_dx_interop_available() && raw_interop != 0;
                 println!(
@@ -227,7 +229,19 @@ mod imp {
             }
             self.gl.bind_buffer(gl::PIXEL_UNPACK_BUFFER, 0);
             self.gl.bind_texture(gl::TEXTURE_2D, self.chrome_tex);
-            if self.chrome_tex_size != (tex_w, tex_h) {
+            if self.chrome_tex_size == (tex_w, tex_h) {
+                self.gl.tex_sub_image_2d(
+                    gl::TEXTURE_2D,
+                    0,
+                    0,
+                    0,
+                    tex_w as i32,
+                    tex_h as i32,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    rgba,
+                );
+            } else {
                 self.gl.tex_image_2d(
                     gl::TEXTURE_2D,
                     0,
@@ -240,18 +254,6 @@ mod imp {
                     Some(rgba),
                 );
                 self.chrome_tex_size = (tex_w, tex_h);
-            } else {
-                self.gl.tex_sub_image_2d(
-                    gl::TEXTURE_2D,
-                    0,
-                    0,
-                    0,
-                    tex_w as i32,
-                    tex_h as i32,
-                    gl::RGBA,
-                    gl::UNSIGNED_BYTE,
-                    rgba,
-                );
             }
             self.gl.bind_texture(gl::TEXTURE_2D, 0);
             self.gl
@@ -836,6 +838,7 @@ mod imp {
     }
 
     impl ApplicationHandler<ShellWakeEvent> for HelixServoWindowApp {
+        #[allow(clippy::too_many_lines)]
         fn resumed(&mut self, event_loop: &ActiveEventLoop) {
             if self.window.is_some() {
                 return;

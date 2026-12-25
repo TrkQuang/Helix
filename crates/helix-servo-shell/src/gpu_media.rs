@@ -1,4 +1,4 @@
-//! `#![forbid(unsafe_code)]` WebRender `ExternalImage` bridge for GPU video frames.
+//! `#![forbid(unsafe_code)]` `WebRender` `ExternalImage` bridge for GPU video frames.
 //!
 //! Replaces Servo's upstream blocking `GLPlayerExternalImages` handler inside `Painter::new`
 //! via `paint::set_custom_media_external_image_handler_factory()`.
@@ -16,9 +16,9 @@ use std::time::Duration;
 use euclid::default::Size2D;
 use gleam::gl::{self, Gl};
 use helix_media::{GpuFrameRegistry, WglD3d11VideoPresenter};
+use media::{GLPlayerMsg, WindowGLContext};
 use paint_api::{ExternalImageSource, WebRenderExternalImageApi};
 use servo_base::generic_channel::{self, GenericReceiver, GenericSender};
-use media::{GLPlayerMsg, WindowGLContext};
 
 const GLPLAYER_LOCK_TIMEOUT: Duration = Duration::from_millis(50);
 const KEYED_MUTEX_TIMEOUT_MS: u32 = 50;
@@ -33,7 +33,7 @@ struct PlayerGlSlot {
     fallback_warned: bool,
 }
 
-/// WebRender `ExternalImage` handler resolving `glplayer_id -> gpu_token -> D3D11 shared texture`.
+/// `WebRender` `ExternalImage` handler resolving `glplayer_id -> gpu_token -> D3D11 shared texture`.
 pub struct HelixMediaExternalImages {
     gl: Rc<dyn Gl>,
     presenter: WglD3d11VideoPresenter,
@@ -45,7 +45,10 @@ pub struct HelixMediaExternalImages {
 }
 
 impl HelixMediaExternalImages {
-    /// Constructs a handler bound to the UI/WebRender thread's GL context and `GpuFrameRegistry`.
+    /// Constructs a handler bound to the UI/`WebRender` thread's GL context and `GpuFrameRegistry`.
+    ///
+    /// # Errors
+    /// Returns an error string if the internal `GLPlayer` lock channel cannot be initialized.
     pub fn new(
         gl: Rc<dyn Gl>,
         presenter: WglD3d11VideoPresenter,
@@ -229,16 +232,14 @@ pub fn install_webrender_media_external_image_factory(
             return None;
         }
         let gl_rc = UI_GL.with(|slot| slot.borrow().clone())?;
-        let presenter = match WglD3d11VideoPresenter::from_surfman_native(
-            d3d_raw,
-            gl_dx_interop_device_raw,
-        ) {
-            Ok(p) => p,
-            Err(err) => {
-                eprintln!("HELIX_WR_MEDIA_FACTORY_FAILED: {err}");
-                return None;
-            }
-        };
+        let presenter =
+            match WglD3d11VideoPresenter::from_surfman_native(d3d_raw, gl_dx_interop_device_raw) {
+                Ok(p) => p,
+                Err(err) => {
+                    eprintln!("HELIX_WR_MEDIA_FACTORY_FAILED: {err}");
+                    return None;
+                }
+            };
         match HelixMediaExternalImages::new(gl_rc, presenter, registry.clone()) {
             Ok(handler) => {
                 println!("WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11");

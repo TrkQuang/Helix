@@ -6,7 +6,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use helix_media::pipe::{connect_dual_pipe_verified, generate_auth_token, unique_local_pipe_name, DualPipeServer};
+use helix_media::pipe::{
+    connect_dual_pipe_verified, generate_auth_token, unique_local_pipe_name, DualPipeServer,
+};
 use helix_media::protocol::{decode_token_hex, encode_token_hex};
 use helix_media::{
     enumerate_dxgi_adapters, generate_test_mp4, query_current_logon_sid_string, MediaBroker,
@@ -81,7 +83,11 @@ fn restricted_low_il_probe_and_dxva_480p_720p_1080p_wasapi() {
     // Xác minh giải mã DXVA + shared texture GPU + WASAPI audio dưới sandbox LogonSid.
     let dir = std::env::temp_dir().join("helix-p14-3-stagef");
     let _ = std::fs::create_dir_all(&dir);
-    for (label, w, h) in [("480p", 854_u32, 480_u32), ("720p", 1280, 720), ("1080p", 1920, 1080)] {
+    for (label, w, h) in [
+        ("480p", 854_u32, 480_u32),
+        ("720p", 1280, 720),
+        ("1080p", 1920, 1080),
+    ] {
         let mp4 = dir.join(format!("{label}.mp4"));
         generate_test_mp4(&mp4, w, h, 30, 1.0).expect("gen mp4");
         let bytes = std::fs::read(&mp4).expect("read mp4");

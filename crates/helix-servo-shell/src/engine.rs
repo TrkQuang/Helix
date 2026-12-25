@@ -659,7 +659,8 @@ impl ServoShell {
         let gpu_media_enabled = backend_label == "gpu-wgl-d3d11"
             && adapter_luid.is_some()
             && crate::media_backend::is_gpu_media_enabled();
-        if let (Some(luid), Some(broker)) = (adapter_luid, crate::media_backend::get_global_broker())
+        if let (Some(luid), Some(broker)) =
+            (adapter_luid, crate::media_backend::get_global_broker())
         {
             broker.configure_gpu_target(luid, gpu_media_enabled);
         }
