@@ -21,15 +21,16 @@ function Get-TreeStats([int]$rootPid) {
     $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, PrivatePageCount, WorkingSetSize, ThreadCount, HandleCount
     $map = @{}
     foreach ($p in $all) {
-        if (-not $map.ContainsKey($p.ParentProcessId)) { $map[$p.ParentProcessId] = @() }
-        $map[$p.ParentProcessId] += $p.ProcessId
+        $ppid = [int]$p.ParentProcessId
+        if (-not $map.ContainsKey($ppid)) { $map[$ppid] = @() }
+        $map[$ppid] += [int]$p.ProcessId
     }
     $queue = New-Object System.Collections.Queue
     $seen = New-Object System.Collections.Generic.HashSet[int]
     $queue.Enqueue($rootPid)
     $null = $seen.Add($rootPid)
     while ($queue.Count -gt 0) {
-        $cur = $queue.Dequeue()
+        $cur = [int]$queue.Dequeue()
         if ($map.ContainsKey($cur)) {
             foreach ($child in $map[$cur]) {
                 if ($seen.Add([int]$child)) { $queue.Enqueue([int]$child) }
@@ -102,6 +103,7 @@ New-Item -ItemType Directory -Force -Path $fixtureGenOut | Out-Null
 # Better: pass --keep-fixture or reuse an existing helper: run a tiny PowerShell-launched python script serving HTML
 # We'll generate 480p/720p/1080p fixtures from a small Rust test or pass them as arguments if present.
 $mp4_480 = Join-Path $httpDir "sample_480p.mp4"
+& $benchExe $helixExe --save-480p $mp4_480 | Write-Host
 $html = @"
 <!doctype html>
 <html>
@@ -115,10 +117,7 @@ $html = @"
 "@
 Set-Content -Path (Join-Path $httpDir "index.html") -Value $html -Encoding UTF8
 
-# 5. Measure Helix idle (0 MB media utility) vs 10+0 vs 10+1 (when MP4 fixture exists)
-if (Test-Path (Join-Path $outDir "sample_480p.mp4")) {
-    Copy-Item (Join-Path $outDir "sample_480p.mp4") $mp4_480 -Force
-}
+# 5. Measure Helix idle (0 MB media utility) vs 10+0 vs 10+1 (with legal 480p HTTP fixture)
 
 $idleLog = Join-Path $outDir "helix_idle_and_tabs.txt"
 $sb = New-Object System.Text.StringBuilder

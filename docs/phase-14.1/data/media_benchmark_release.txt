@@ -1,0 +1,21 @@
+﻿=== PHASE 14.1 RELEASE MEDIA BENCHMARK (exe=C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\target\release\helix-servo.exe) ===
+| Res | Size KB | Init ms | 1st Frame ms | Audio ms | Decoded | Dropped | Underruns | Avg ms | Med ms | P95 ms | Max ms | Slope ms/s | CPU % | HW | Util Priv MB | Util WS MB | GPU Ded MB | GPU Shr MB | Clean ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| 480p | 85 | 667.0 | 1316.7 | 351.8 | 90 | 0 | 9 | 25.1 | 24.8 | 30.7 | 46.6 | -1.190 | 15.6 | true | 106.63 | 85.83 | 19.79 | 26.31 | 151.1 |
+| 720p | 118 | 215.8 | 602.2 | 188.3 | 90 | 0 | 1 | 22.2 | 22.0 | 29.3 | 32.0 | -1.814 | 21.8 | true | 138.18 | 96.28 | 33.94 | 36.11 | 150.3 |
+| 1080p | 152 | 219.6 | 596.5 | 202.1 | 90 | 0 | 1 | 15.8 | 16.2 | 25.5 | 27.0 | -1.116 | 36.6 | true | 201.34 | 121.76 | 64.54 | 61.40 | 150.7 |
+BENCH_SANDBOX_TOKEN pid=21480 il=0x1000 restricted=true in_job=true enabled_privs=["SeChangeNotifyPrivilege"]
+WORKLOAD_PAUSE_RESUME_SEEK: pause_cmd=0.03ms seek_ack=3.2ms
+WORKLOAD_3_CONCURRENT_480P: count=3 peak_priv=261.64MB peak_ws=201.24MB after_close_priv=183.42MB after_close_ws=146.61MB cpu_pct=45.0%
+media_benchmark.exe : memory allocation of 1639680 bytes failed
+At C:\Users\shuut\Documents\HelixEngine\tools\phase14_1_bench.ps1:82 char:11
++ $stdOut = & $benchExe $helixExe 2>&1 | Out-String
++           ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (memory allocati...80 bytes failed:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+WORKLOAD_5_MIXED: count=5 peak_priv=511.75MB peak_ws=324.44MB after_close_priv=511.74MB after_close_ws=344.58MB cpu_pct=21.3%
+WORKLOAD_10_CYCLES: before_priv=508.80MB after_priv=83.68MB before_ws=355.68MB after_ws=81.46MB delta_priv=-425.12MB
+BENCH_CLEAN_SHUTDOWN running=false
+

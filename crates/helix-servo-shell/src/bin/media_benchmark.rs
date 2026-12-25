@@ -19,6 +19,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut exe_arg: Option<PathBuf> = None;
     let mut soak_secs: u64 = 0;
+    let mut save_480p: Option<PathBuf> = None;
     let mut i = 1;
     while i < args.len() {
         if args[i] == "--soak-secs" {
@@ -27,10 +28,22 @@ fn main() {
                 i += 2;
                 continue;
             }
+        } else if args[i] == "--save-480p" {
+            if let Some(v) = args.get(i + 1) {
+                save_480p = Some(PathBuf::from(v));
+                i += 2;
+                continue;
+            }
         } else if exe_arg.is_none() {
             exe_arg = Some(PathBuf::from(&args[i]));
         }
         i += 1;
+    }
+
+    if let Some(out_mp4) = save_480p {
+        generate_test_mp4(&out_mp4, 854, 480, 30, 10.0).expect("generate 10s 480p fixture");
+        println!("SAVED_480P={}", out_mp4.display());
+        return;
     }
 
     let exe = exe_arg.unwrap_or_else(|| {

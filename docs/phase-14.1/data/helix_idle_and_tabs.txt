@@ -1,0 +1,10 @@
+﻿=== HELIX RELEASE PROCESS-TREE SCENARIOS ===
+HELIX_IDLE_NO_MEDIA: procs=1 priv=175.47MB ws=101.72MB threads=50 handles=727 gpu_ded_sys=1466.06MB
+HELIX_10_TABS_NO_MEDIA: procs=1 priv=180.14MB ws=104.41MB threads=59 handles=862
+HELIX_1_TAB_480P_HTTP: procs=1 priv=178.17MB ws=111.97MB threads=53 handles=868
+HELIX_10_PLUS_1_VIDEO: procs=1 priv=183.88MB ws=114.75MB threads=63 handles=1015
+BRAVE_VERSION=159.1.101.68
+BRAVE_IDLE_ABOUT_BLANK: procs=1 priv=44.48MB ws=142.15MB threads=54 handles=1472
+BRAVE_1_TAB_480P_HTTP: procs=1 priv=44.2MB ws=146.53MB threads=53 handles=1516
+LEFTOVER_HELIX_SERVO=0
+
