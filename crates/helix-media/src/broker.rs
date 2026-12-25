@@ -4,28 +4,27 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use helix_core::OriginGenerator;
-use helix_sandbox::{query_child_process_memory, WindowsJobObject};
-use helix_security::RendererCapabilities;
+use helix_sandbox::ProcessSandboxInspection;
 
 use crate::codec::MediaCapabilities;
 use crate::error::MediaError;
-use crate::limits::{MediaLimits, MEDIA_UTILITY_MEMORY_LIMIT_BYTES};
+use crate::limits::MediaLimits;
 use crate::pipe::{
-    connect_dual_pipe, generate_auth_token, unique_appcontainer_bridge_pipe_name,
-    unique_local_pipe_name, DualPipeServer, PipeReader, PipeWriter,
+    connect_dual_pipe, connect_dual_pipe_verified, generate_auth_token,
+    unique_appcontainer_bridge_pipe_name, unique_local_pipe_name, DualPipeServer, PipeReader,
+    PipeWriter,
 };
 use crate::protocol::{
     constant_time_eq_token, decode_token_hex, encode_token_hex, read_command, read_event,
     write_command, write_event, MediaCommand, MediaEvent, AUTH_TOKEN_LEN, PROTOCOL_VERSION,
 };
+use crate::sandbox::{spawn_sandboxed_media_process, SandboxedMediaChild, SelfSecurityReport};
 
 const PLAYER_EVENT_QUEUE_BOUND: usize = 16;
 
@@ -48,8 +47,7 @@ pub struct MediaBrokerStats {
 
 struct LiveUtility {
     pid: u32,
-    child: Child,
-    _job: Option<WindowsJobObject>,
+    child: SandboxedMediaChild,
     writer: PipeWriter,
     reader_thread: Option<JoinHandle<()>>,
 }
@@ -60,6 +58,7 @@ struct BrokerInner {
     live: Option<LiveUtility>,
     players: Arc<Mutex<HashMap<u64, SyncSender<MediaEvent>>>>,
     caps_waiters: Arc<Mutex<Vec<mpsc::Sender<MediaCapabilities>>>>,
+    self_sec_waiters: Arc<Mutex<Vec<mpsc::Sender<SelfSecurityReport>>>>,
     next_player_id: AtomicU64,
     spawn_count: u64,
     crash_count: Arc<AtomicU64>,
@@ -180,6 +179,7 @@ impl MediaBroker {
                 live: None,
                 players: Arc::new(Mutex::new(HashMap::new())),
                 caps_waiters: Arc::new(Mutex::new(Vec::new())),
+                self_sec_waiters: Arc::new(Mutex::new(Vec::new())),
                 next_player_id: AtomicU64::new(1),
                 spawn_count: 0,
                 crash_count: Arc::new(AtomicU64::new(0)),
@@ -194,13 +194,8 @@ impl MediaBroker {
             return MediaBrokerStats::default();
         };
         let (running, utility_pid, priv_b, ws_b) = if let Some(ref live) = st.live {
-            let mem = query_child_process_memory(&live.child).unwrap_or_default();
-            (
-                true,
-                Some(live.pid),
-                mem.pagefile_usage_bytes,
-                mem.working_set_bytes,
-            )
+            let (p, w) = live.child.query_memory();
+            (true, Some(live.pid), p, w)
         } else {
             (false, None, 0, 0)
         };
@@ -209,9 +204,47 @@ impl MediaBroker {
             utility_pid,
             spawn_count: st.spawn_count,
             crash_count: st.crash_count.load(Ordering::Relaxed),
-            utility_private_bytes: priv_b as u64,
-            utility_working_set_bytes: ws_b as u64,
+            utility_private_bytes: priv_b,
+            utility_working_set_bytes: ws_b,
         }
+    }
+
+    /// Trả về báo cáo kernel token trực tiếp của tiến trình Media Utility đang chạy.
+    pub fn utility_inspection(&self) -> Option<ProcessSandboxInspection> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|st| st.live.as_ref().map(|l| l.child.inspection.clone()))
+    }
+
+    /// Trả về thời gian CPU tích lũy (100ns) của tiến trình Media Utility đang chạy.
+    pub fn query_utility_cpu_time_100ns(&self) -> Option<u64> {
+        self.inner.lock().ok().and_then(|st| {
+            st.live
+                .as_ref()
+                .and_then(|l| l.child.query_cpu_time_100ns())
+        })
+    }
+
+    /// Chạy kiểm tra tự cô lập trực tiếp bên trong tiến trình Media Utility Low-IL đang sống.
+    pub fn run_self_security_check(&self) -> Result<SelfSecurityReport, MediaError> {
+        self.ensure_started()?;
+        let (tx, rx) = mpsc::channel();
+        {
+            let st = self
+                .inner
+                .lock()
+                .map_err(|_| MediaError::Process(String::from("broker mutex poisoned")))?;
+            if let Ok(mut waiters) = st.self_sec_waiters.lock() {
+                waiters.push(tx);
+            };
+        }
+        self.send_raw(MediaCommand::SelfSecurityCheck {
+            browser_pid: std::process::id(),
+        })?;
+        rx.recv_timeout(Duration::from_secs(10)).map_err(|_| {
+            MediaError::Process(String::from("timed out waiting for SelfSecurityReport"))
+        })
     }
 
     /// Queries host codec capabilities inside the isolated Media Utility Process (cached).
@@ -277,7 +310,8 @@ impl MediaBroker {
         })
     }
 
-    /// Ensures the isolated Media Utility Process is running, respawning cleanly after a crash.
+    /// Ensures the isolated Media Utility Process is running under Restricted Token + Low IL
+    /// + Job Object (fail-closed), respawning cleanly after a crash.
     pub fn ensure_started(&self) -> Result<(), MediaError> {
         let mut st = self
             .inner
@@ -288,7 +322,7 @@ impl MediaBroker {
                 Ok(None) => return Ok(()),
                 _ => {
                     // Dead utility process — reap and respawn cleanly.
-                    let _ = live.child.wait();
+                    let _ = live.child.wait_timeout(Duration::from_millis(500));
                     if let Some(rt) = live.reader_thread.take() {
                         let _ = rt.join();
                     }
@@ -301,39 +335,21 @@ impl MediaBroker {
         let token = generate_auth_token()?;
         let token_hex = encode_token_hex(&token);
 
-        let mut child = Command::new(&st.exe_path)
-            .arg("--media-process")
-            .arg(&pipe_name)
-            .arg(&token_hex)
-            .spawn()
-            .map_err(|e| {
-                MediaError::Process(format!("failed to spawn media utility process: {e}"))
-            })?;
-        let pid = child.id();
+        // Fail-closed spawn: Restricted Token (DISABLE_MAX_PRIVILEGE | LUA_TOKEN) + Low IL (0x1000)
+        // + bInheritHandles=FALSE + Job Object + kernel token verification BEFORE instruction #0.
+        let child = spawn_sandboxed_media_process(&st.exe_path, &pipe_name, &token_hex)?;
+        let pid = child.pid();
 
-        // Bind child into a strict Windows Job Object (KILL_ON_JOB_CLOSE, ACTIVE_PROCESS_LIMIT=1,
-        // 512 MiB memory cap, UI restrictions).
-        let mut gen = OriginGenerator::new();
-        let origin = gen.new_opaque();
-        let mut sb_cfg =
-            helix_sandbox::SandboxConfig::web_renderer(RendererCapabilities::web_renderer(origin));
-        sb_cfg.max_memory_bytes = MEDIA_UTILITY_MEMORY_LIMIT_BYTES;
-        let job = WindowsJobObject::create(&sb_cfg).ok().and_then(|j| {
-            if j.assign_child(&child).is_ok() {
-                Some(j)
-            } else {
-                None
-            }
-        });
-
-        let (mut writer, mut reader) = match connect_dual_pipe(&pipe_name, Duration::from_secs(5)) {
-            Ok(pair) => pair,
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(e);
-            }
-        };
+        // F-03: Xác minh GetNamedPipeServerProcessId trên CẢ 2 pipe khớp đúng `pid` vừa spawn.
+        let (mut writer, mut reader) =
+            match connect_dual_pipe_verified(&pipe_name, Duration::from_secs(5), Some(pid)) {
+                Ok(pair) => pair,
+                Err(e) => {
+                    child.kill(1);
+                    let _ = child.wait_timeout(Duration::from_millis(500));
+                    return Err(e);
+                }
+            };
 
         // Complete mandatory authentication handshake before returning.
         if let Err(e) = write_command(
@@ -343,15 +359,15 @@ impl MediaBroker {
                 token,
             },
         ) {
-            let _ = child.kill();
-            let _ = child.wait();
+            child.kill(1);
+            let _ = child.wait_timeout(Duration::from_millis(500));
             return Err(e);
         }
         match read_event(&mut reader, &st.limits) {
             Ok(MediaEvent::AuthAck { ok: true, .. }) => {}
             other => {
-                let _ = child.kill();
-                let _ = child.wait();
+                child.kill(1);
+                let _ = child.wait_timeout(Duration::from_millis(500));
                 return Err(MediaError::Unauthorized(format!(
                     "media utility handshake failed: {other:?}"
                 )));
@@ -360,6 +376,7 @@ impl MediaBroker {
 
         let players_map = Arc::clone(&st.players);
         let caps_waiters = Arc::clone(&st.caps_waiters);
+        let self_sec_waiters = Arc::clone(&st.self_sec_waiters);
         let cached_caps = Arc::clone(&st.cached_caps);
         let crash_count = Arc::clone(&st.crash_count);
         let limits = st.limits;
@@ -372,6 +389,7 @@ impl MediaBroker {
                     limits,
                     &players_map,
                     &caps_waiters,
+                    &self_sec_waiters,
                     &cached_caps,
                     &crash_count,
                 );
@@ -382,7 +400,6 @@ impl MediaBroker {
         st.live = Some(LiveUtility {
             pid,
             child,
-            _job: job,
             writer,
             reader_thread: Some(rt),
         });
@@ -423,7 +440,7 @@ impl MediaBroker {
         let mut st = self.inner.lock().ok()?;
         let live = st.live.as_mut()?;
         let pid = live.pid;
-        let _ = live.child.kill();
+        live.child.kill(1);
         Some(pid)
     }
 
@@ -458,17 +475,10 @@ impl MediaBroker {
         };
         if let Some(mut live) = live_opt {
             let _ = write_command(&mut live.writer, &MediaCommand::Shutdown);
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
-            while std::time::Instant::now() < deadline {
-                if let Ok(Some(_)) = live.child.try_wait() {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(20));
+            if !live.child.wait_timeout(Duration::from_secs(2)) {
+                live.child.kill(1);
+                let _ = live.child.wait_timeout(Duration::from_millis(500));
             }
-            if matches!(live.child.try_wait(), Ok(None)) {
-                let _ = live.child.kill();
-            }
-            let _ = live.child.wait();
             if let Some(rt) = live.reader_thread.take() {
                 let _ = rt.join();
             }
@@ -515,15 +525,19 @@ impl MediaBridgeClient {
         }
         let players = Arc::new(Mutex::new(HashMap::new()));
         let caps_waiters = Arc::new(Mutex::new(Vec::new()));
+        let self_sec_waiters = Arc::new(Mutex::new(Vec::new()));
         let cached_caps = Arc::new(Mutex::new(None));
         let crash = Arc::new(AtomicU64::new(0));
         let p_c = Arc::clone(&players);
         let cw_c = Arc::clone(&caps_waiters);
+        let sw_c = Arc::clone(&self_sec_waiters);
         let cc_c = Arc::clone(&cached_caps);
         let cr_c = Arc::clone(&crash);
         let rt = thread::Builder::new()
             .name(String::from("helix-media-bridge-rx"))
-            .spawn(move || broker_reader_loop(&mut reader, limits, &p_c, &cw_c, &cc_c, &cr_c))
+            .spawn(move || {
+                broker_reader_loop(&mut reader, limits, &p_c, &cw_c, &sw_c, &cc_c, &cr_c)
+            })
             .map_err(|e| MediaError::Ipc(format!("spawn bridge reader: {e}")))?;
 
         let base_id = (std::process::id() as u64) << 32;
@@ -751,6 +765,7 @@ fn broker_reader_loop(
     limits: MediaLimits,
     players: &Arc<Mutex<HashMap<u64, SyncSender<MediaEvent>>>>,
     caps_waiters: &Arc<Mutex<Vec<mpsc::Sender<MediaCapabilities>>>>,
+    self_sec_waiters: &Arc<Mutex<Vec<mpsc::Sender<SelfSecurityReport>>>>,
     cached_caps: &Arc<Mutex<Option<MediaCapabilities>>>,
     crash_count: &Arc<AtomicU64>,
 ) {
@@ -771,9 +786,17 @@ fn broker_reader_loop(
                     }
                 }
             }
+            MediaEvent::SelfSecurityReport(rep) => {
+                if let Ok(mut w) = self_sec_waiters.lock() {
+                    for tx in w.drain(..) {
+                        let _ = tx.send(rep.clone());
+                    }
+                }
+            }
             other => {
                 let target = match &other {
                     MediaEvent::PlayerCreated { player_id }
+                    | MediaEvent::PlayerDestroyed { player_id }
                     | MediaEvent::Metadata { player_id, .. }
                     | MediaEvent::VideoFrame { player_id, .. }
                     | MediaEvent::Position { player_id, .. }
@@ -786,6 +809,7 @@ fn broker_reader_loop(
                     MediaEvent::Metrics(m) => Some(m.player_id),
                     MediaEvent::AuthAck { .. }
                     | MediaEvent::Capabilities(_)
+                    | MediaEvent::SelfSecurityReport(_)
                     | MediaEvent::ShutdownAck => None,
                 };
                 if let Some(id) = target {

@@ -174,13 +174,21 @@ fn dispatch_loop(
 
         match cmd {
             MediaCommand::AuthHello { .. } => {
+                // F-04: AuthHello trùng lặp sau xác thực là dấu hiệu replay — đóng ngay!
                 let _ = send_event(
                     writer,
                     &MediaEvent::Error {
                         player_id: 0,
-                        message: String::from("unexpected duplicate AuthHello"),
+                        message: String::from("duplicate AuthHello rejected; closing session"),
                     },
                 );
+                return Err(MediaError::Unauthorized(String::from(
+                    "duplicate AuthHello replay attempt",
+                )));
+            }
+            MediaCommand::SelfSecurityCheck { browser_pid } => {
+                let report = crate::sandbox::run_self_security_probe(browser_pid);
+                send_event(writer, &MediaEvent::SelfSecurityReport(report))?;
             }
             MediaCommand::QueryCapabilities => {
                 let caps = probe_host_codecs(true);
@@ -206,8 +214,15 @@ fn dispatch_loop(
                     )?;
                     continue;
                 }
-                if let Some(mut old) = players.remove(&player_id) {
-                    old.shutdown();
+                if players.contains_key(&player_id) {
+                    send_event(
+                        writer,
+                        &MediaEvent::Error {
+                            player_id,
+                            message: format!("duplicate player_id {player_id} already exists"),
+                        },
+                    )?;
+                    continue;
                 }
                 players.insert(
                     player_id,
@@ -320,6 +335,7 @@ fn dispatch_loop(
                 if let Some(mut p) = players.remove(&player_id) {
                     p.shutdown();
                 }
+                let _ = send_event(writer, &MediaEvent::PlayerDestroyed { player_id });
             }
             MediaCommand::Shutdown => {
                 for (_, mut p) in players.drain() {
@@ -555,7 +571,10 @@ fn player_worker_main(
                     dropped_frames: clock.dropped_frames(),
                     audio_underruns: audio_out.as_ref().map_or(0, WasapiAudioOutput::underruns),
                     avg_abs_drift_ms: clock.avg_abs_drift_ms(),
+                    median_abs_drift_ms: clock.median_abs_drift_ms(),
+                    p95_abs_drift_ms: clock.p95_abs_drift_ms(),
                     max_abs_drift_ms: clock.max_abs_drift_ms(),
+                    drift_slope_ms_per_s: clock.drift_slope_ms_per_s(),
                     hardware_decode: decoder.is_hardware_decode(),
                     gpu_dedicated_bytes: gpu.dedicated_bytes,
                     gpu_shared_bytes: gpu.shared_bytes,

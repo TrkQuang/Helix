@@ -17,6 +17,8 @@ use windows_core::{implement, IUnknown, Interface, Ref, Result as WinResult, BOO
 
 use crate::error::MediaError;
 
+const MAX_PENDING_READS: usize = 64;
+
 /// Shared bounded backing buffer for [`MemoryByteStream`].
 #[derive(Debug)]
 struct StreamBufferState {
@@ -219,6 +221,9 @@ mod com_impl {
                     let _ = async_res.SetStatus(e.code());
                 }
             } else if let Ok(mut pending) = self.pending_reads.lock() {
+                if pending.len() >= MAX_PENDING_READS {
+                    pending.clear();
+                }
                 pending.insert(async_res.as_raw() as usize, bytes_read);
             }
             // SAFETY: Invokes WMF's callback on its async work queue; matches EndRead.
@@ -290,6 +295,9 @@ mod com_impl {
         }
 
         fn Close(&self) -> WinResult<()> {
+            if let Ok(mut pending) = self.pending_reads.lock() {
+                pending.clear();
+            }
             if let Ok(mut st) = self.inner.0.lock() {
                 st.aborted = true;
                 st.eof = true;

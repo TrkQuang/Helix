@@ -24,8 +24,8 @@ use windows::Win32::Storage::FileSystem::{
     PIPE_ACCESS_OUTBOUND,
 };
 use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId,
+    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows_core::PCWSTR;
 
@@ -146,17 +146,49 @@ impl DualPipeServer {
     }
 }
 
-/// Connects to an existing [`DualPipeServer`], returning `(cmd_writer, evt_reader)`.
-pub fn connect_dual_pipe(
+/// Kết nối vào [`DualPipeServer`], trả về `(cmd_writer, evt_reader)`.
+///
+/// Nếu `expected_server_pid` được truyền vào, xác minh `GetNamedPipeServerProcessId` trên **cả 2**
+/// pipe khớp đúng PID mong đợi để chống tấn công *pipe squatting*.
+pub fn connect_dual_pipe_verified(
     base_name: &str,
     timeout: Duration,
+    expected_server_pid: Option<u32>,
 ) -> Result<(PipeWriter, PipeReader), MediaError> {
     let start = Instant::now();
     let cmd_name = format!("{base_name}-cmd");
     let evt_name = format!("{base_name}-evt");
     let cmd_file = open_one_pipe(&cmd_name, GENERIC_WRITE.0, start, timeout)?;
     let evt_file = open_one_pipe(&evt_name, GENERIC_READ.0, start, timeout)?;
+    if let Some(expected) = expected_server_pid {
+        verify_server_pid(&cmd_file, expected, &cmd_name)?;
+        verify_server_pid(&evt_file, expected, &evt_name)?;
+    }
     Ok((PipeWriter(cmd_file), PipeReader(evt_file)))
+}
+
+/// Kết nối không ràng buộc PID (chỉ dùng cho test / client tự xác thực bằng AuthHello).
+pub fn connect_dual_pipe(
+    base_name: &str,
+    timeout: Duration,
+) -> Result<(PipeWriter, PipeReader), MediaError> {
+    connect_dual_pipe_verified(base_name, timeout, None)
+}
+
+fn verify_server_pid(file: &File, expected_pid: u32, name: &str) -> Result<(), MediaError> {
+    let h = HANDLE(file.as_raw_handle());
+    let mut actual_pid: u32 = 0;
+    // SAFETY: `file` sở hữu handle pipe hợp lệ suốt lời gọi Win32 đồng bộ; `actual_pid` nằm trên stack.
+    #[allow(unsafe_code)]
+    unsafe { GetNamedPipeServerProcessId(h, &raw mut actual_pid) }.map_err(|e| {
+        MediaError::Unauthorized(format!("GetNamedPipeServerProcessId({name}): {e}"))
+    })?;
+    if actual_pid != expected_pid {
+        return Err(MediaError::Unauthorized(format!(
+            "pipe server PID mismatch on {name}: expected {expected_pid}, got {actual_pid}"
+        )));
+    }
+    Ok(())
 }
 
 fn create_one_pipe(
@@ -171,7 +203,9 @@ fn create_one_pipe(
         // Low Mandatory Label so Low-IL AppContainer children can open the pipe while
         // other AppContainers and unauthorized users cannot.
         Some(sid) => format!("D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)"),
-        None => String::from("D:(A;;GA;;;OW)(A;;GA;;;SY)"),
+        // Utility pipe cũng cần Low Mandatory Label để tiến trình con Low-IL giao tiếp được
+        // với tiến trình cha Medium-IL mà vẫn chặn mọi user/AppContainer khác.
+        None => String::from("D:(A;;GA;;;OW)(A;;GA;;;SY)S:(ML;;NW;;;LW)"),
     };
     let sddl_w = to_wide_nul(&sddl);
     let name_w = to_wide_nul(name);

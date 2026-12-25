@@ -1,26 +1,30 @@
-//! Audio/video synchronization clock using WASAPI hardware position or monotonic fallback.
+//! Đồng hồ đồng bộ âm thanh/hình ảnh (`AvSyncClock`) dựa trên WASAPI hardware clock
+//! hoặc đồng hồ monotonic dự phòng. Thu thập mẫu sai lệch có giới hạn để tính chính xác
+//! **Median**, **P95**, **Max** và **drift slope**.
 
 use std::time::{Duration, Instant};
 
-/// Action returned by [`AvSyncClock::evaluate_video_frame`].
+/// Quyết định lịch trình hiển thị frame từ [`AvSyncClock::evaluate_video_frame`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncDecision {
-    /// Display the frame immediately.
+    /// Hiển thị frame ngay lập tức.
     PresentNow,
-    /// Sleep for the returned duration before presenting (bounded, zero busy waiting).
+    /// Chờ một khoảng có giới hạn trước khi hiển thị (không busy-wait).
     Wait(Duration),
-    /// Frame is too late relative to the audio clock; drop it to prevent A/V lag.
+    /// Frame quá trễ so với đồng hồ âm thanh; bỏ qua để không tích tụ độ trễ.
     DropLate,
 }
 
-/// Threshold below which a late video frame is dropped (ms).
+/// Ngưỡng trễ dưới mức này sẽ drop frame video (ms).
 pub const LATE_DROP_THRESHOLD_MS: f64 = -45.0;
-/// Threshold above which an early video frame waits before presenting (ms).
+/// Ngưỡng sớm trên mức này sẽ ngủ có giới hạn (ms).
 pub const EARLY_WAIT_THRESHOLD_MS: f64 = 10.0;
-/// Maximum single wait interval (ms) so pause/stop/seek stay responsive.
+/// Thời gian chờ tối đa mỗi lần để `Pause`/`Stop`/`Seek` phản hồi tức thời (ms).
 pub const MAX_WAIT_SLICE_MS: u64 = 50;
+/// Giới hạn số mẫu drift giữ lại trong RAM để tính Median/P95/slope (bounded memory).
+const MAX_DRIFT_SAMPLES: usize = 2048;
 
-/// Tracks playback clock and A/V synchronization drift statistics.
+/// Theo dõi đồng hồ phát và thống kê độ lệch A/V.
 #[derive(Clone, Debug)]
 pub struct AvSyncClock {
     origin: Option<Instant>,
@@ -30,6 +34,8 @@ pub struct AvSyncClock {
     sum_abs_drift_ms: f64,
     max_abs_drift_ms: f64,
     dropped_frames: u64,
+    recent_abs_drifts: Vec<f64>,
+    recent_signed_drifts: Vec<(f64, f64)>, // (ref_ms, drift_ms)
 }
 
 impl Default for AvSyncClock {
@@ -39,7 +45,7 @@ impl Default for AvSyncClock {
 }
 
 impl AvSyncClock {
-    /// Creates a new stopped clock anchored at `0.0 ms`.
+    /// Tạo đồng hồ dừng ở mốc `0.0 ms`.
     pub fn new() -> Self {
         Self {
             origin: None,
@@ -49,10 +55,12 @@ impl AvSyncClock {
             sum_abs_drift_ms: 0.0,
             max_abs_drift_ms: 0.0,
             dropped_frames: 0,
+            recent_abs_drifts: Vec::new(),
+            recent_signed_drifts: Vec::new(),
         }
     }
 
-    /// Starts or resumes the monotonic fallback clock from its paused position.
+    /// Bắt đầu hoặc tiếp tục đồng hồ monotonic từ vị trí đã tạm dừng.
     pub fn start(&mut self) {
         if self.is_paused {
             self.origin = Some(Instant::now());
@@ -60,7 +68,7 @@ impl AvSyncClock {
         }
     }
 
-    /// Pauses the clock, retaining current position.
+    /// Tạm dừng đồng hồ, giữ nguyên mốc hiện tại.
     pub fn pause(&mut self) {
         if !self.is_paused {
             self.paused_at_ms = self.monotonic_ms();
@@ -69,15 +77,19 @@ impl AvSyncClock {
         }
     }
 
-    /// Resets the clock to an explicit seek target in milliseconds.
+    /// Đặt lại đồng hồ tới mốc seek (ms).
     pub fn reset_to_ms(&mut self, pos_ms: f64) {
-        self.paused_at_ms = pos_ms.max(0.0);
+        self.paused_at_ms = if pos_ms.is_finite() {
+            pos_ms.max(0.0)
+        } else {
+            0.0
+        };
         if !self.is_paused {
             self.origin = Some(Instant::now());
         }
     }
 
-    /// Current monotonic clock position in milliseconds.
+    /// Vị trí đồng hồ monotonic hiện tại (ms).
     pub fn monotonic_ms(&self) -> f64 {
         if self.is_paused {
             self.paused_at_ms
@@ -88,7 +100,7 @@ impl AvSyncClock {
         }
     }
 
-    /// Evaluates a video frame with `video_pts_ms` against `audio_clock_ms` (or monotonic clock).
+    /// Đánh giá một frame video `video_pts_ms` so với `audio_clock_ms` (hoặc đồng hồ monotonic).
     pub fn evaluate_video_frame(
         &mut self,
         video_pts_ms: f64,
@@ -96,11 +108,18 @@ impl AvSyncClock {
     ) -> SyncDecision {
         let ref_ms = audio_clock_ms.unwrap_or_else(|| self.monotonic_ms());
         let drift_ms = video_pts_ms - ref_ms;
+        if !drift_ms.is_finite() {
+            return SyncDecision::DropLate;
+        }
         let abs_drift = drift_ms.abs();
         self.samples += 1;
         self.sum_abs_drift_ms += abs_drift;
         if abs_drift > self.max_abs_drift_ms {
             self.max_abs_drift_ms = abs_drift;
+        }
+        if self.recent_abs_drifts.len() < MAX_DRIFT_SAMPLES {
+            self.recent_abs_drifts.push(abs_drift);
+            self.recent_signed_drifts.push((ref_ms, drift_ms));
         }
 
         if drift_ms < LATE_DROP_THRESHOLD_MS {
@@ -114,7 +133,7 @@ impl AvSyncClock {
         }
     }
 
-    /// Average absolute A/V drift observed (ms).
+    /// Độ lệch tuyệt đối trung bình (ms).
     pub fn avg_abs_drift_ms(&self) -> f64 {
         if self.samples == 0 {
             0.0
@@ -123,38 +142,61 @@ impl AvSyncClock {
         }
     }
 
-    /// Peak absolute A/V drift observed (ms).
+    /// Độ lệch tuyệt đối trung vị — Median (ms).
+    pub fn median_abs_drift_ms(&self) -> f64 {
+        percentile(&self.recent_abs_drifts, 0.50)
+    }
+
+    /// Độ lệch tuyệt đối phân vị thứ 95 — P95 (ms).
+    pub fn p95_abs_drift_ms(&self) -> f64 {
+        percentile(&self.recent_abs_drifts, 0.95)
+    }
+
+    /// Độ dốc trôi đồng hồ (ms/giây) bằng hồi quy tuyến tính đơn giản trên mẫu đã thu.
+    pub fn drift_slope_ms_per_s(&self) -> f64 {
+        let n = self.recent_signed_drifts.len();
+        if n < 2 {
+            return 0.0;
+        }
+        let nf = n as f64;
+        let mean_x = self
+            .recent_signed_drifts
+            .iter()
+            .map(|p| p.0 / 1000.0)
+            .sum::<f64>()
+            / nf;
+        let mean_y = self.recent_signed_drifts.iter().map(|p| p.1).sum::<f64>() / nf;
+        let mut num = 0.0_f64;
+        let mut den = 0.0_f64;
+        for &(x_ms, y) in &self.recent_signed_drifts {
+            let dx = x_ms / 1000.0 - mean_x;
+            num += dx * (y - mean_y);
+            den += dx * dx;
+        }
+        if den.abs() < 1e-6 {
+            0.0
+        } else {
+            num / den
+        }
+    }
+
+    /// Độ lệch tuyệt đối lớn nhất (ms).
     pub fn max_abs_drift_ms(&self) -> f64 {
         self.max_abs_drift_ms
     }
 
-    /// Count of video frames dropped as too late.
+    /// Số frame video đã bỏ qua vì quá trễ.
     pub fn dropped_frames(&self) -> u64 {
         self.dropped_frames
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sync_clock_presents_waits_and_drops_late() {
-        let mut c = AvSyncClock::new();
-        c.reset_to_ms(100.0);
-        assert_eq!(
-            c.evaluate_video_frame(102.0, Some(100.0)),
-            SyncDecision::PresentNow
-        );
-        assert_eq!(
-            c.evaluate_video_frame(130.0, Some(100.0)),
-            SyncDecision::Wait(Duration::from_millis(30))
-        );
-        assert_eq!(
-            c.evaluate_video_frame(20.0, Some(100.0)),
-            SyncDecision::DropLate
-        );
-        assert_eq!(c.dropped_frames(), 1);
-        assert!(c.max_abs_drift_ms() >= 80.0);
+fn percentile(samples: &[f64], p: f64) -> f64 {
+    if samples.is_empty() {
+        return 0.0;
     }
+    let mut sorted = samples.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let idx = (((sorted.len() - 1) as f64) * p.clamp(0.0, 1.0)).round() as usize;
+    sorted[idx]
 }

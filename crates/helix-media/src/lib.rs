@@ -16,6 +16,8 @@ pub mod broker;
 #[cfg(windows)]
 pub mod pipe;
 #[cfg(windows)]
+pub mod sandbox;
+#[cfg(windows)]
 pub mod utility;
 #[cfg(windows)]
 pub mod wasapi;
@@ -33,6 +35,10 @@ pub use protocol::{
 
 #[cfg(windows)]
 pub use broker::{MediaBridgeClient, MediaBroker, MediaBrokerStats, MediaPlayerClient};
+#[cfg(windows)]
+pub use sandbox::{
+    run_self_security_probe, spawn_sandboxed_media_process, SandboxedMediaChild, SelfSecurityReport,
+};
 #[cfg(windows)]
 pub use utility::run_media_utility_process;
 #[cfg(windows)]
