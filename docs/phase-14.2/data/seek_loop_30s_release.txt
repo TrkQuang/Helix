@@ -1,0 +1,9 @@
+﻿=== PHASE 14.2 SEEK-LOOP SOAK (30s, 480p H.264+AAC 3s loop, pid=8716) ===
+| Elapsed s | Util Priv MB | Util WS MB | CPU % | Decoded | Dropped | Underruns | Med Drift ms | P95 Drift ms | Max Drift ms | Slope ms/s | Loops |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 116.68 | 100.12 | 11.8 | 270 | 0 | 41 | 25.0 | 32.4 | 51.1 | -0.449 | 4 |
+| 20 | 120.79 | 102.46 | 7.2 | 540 | 0 | 65 | 24.3 | 31.7 | 52.2 | -0.121 | 7 |
+| 30 | 120.75 | 102.60 | 7.0 | 810 | 0 | 90 | 24.3 | 31.7 | 52.2 | -0.053 | 10 |
+SOAK_DONE start_pid=8716 end_pid=8716 loops=10
+SOAK_CLEAN_SHUTDOWN running=false
+

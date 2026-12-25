@@ -496,6 +496,9 @@ fn dispatch_event(
         MediaEvent::AuthAck { .. }
         | MediaEvent::Capabilities(_)
         | MediaEvent::PlayerCreated { .. }
+        | MediaEvent::PlayerDestroyed { .. }
+        | MediaEvent::SelfSecurityReport(_)
+        | MediaEvent::SharedFrameExported { .. }
         | MediaEvent::Metrics(_)
         | MediaEvent::ShutdownAck => {}
     }

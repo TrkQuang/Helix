@@ -17,13 +17,18 @@ use crate::error::MediaError;
 use crate::limits::{MediaLimits, MAX_STREAM_BUFFER_BYTES};
 use crate::pipe::{DualPipeServer, PipeReader, PipeWriter};
 use crate::protocol::{
-    constant_time_eq_token, decode_token_hex, read_command, write_event, MediaCommand, MediaEvent,
-    MediaPlaybackState, MediaPlayerMetrics, PROTOCOL_VERSION,
+    constant_time_eq_token, decode_token_hex, read_command, write_event,
+    write_video_frame_borrowed, MediaCommand, MediaEvent, MediaPlaybackState, MediaPlayerMetrics,
+    PROTOCOL_VERSION,
 };
 use crate::wasapi::WasapiAudioOutput;
+use crate::wmf::d3d11::D3d11VideoContext;
 use crate::wmf::decoder::WmfSourceDecoder;
 use crate::wmf::memory_stream::MemoryStreamHandle;
 use crate::wmf::probe::probe_host_codecs;
+use crate::wmf::shared_texture::{
+    SharedGpuSurface, SharedPixelFormat, VideoColorSpace, VideoNominalRange,
+};
 use crate::wmf::MfGuard;
 
 enum WorkerCtrl {
@@ -52,6 +57,8 @@ impl UtilityPlayer {
         player_id: u64,
         out: &Arc<Mutex<PipeWriter>>,
         limits: MediaLimits,
+        shared_d3d: Option<Arc<D3d11VideoContext>>,
+        low_memory_mode: bool,
     ) {
         if self.started {
             return;
@@ -76,6 +83,8 @@ impl UtilityPlayer {
                     enable_audio,
                     init_vol,
                     init_mute,
+                    shared_d3d,
+                    low_memory_mode,
                 );
             });
         if let Ok(h) = join {
@@ -150,12 +159,27 @@ pub fn run_media_utility_process(pipe_name: &str, token_hex: &str) -> Result<(),
     result
 }
 
+fn acquire_shared_d3d(slot: &mut Option<Arc<D3d11VideoContext>>) -> Option<Arc<D3d11VideoContext>> {
+    if let Some(ref existing) = slot {
+        if existing.check_device_removed().is_ok() {
+            return Some(Arc::clone(existing));
+        }
+    }
+    let created = D3d11VideoContext::try_create().ok().map(Arc::new);
+    *slot = created.clone();
+    created
+}
+
 fn dispatch_loop(
     reader: &mut PipeReader,
     writer: &Arc<Mutex<PipeWriter>>,
     players: &mut HashMap<u64, UtilityPlayer>,
     limits: MediaLimits,
 ) -> Result<(), MediaError> {
+    let mut shared_test_holder: Option<(D3d11VideoContext, SharedGpuSurface)> = None;
+    // Một D3D11/DXVA device duy nhất dùng chung cho mọi player trong tiến trình utility
+    // (giảm mạnh heap driver/VRAM khi mở đồng thời 3–5 luồng HD, tự thả khi 0 player).
+    let mut shared_d3d: Option<Arc<D3d11VideoContext>> = None;
     loop {
         let cmd = match read_command(reader) {
             Ok(c) => c,
@@ -174,13 +198,67 @@ fn dispatch_loop(
 
         match cmd {
             MediaCommand::AuthHello { .. } => {
+                // F-04: AuthHello trùng lặp sau xác thực là dấu hiệu replay — đóng ngay!
                 let _ = send_event(
                     writer,
                     &MediaEvent::Error {
                         player_id: 0,
-                        message: String::from("unexpected duplicate AuthHello"),
+                        message: String::from("duplicate AuthHello rejected; closing session"),
                     },
                 );
+                return Err(MediaError::Unauthorized(String::from(
+                    "duplicate AuthHello replay attempt",
+                )));
+            }
+            MediaCommand::SelfSecurityCheck { browser_pid } => {
+                let report = crate::sandbox::run_self_security_probe(browser_pid);
+                send_event(writer, &MediaEvent::SelfSecurityReport(report))?;
+            }
+            MediaCommand::ExportSharedTestFrame {
+                width,
+                height,
+                format,
+                color_space,
+                nominal_range,
+                generation,
+                luma,
+                u_val,
+                v_val,
+            } => {
+                // Giữ surface sống trong `shared_test_holder` cho tới lần export kế tiếp hoặc shutdown
+                // để Broker `DuplicateHandle` không bao giờ gặp handle đã đóng.
+                let res = export_shared_test_surface(
+                    &mut shared_test_holder,
+                    width,
+                    height,
+                    format,
+                    color_space,
+                    nominal_range,
+                    generation,
+                    luma,
+                    u_val,
+                    v_val,
+                );
+                match res {
+                    Ok((raw_h, metadata)) => {
+                        send_event(
+                            writer,
+                            &MediaEvent::SharedFrameExported {
+                                raw_handle_in_utility: raw_h,
+                                metadata,
+                            },
+                        )?;
+                    }
+                    Err(e) => {
+                        send_event(
+                            writer,
+                            &MediaEvent::Error {
+                                player_id: 0,
+                                message: format!("ExportSharedTestFrame failed: {e}"),
+                            },
+                        )?;
+                    }
+                }
             }
             MediaCommand::QueryCapabilities => {
                 let caps = probe_host_codecs(true);
@@ -206,8 +284,15 @@ fn dispatch_loop(
                     )?;
                     continue;
                 }
-                if let Some(mut old) = players.remove(&player_id) {
-                    old.shutdown();
+                if players.contains_key(&player_id) {
+                    send_event(
+                        writer,
+                        &MediaEvent::Error {
+                            player_id,
+                            message: format!("duplicate player_id {player_id} already exists"),
+                        },
+                    )?;
+                    continue;
                 }
                 players.insert(
                     player_id,
@@ -254,17 +339,21 @@ fn dispatch_loop(
                 }
             }
             MediaCommand::EndOfStream { player_id } => {
+                let active_count = players.len();
+                let d3d = acquire_shared_d3d(&mut shared_d3d);
                 if let Some(p) = players.get_mut(&player_id) {
                     p.eof_received = true;
                     p.stream.mark_eof();
                     // Open decoder immediately on EOF so HTMLMediaElement receives MetadataUpdated
                     // (and frame #0) and transitions out of HAVE_NOTHING without requiring Play first.
-                    p.ensure_worker_started(player_id, writer, limits);
+                    p.ensure_worker_started(player_id, writer, limits, d3d, active_count > 2);
                 }
             }
             MediaCommand::Play { player_id } => {
+                let active_count = players.len();
+                let d3d = acquire_shared_d3d(&mut shared_d3d);
                 if let Some(p) = players.get_mut(&player_id) {
-                    p.ensure_worker_started(player_id, writer, limits);
+                    p.ensure_worker_started(player_id, writer, limits, d3d, active_count > 2);
                     if let Some(ref tx) = p.ctrl_tx {
                         let _ = tx.send(WorkerCtrl::Play);
                     }
@@ -320,6 +409,10 @@ fn dispatch_loop(
                 if let Some(mut p) = players.remove(&player_id) {
                     p.shutdown();
                 }
+                if players.is_empty() {
+                    shared_d3d = None;
+                }
+                let _ = send_event(writer, &MediaEvent::PlayerDestroyed { player_id });
             }
             MediaCommand::Shutdown => {
                 for (_, mut p) in players.drain() {
@@ -342,6 +435,8 @@ fn player_worker_main(
     enable_audio: bool,
     init_vol: f64,
     init_mute: bool,
+    shared_d3d: Option<Arc<D3d11VideoContext>>,
+    low_memory_mode: bool,
 ) {
     let start_all = Instant::now();
     let _mf = match MfGuard::new() {
@@ -358,8 +453,13 @@ fn player_worker_main(
         }
     };
 
-    let mut decoder = match WmfSourceDecoder::open(&stream, limits, true) {
-        Ok(d) => d,
+    let mut decoder = match WmfSourceDecoder::open_with_d3d(&stream, limits, shared_d3d) {
+        Ok(mut d) => {
+            if low_memory_mode {
+                d.trim_pool_to(1);
+            }
+            d
+        }
         Err(e) => {
             let _ = send_event(
                 &out,
@@ -413,6 +513,7 @@ fn player_worker_main(
     let mut audio_eof = !meta.has_audio;
     let mut last_pos_emit = Instant::now();
     let mut clock_anchored = false;
+    let mut seek_generation = 0_u64;
 
     // Decode and emit frame #0 immediately so paused <video> elements render a real frame
     // and transition cleanly to HAVE_CURRENT_DATA.
@@ -420,16 +521,15 @@ fn player_worker_main(
         if let Ok(Some(frame0)) = decoder.read_next_video_frame() {
             decoded_frames = 1;
             first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
-            let _ = send_event(
+            let _ = send_video_frame_borrowed(
                 &out,
-                &MediaEvent::VideoFrame {
-                    player_id,
-                    width: frame0.width,
-                    height: frame0.height,
-                    pts_ms: frame0.pts_ms,
-                    bgra: frame0.bgra,
-                },
+                player_id,
+                frame0.width,
+                frame0.height,
+                frame0.pts_ms,
+                &frame0.bgra,
             );
+            decoder.recycle_frame_buffer(frame0.bgra);
         } else {
             video_eof = true;
         }
@@ -462,7 +562,7 @@ fn player_worker_main(
                     paused = false;
                     if !clock_anchored {
                         if let Some(ref a) = audio_out {
-                            a.flush_and_reset_clock(0.0);
+                            a.flush_and_reset_clock(0.0, seek_generation);
                         }
                         // Pre-roll audio buffer before starting the clock to prevent startup underruns.
                         for _ in 0..8 {
@@ -471,7 +571,10 @@ fn player_worker_main(
                             }
                             if let Ok(Some(chunk)) = decoder.read_next_audio_chunk() {
                                 if let Some(ref a) = audio_out {
-                                    a.push_samples(&chunk.samples);
+                                    let _ = a.push_samples_for_generation(
+                                        &chunk.samples,
+                                        seek_generation,
+                                    );
                                 }
                             } else {
                                 audio_eof = true;
@@ -510,19 +613,112 @@ fn player_worker_main(
                     );
                 }
                 Ok(WorkerCtrl::Seek(pos_secs)) => {
-                    if decoder.seek_to(pos_secs).is_ok() {
-                        let pos_ms = pos_secs.max(0.0) * 1000.0;
-                        clock.reset_to_ms(pos_ms);
-                        if let Some(ref a) = audio_out {
-                            a.flush_and_reset_clock(pos_ms);
-                        }
-                        video_eof = !meta.has_video;
-                        audio_eof = !meta.has_audio;
+                    let clamped_secs = if pos_secs.is_finite() {
+                        pos_secs.max(0.0)
+                    } else {
+                        0.0
+                    };
+                    let requested_ms = clamped_secs * 1000.0;
+                    seek_generation = seek_generation.wrapping_add(1);
+
+                    // 1. Dừng và xả sạch WASAPI ring buffer đồng bộ TRƯỚC khi seek decoder.
+                    clock.pause();
+                    if let Some(ref a) = audio_out {
+                        a.pause();
+                        a.flush_and_reset_clock(requested_ms, seek_generation);
+                    }
+
+                    // 2. Xử lý seek vượt cuối video trước khi gọi SetCurrentPosition (tránh lỗi WMF).
+                    let past_end_dur = meta.duration_ms.filter(|&dur| requested_ms >= dur as f64);
+                    if let Some(dur_ms) = past_end_dur {
+                        decoder.reclaim_idle_buffers();
+                        clock.begin_seek(dur_ms as f64, seek_generation);
+                        clock_anchored = true;
+                        video_eof = true;
+                        audio_eof = true;
                         let _ = send_event(
                             &out,
                             &MediaEvent::SeekDone {
                                 player_id,
-                                position_secs: pos_secs.max(0.0),
+                                position_secs: (dur_ms as f64) / 1000.0,
+                            },
+                        );
+                        continue;
+                    }
+
+                    // 3. Seek decoder & reset trạng thái EOF/generation.
+                    if decoder.seek_to(clamped_secs).is_ok() {
+                        decoder.reclaim_idle_buffers();
+                        clock.begin_seek(requested_ms, seek_generation);
+                        clock_anchored = true;
+                        video_eof = !meta.has_video;
+                        audio_eof = !meta.has_audio;
+
+                        // 3. Nếu seek trong khoảng hợp lệ, pre-roll audio & đồng bộ keyframe PTS.
+                        let mut anchor_ms = requested_ms;
+                        if !audio_eof {
+                            let mut skipped = 0_usize;
+                            let mut pre_rolled = 0_usize;
+                            let skip_cutoff_ms = (requested_ms - 40.0).max(0.0);
+                            while !audio_eof && pre_rolled < 6 && skipped < 48 {
+                                match decoder.read_next_audio_chunk() {
+                                    Ok(Some(chunk)) => {
+                                        if (chunk.pts_ms as f64) < skip_cutoff_ms {
+                                            skipped += 1;
+                                            continue;
+                                        }
+                                        if pre_rolled == 0
+                                            && ((chunk.pts_ms as f64) - requested_ms).abs() > 60.0
+                                        {
+                                            anchor_ms = chunk.pts_ms as f64;
+                                            clock.reset_to_ms(anchor_ms);
+                                            if let Some(ref a) = audio_out {
+                                                a.reanchor_base_pts_ms(anchor_ms);
+                                            }
+                                        }
+                                        if let Some(ref a) = audio_out {
+                                            let _ = a.push_samples_for_generation(
+                                                &chunk.samples,
+                                                seek_generation,
+                                            );
+                                        }
+                                        pre_rolled += 1;
+                                    }
+                                    Ok(None) | Err(_) => audio_eof = true,
+                                }
+                            }
+                        }
+
+                        // 4. Nếu đang pause (seek_while_paused), giải mã & xuất 1 frame mới rồi giữ pause.
+                        if paused && !video_eof {
+                            if let Ok(Some(f)) = decoder.read_next_video_frame() {
+                                decoded_frames += 1;
+                                let frame_pts_ms = f.pts_ms as f64;
+                                if (frame_pts_ms - anchor_ms).abs() > 60.0 {
+                                    clock.reset_to_ms(frame_pts_ms);
+                                    if let Some(ref a) = audio_out {
+                                        a.reanchor_base_pts_ms(frame_pts_ms);
+                                    }
+                                }
+                                let _ = send_video_frame_borrowed(
+                                    &out, player_id, f.width, f.height, f.pts_ms, &f.bgra,
+                                );
+                                decoder.recycle_frame_buffer(f.bgra);
+                            } else {
+                                video_eof = true;
+                            }
+                        } else if !paused && !(video_eof && audio_eof) {
+                            if let Some(ref a) = audio_out {
+                                a.resume();
+                            }
+                            clock.start();
+                        }
+
+                        let _ = send_event(
+                            &out,
+                            &MediaEvent::SeekDone {
+                                player_id,
+                                position_secs: anchor_ms / 1000.0,
                             },
                         );
                     }
@@ -543,6 +739,11 @@ fn player_worker_main(
         }
 
         if video_eof && audio_eof {
+            // Dừng đồng hồ và WASAPI ngay khi chạm EOS để tránh trôi clock hoặc underrun giả.
+            clock.pause();
+            if let Some(ref a) = audio_out {
+                a.pause();
+            }
             let gpu = decoder.query_gpu_memory();
             let _ = send_event(
                 &out,
@@ -555,7 +756,10 @@ fn player_worker_main(
                     dropped_frames: clock.dropped_frames(),
                     audio_underruns: audio_out.as_ref().map_or(0, WasapiAudioOutput::underruns),
                     avg_abs_drift_ms: clock.avg_abs_drift_ms(),
+                    median_abs_drift_ms: clock.median_abs_drift_ms(),
+                    p95_abs_drift_ms: clock.p95_abs_drift_ms(),
                     max_abs_drift_ms: clock.max_abs_drift_ms(),
+                    drift_slope_ms_per_s: clock.drift_slope_ms_per_s(),
                     hardware_decode: decoder.is_hardware_decode(),
                     gpu_dedicated_bytes: gpu.dedicated_bytes,
                     gpu_shared_bytes: gpu.shared_bytes,
@@ -583,7 +787,7 @@ fn player_worker_main(
             match decoder.read_next_audio_chunk() {
                 Ok(Some(chunk)) => {
                     if let Some(ref a) = audio_out {
-                        a.push_samples(&chunk.samples);
+                        let _ = a.push_samples_for_generation(&chunk.samples, seek_generation);
                     }
                 }
                 Ok(None) => audio_eof = true,
@@ -608,34 +812,36 @@ fn player_worker_main(
                         first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
                     }
                     let audio_clk = audio_out.as_ref().and_then(WasapiAudioOutput::clock_ms);
-                    match clock.evaluate_video_frame(frame.pts_ms as f64, audio_clk) {
-                        SyncDecision::DropLate => {
+                    match clock.evaluate_video_frame_gen(
+                        frame.pts_ms as f64,
+                        seek_generation,
+                        audio_clk,
+                    ) {
+                        SyncDecision::DropLate | SyncDecision::DropStaleGeneration => {
                             decoder.recycle_frame_buffer(frame.bgra);
                         }
                         SyncDecision::Wait(dur) => {
                             thread::sleep(dur);
-                            let _ = send_event(
+                            let _ = send_video_frame_borrowed(
                                 &out,
-                                &MediaEvent::VideoFrame {
-                                    player_id,
-                                    width: frame.width,
-                                    height: frame.height,
-                                    pts_ms: frame.pts_ms,
-                                    bgra: frame.bgra,
-                                },
+                                player_id,
+                                frame.width,
+                                frame.height,
+                                frame.pts_ms,
+                                &frame.bgra,
                             );
+                            decoder.recycle_frame_buffer(frame.bgra);
                         }
                         SyncDecision::PresentNow => {
-                            let _ = send_event(
+                            let _ = send_video_frame_borrowed(
                                 &out,
-                                &MediaEvent::VideoFrame {
-                                    player_id,
-                                    width: frame.width,
-                                    height: frame.height,
-                                    pts_ms: frame.pts_ms,
-                                    bgra: frame.bgra,
-                                },
+                                player_id,
+                                frame.width,
+                                frame.height,
+                                frame.pts_ms,
+                                &frame.bgra,
                             );
+                            decoder.recycle_frame_buffer(frame.bgra);
                         }
                     }
                     if last_pos_emit.elapsed() >= Duration::from_millis(100) {
@@ -686,9 +892,54 @@ fn player_worker_main(
     drop(decoder);
 }
 
+#[allow(clippy::too_many_arguments)]
+fn export_shared_test_surface(
+    holder: &mut Option<(D3d11VideoContext, SharedGpuSurface)>,
+    width: u32,
+    height: u32,
+    format: SharedPixelFormat,
+    color_space: VideoColorSpace,
+    nominal_range: VideoNominalRange,
+    generation: u64,
+    luma: u8,
+    u_val: u8,
+    v_val: u8,
+) -> Result<(u64, crate::wmf::shared_texture::SharedFrameMetadata), MediaError> {
+    let ctx = D3d11VideoContext::try_create()?;
+    let mut surface = SharedGpuSurface::create(
+        &ctx,
+        width,
+        height,
+        format,
+        color_space,
+        nominal_range,
+        generation,
+    )?;
+    surface.write_test_pattern(&ctx, luma, u_val, v_val, 500)?;
+    surface.set_frame_timing(42, generation);
+    let raw = surface.raw_handle_in_owner_process();
+    let meta = surface.metadata();
+    *holder = Some((ctx, surface));
+    Ok((raw, meta))
+}
+
 fn send_event(out: &Arc<Mutex<PipeWriter>>, ev: &MediaEvent) -> Result<(), MediaError> {
     let mut guard = out
         .lock()
         .map_err(|_| MediaError::Ipc(String::from("writer mutex poisoned")))?;
     write_event(&mut *guard, ev)
+}
+
+fn send_video_frame_borrowed(
+    out: &Arc<Mutex<PipeWriter>>,
+    player_id: u64,
+    width: u32,
+    height: u32,
+    pts_ms: u64,
+    bgra: &[u8],
+) -> Result<(), MediaError> {
+    let mut guard = out
+        .lock()
+        .map_err(|_| MediaError::Ipc(String::from("writer mutex poisoned")))?;
+    write_video_frame_borrowed(&mut *guard, player_id, width, height, pts_ms, bgra)
 }

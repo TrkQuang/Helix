@@ -8,6 +8,10 @@ use std::io::{Read, Write};
 use crate::codec::{CodecCapability, CodecSupportLevel, MediaCapabilities};
 use crate::error::MediaError;
 use crate::limits::{MediaLimits, MAX_CHUNK_BYTES, MAX_CONTROL_MSG_BYTES, MAX_FRAME_MSG_BYTES};
+use crate::sandbox::SelfSecurityReport;
+use crate::wmf::shared_texture::{
+    SharedFrameMetadata, SharedPixelFormat, VideoColorSpace, VideoNominalRange,
+};
 
 /// Protocol version header checked during handshake.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -29,6 +33,8 @@ const TAG_CMD_SET_VOLUME: u8 = 0x18;
 const TAG_CMD_SET_MUTE: u8 = 0x19;
 const TAG_CMD_DESTROY_PLAYER: u8 = 0x1A;
 const TAG_CMD_SET_INPUT_SIZE: u8 = 0x1B;
+const TAG_CMD_SELF_SECURITY_CHECK: u8 = 0x1C;
+const TAG_CMD_EXPORT_SHARED_TEST_FRAME: u8 = 0x1D;
 const TAG_CMD_SHUTDOWN: u8 = 0x1F;
 
 const TAG_EVT_CAPABILITIES: u8 = 0x20;
@@ -43,6 +49,9 @@ const TAG_EVT_NEED_DATA: u8 = 0x28;
 const TAG_EVT_ENOUGH_DATA: u8 = 0x29;
 const TAG_EVT_PLAYER_CREATED: u8 = 0x2A;
 const TAG_EVT_METRICS: u8 = 0x2B;
+const TAG_EVT_PLAYER_DESTROYED: u8 = 0x2C;
+const TAG_EVT_SELF_SECURITY_REPORT: u8 = 0x2D;
+const TAG_EVT_SHARED_FRAME_EXPORTED: u8 = 0x2E;
 const TAG_EVT_SHUTDOWN_ACK: u8 = 0x2F;
 
 /// Playback lifecycle state reported over IPC.
@@ -115,8 +124,14 @@ pub struct MediaPlayerMetrics {
     pub audio_underruns: u64,
     /// Average absolute A/V drift in milliseconds.
     pub avg_abs_drift_ms: f64,
+    /// Median absolute A/V drift in milliseconds.
+    pub median_abs_drift_ms: f64,
+    /// 95th-percentile absolute A/V drift in milliseconds.
+    pub p95_abs_drift_ms: f64,
     /// Peak absolute A/V drift in milliseconds.
     pub max_abs_drift_ms: f64,
+    /// Linear drift slope in ms/s.
+    pub drift_slope_ms_per_s: f64,
     /// True if DXVA/D3D11 hardware video decode was active.
     pub hardware_decode: bool,
     /// Dedicated GPU video memory used by DXGI adapter (bytes, `0` if unavailable).
@@ -206,6 +221,33 @@ pub enum MediaCommand {
         /// Target player ID.
         player_id: u64,
     },
+    /// Run OS-level self-isolation probes inside the live Media Utility Process.
+    SelfSecurityCheck {
+        /// Browser parent PID to test `OpenProcess(PROCESS_ALL_ACCESS)` against.
+        browser_pid: u32,
+    },
+    /// PoC Phase 14.2: yêu cầu tiến trình Media Utility Low-IL tạo 1 D3D11 shared texture
+    /// (`SHARED_NTHANDLE | SHARED_KEYEDMUTEX`) và gửi handle thô cho Broker nhân bản an toàn.
+    ExportSharedTestFrame {
+        /// Chiều rộng texture.
+        width: u32,
+        /// Chiều cao texture.
+        height: u32,
+        /// Định dạng pixel (`Nv12` / `Bgra8`).
+        format: SharedPixelFormat,
+        /// Không gian màu YCbCr.
+        color_space: VideoColorSpace,
+        /// Dải màu Limited / Full.
+        nominal_range: VideoNominalRange,
+        /// Thế hệ frame.
+        generation: u64,
+        /// Giá trị kênh Y (hoặc R với BGRA8).
+        luma: u8,
+        /// Giá trị kênh U (hoặc G với BGRA8).
+        u_val: u8,
+        /// Giá trị kênh V (hoặc B với BGRA8).
+        v_val: u8,
+    },
     /// Request clean shutdown of the Media Utility Process.
     Shutdown,
 }
@@ -292,6 +334,20 @@ pub enum MediaEvent {
     },
     /// Updated telemetry snapshot.
     Metrics(MediaPlayerMetrics),
+    /// Confirmed synchronous teardown of a player instance.
+    PlayerDestroyed {
+        /// Destroyed player ID.
+        player_id: u64,
+    },
+    /// Live self-security verification results from inside the sandboxed utility process.
+    SelfSecurityReport(SelfSecurityReport),
+    /// NT handle thuộc tiến trình utility và metadata đi kèm để Broker `DuplicateHandle`.
+    SharedFrameExported {
+        /// Giá trị handle trong không gian PID của Media Utility Process.
+        raw_handle_in_utility: u64,
+        /// Metadata đầy đủ để Broker xác minh adapter LUID và descriptor.
+        metadata: SharedFrameMetadata,
+    },
     /// Utility process acknowledged shutdown.
     ShutdownAck,
 }
@@ -595,6 +651,32 @@ pub fn encode_command(cmd: &MediaCommand) -> Result<Vec<u8>, MediaError> {
             out.push(TAG_CMD_DESTROY_PLAYER);
             out.extend_from_slice(&player_id.to_le_bytes());
         }
+        MediaCommand::SelfSecurityCheck { browser_pid } => {
+            out.push(TAG_CMD_SELF_SECURITY_CHECK);
+            out.extend_from_slice(&browser_pid.to_le_bytes());
+        }
+        MediaCommand::ExportSharedTestFrame {
+            width,
+            height,
+            format,
+            color_space,
+            nominal_range,
+            generation,
+            luma,
+            u_val,
+            v_val,
+        } => {
+            out.push(TAG_CMD_EXPORT_SHARED_TEST_FRAME);
+            out.extend_from_slice(&width.to_le_bytes());
+            out.extend_from_slice(&height.to_le_bytes());
+            out.push(*format as u8);
+            out.push(*color_space as u8);
+            out.push(*nominal_range as u8);
+            out.extend_from_slice(&generation.to_le_bytes());
+            out.push(*luma);
+            out.push(*u_val);
+            out.push(*v_val);
+        }
         MediaCommand::Shutdown => out.push(TAG_CMD_SHUTDOWN),
     }
     Ok(out)
@@ -614,17 +696,20 @@ pub fn decode_command(payload: &[u8]) -> Result<MediaCommand, MediaError> {
             MediaCommand::AuthHello { version, token }
         }
         TAG_CMD_QUERY_CAPS => MediaCommand::QueryCapabilities,
-        TAG_CMD_CREATE_PLAYER => MediaCommand::CreatePlayer {
-            player_id: cur.u64()?,
-            seekable: cur.bool()?,
-            enable_audio: cur.bool()?,
-        },
+        TAG_CMD_CREATE_PLAYER => {
+            let player_id = require_nonzero_player_id(cur.u64()?)?;
+            MediaCommand::CreatePlayer {
+                player_id,
+                seekable: cur.bool()?,
+                enable_audio: cur.bool()?,
+            }
+        }
         TAG_CMD_SET_INPUT_SIZE => MediaCommand::SetInputSize {
-            player_id: cur.u64()?,
+            player_id: require_nonzero_player_id(cur.u64()?)?,
             size_bytes: cur.u64()?,
         },
         TAG_CMD_PUSH_DATA => {
-            let player_id = cur.u64()?;
+            let player_id = require_nonzero_player_id(cur.u64()?)?;
             let len = cur.u32()? as usize;
             if len > MAX_CHUNK_BYTES {
                 return Err(MediaError::LimitExceeded {
@@ -637,16 +722,16 @@ pub fn decode_command(payload: &[u8]) -> Result<MediaCommand, MediaError> {
             MediaCommand::PushData { player_id, data }
         }
         TAG_CMD_END_OF_STREAM => MediaCommand::EndOfStream {
-            player_id: cur.u64()?,
+            player_id: require_nonzero_player_id(cur.u64()?)?,
         },
         TAG_CMD_PLAY => MediaCommand::Play {
-            player_id: cur.u64()?,
+            player_id: require_nonzero_player_id(cur.u64()?)?,
         },
         TAG_CMD_PAUSE => MediaCommand::Pause {
-            player_id: cur.u64()?,
+            player_id: require_nonzero_player_id(cur.u64()?)?,
         },
         TAG_CMD_SEEK => {
-            let player_id = cur.u64()?;
+            let player_id = require_nonzero_player_id(cur.u64()?)?;
             let position_secs = cur.f64()?;
             if position_secs < 0.0 {
                 return Err(MediaError::InvalidMessage(String::from(
@@ -659,19 +744,33 @@ pub fn decode_command(payload: &[u8]) -> Result<MediaCommand, MediaError> {
             }
         }
         TAG_CMD_STOP => MediaCommand::Stop {
-            player_id: cur.u64()?,
+            player_id: require_nonzero_player_id(cur.u64()?)?,
         },
         TAG_CMD_SET_VOLUME => {
-            let player_id = cur.u64()?;
+            let player_id = require_nonzero_player_id(cur.u64()?)?;
             let volume = cur.f64()?.clamp(0.0, 1.0);
             MediaCommand::SetVolume { player_id, volume }
         }
         TAG_CMD_SET_MUTE => MediaCommand::SetMute {
-            player_id: cur.u64()?,
+            player_id: require_nonzero_player_id(cur.u64()?)?,
             muted: cur.bool()?,
         },
         TAG_CMD_DESTROY_PLAYER => MediaCommand::DestroyPlayer {
-            player_id: cur.u64()?,
+            player_id: require_nonzero_player_id(cur.u64()?)?,
+        },
+        TAG_CMD_SELF_SECURITY_CHECK => MediaCommand::SelfSecurityCheck {
+            browser_pid: cur.u32()?,
+        },
+        TAG_CMD_EXPORT_SHARED_TEST_FRAME => MediaCommand::ExportSharedTestFrame {
+            width: cur.u32()?,
+            height: cur.u32()?,
+            format: SharedPixelFormat::from_u8(cur.u8()?)?,
+            color_space: VideoColorSpace::from_u8(cur.u8()?)?,
+            nominal_range: VideoNominalRange::from_u8(cur.u8()?)?,
+            generation: cur.u64()?,
+            luma: cur.u8()?,
+            u_val: cur.u8()?,
+            v_val: cur.u8()?,
         },
         TAG_CMD_SHUTDOWN => MediaCommand::Shutdown,
         other => {
@@ -692,6 +791,39 @@ pub fn write_event<W: Write>(writer: &mut W, ev: &MediaEvent) -> Result<(), Medi
         _ => MAX_CONTROL_MSG_BYTES,
     };
     write_frame(writer, &payload, cap)
+}
+
+/// Ghi trực tiếp sự kiện `VideoFrame` từ slice `&[u8]` (tránh move/drop `Vec<u8>` để tái sử
+/// dụng ngay trong `FrameBufferPool` ở Media Utility Process).
+pub fn write_video_frame_borrowed<W: Write>(
+    writer: &mut W,
+    player_id: u64,
+    width: u32,
+    height: u32,
+    pts_ms: u64,
+    bgra: &[u8],
+) -> Result<(), MediaError> {
+    if bgra.len() > MAX_FRAME_MSG_BYTES {
+        return Err(MediaError::LimitExceeded {
+            resource: "video_frame_bytes",
+            actual: bgra.len(),
+            limit: MAX_FRAME_MSG_BYTES,
+        });
+    }
+    let payload_len = 1 + 8 + 4 + 4 + 8 + bgra.len();
+    let total_len = payload_len as u32;
+    let map_io = |e: std::io::Error| MediaError::Ipc(format!("pipe write frame failed: {e}"));
+    writer.write_all(&total_len.to_le_bytes()).map_err(map_io)?;
+    let mut header = [0_u8; 25];
+    header[0] = TAG_EVT_VIDEO_FRAME;
+    header[1..9].copy_from_slice(&player_id.to_le_bytes());
+    header[9..13].copy_from_slice(&width.to_le_bytes());
+    header[13..17].copy_from_slice(&height.to_le_bytes());
+    header[17..25].copy_from_slice(&pts_ms.to_le_bytes());
+    writer.write_all(&header).map_err(map_io)?;
+    writer.write_all(bgra).map_err(map_io)?;
+    writer.flush().map_err(map_io)?;
+    Ok(())
 }
 
 /// Reads and strictly validates a [`MediaEvent`].
@@ -821,10 +953,45 @@ pub fn encode_event(ev: &MediaEvent) -> Result<Vec<u8>, MediaError> {
             out.extend_from_slice(&m.dropped_frames.to_le_bytes());
             out.extend_from_slice(&m.audio_underruns.to_le_bytes());
             out.extend_from_slice(&m.avg_abs_drift_ms.to_le_bytes());
+            out.extend_from_slice(&m.median_abs_drift_ms.to_le_bytes());
+            out.extend_from_slice(&m.p95_abs_drift_ms.to_le_bytes());
             out.extend_from_slice(&m.max_abs_drift_ms.to_le_bytes());
+            out.extend_from_slice(&m.drift_slope_ms_per_s.to_le_bytes());
             out.push(u8::from(m.hardware_decode));
             out.extend_from_slice(&m.gpu_dedicated_bytes.to_le_bytes());
             out.extend_from_slice(&m.gpu_shared_bytes.to_le_bytes());
+        }
+        MediaEvent::PlayerDestroyed { player_id } => {
+            out.push(TAG_EVT_PLAYER_DESTROYED);
+            out.extend_from_slice(&player_id.to_le_bytes());
+        }
+        MediaEvent::SelfSecurityReport(r) => {
+            out.push(TAG_EVT_SELF_SECURITY_REPORT);
+            out.push(u8::from(r.win_temp_write_blocked));
+            out.push(u8::from(r.user_profile_write_blocked));
+            out.push(u8::from(r.parent_open_all_access_blocked));
+            out.push(u8::from(r.child_spawn_blocked));
+            out.extend_from_slice(&r.self_integrity_rid.to_le_bytes());
+            out.push(u8::from(r.self_is_restricted));
+            out.push(u8::from(r.self_in_job));
+            push_str(&mut out, &r.detail, 1024)?;
+        }
+        MediaEvent::SharedFrameExported {
+            raw_handle_in_utility,
+            metadata,
+        } => {
+            out.push(TAG_EVT_SHARED_FRAME_EXPORTED);
+            out.extend_from_slice(&raw_handle_in_utility.to_le_bytes());
+            out.extend_from_slice(&metadata.width.to_le_bytes());
+            out.extend_from_slice(&metadata.height.to_le_bytes());
+            out.extend_from_slice(&metadata.pts_ms.to_le_bytes());
+            out.extend_from_slice(&metadata.generation.to_le_bytes());
+            out.push(metadata.format as u8);
+            out.push(metadata.color_space as u8);
+            out.push(metadata.nominal_range as u8);
+            out.extend_from_slice(&metadata.adapter_luid.to_le_bytes());
+            out.extend_from_slice(&metadata.y_stride.to_le_bytes());
+            out.extend_from_slice(&metadata.uv_stride.to_le_bytes());
         }
         MediaEvent::ShutdownAck => out.push(TAG_EVT_SHUTDOWN_ACK),
     }
@@ -946,11 +1113,42 @@ pub fn decode_event(payload: &[u8], limits: &MediaLimits) -> Result<MediaEvent, 
             dropped_frames: cur.u64()?,
             audio_underruns: cur.u64()?,
             avg_abs_drift_ms: cur.f64()?,
+            median_abs_drift_ms: cur.f64()?,
+            p95_abs_drift_ms: cur.f64()?,
             max_abs_drift_ms: cur.f64()?,
+            drift_slope_ms_per_s: cur.f64()?,
             hardware_decode: cur.bool()?,
             gpu_dedicated_bytes: cur.u64()?,
             gpu_shared_bytes: cur.u64()?,
         }),
+        TAG_EVT_PLAYER_DESTROYED => MediaEvent::PlayerDestroyed {
+            player_id: cur.u64()?,
+        },
+        TAG_EVT_SELF_SECURITY_REPORT => MediaEvent::SelfSecurityReport(SelfSecurityReport {
+            win_temp_write_blocked: cur.bool()?,
+            user_profile_write_blocked: cur.bool()?,
+            parent_open_all_access_blocked: cur.bool()?,
+            child_spawn_blocked: cur.bool()?,
+            self_integrity_rid: cur.u32()?,
+            self_is_restricted: cur.bool()?,
+            self_in_job: cur.bool()?,
+            detail: cur.string(1024)?,
+        }),
+        TAG_EVT_SHARED_FRAME_EXPORTED => MediaEvent::SharedFrameExported {
+            raw_handle_in_utility: cur.u64()?,
+            metadata: SharedFrameMetadata {
+                width: cur.u32()?,
+                height: cur.u32()?,
+                pts_ms: cur.u64()?,
+                generation: cur.u64()?,
+                format: SharedPixelFormat::from_u8(cur.u8()?)?,
+                color_space: VideoColorSpace::from_u8(cur.u8()?)?,
+                nominal_range: VideoNominalRange::from_u8(cur.u8()?)?,
+                adapter_luid: i64::from_le_bytes(cur.take(8)?.try_into().expect("8 bytes")),
+                y_stride: cur.u32()?,
+                uv_stride: cur.u32()?,
+            },
+        },
         TAG_EVT_SHUTDOWN_ACK => MediaEvent::ShutdownAck,
         other => {
             return Err(MediaError::InvalidMessage(format!(
@@ -960,6 +1158,15 @@ pub fn decode_event(payload: &[u8], limits: &MediaLimits) -> Result<MediaEvent, 
     };
     cur.finish()?;
     Ok(ev)
+}
+
+fn require_nonzero_player_id(id: u64) -> Result<u64, MediaError> {
+    if id == 0 {
+        return Err(MediaError::InvalidMessage(String::from(
+            "player_id must be non-zero",
+        )));
+    }
+    Ok(id)
 }
 
 #[cfg(test)]
