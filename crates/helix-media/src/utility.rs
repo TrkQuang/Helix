@@ -21,9 +21,13 @@ use crate::protocol::{
     MediaPlaybackState, MediaPlayerMetrics, PROTOCOL_VERSION,
 };
 use crate::wasapi::WasapiAudioOutput;
+use crate::wmf::d3d11::D3d11VideoContext;
 use crate::wmf::decoder::WmfSourceDecoder;
 use crate::wmf::memory_stream::MemoryStreamHandle;
 use crate::wmf::probe::probe_host_codecs;
+use crate::wmf::shared_texture::{
+    SharedGpuSurface, SharedPixelFormat, VideoColorSpace, VideoNominalRange,
+};
 use crate::wmf::MfGuard;
 
 enum WorkerCtrl {
@@ -156,6 +160,7 @@ fn dispatch_loop(
     players: &mut HashMap<u64, UtilityPlayer>,
     limits: MediaLimits,
 ) -> Result<(), MediaError> {
+    let mut shared_test_holder: Option<(D3d11VideoContext, SharedGpuSurface)> = None;
     loop {
         let cmd = match read_command(reader) {
             Ok(c) => c,
@@ -189,6 +194,52 @@ fn dispatch_loop(
             MediaCommand::SelfSecurityCheck { browser_pid } => {
                 let report = crate::sandbox::run_self_security_probe(browser_pid);
                 send_event(writer, &MediaEvent::SelfSecurityReport(report))?;
+            }
+            MediaCommand::ExportSharedTestFrame {
+                width,
+                height,
+                format,
+                color_space,
+                nominal_range,
+                generation,
+                luma,
+                u_val,
+                v_val,
+            } => {
+                // Giữ surface sống trong `shared_test_holder` cho tới lần export kế tiếp hoặc shutdown
+                // để Broker `DuplicateHandle` không bao giờ gặp handle đã đóng.
+                let res = export_shared_test_surface(
+                    &mut shared_test_holder,
+                    width,
+                    height,
+                    format,
+                    color_space,
+                    nominal_range,
+                    generation,
+                    luma,
+                    u_val,
+                    v_val,
+                );
+                match res {
+                    Ok((raw_h, metadata)) => {
+                        send_event(
+                            writer,
+                            &MediaEvent::SharedFrameExported {
+                                raw_handle_in_utility: raw_h,
+                                metadata,
+                            },
+                        )?;
+                    }
+                    Err(e) => {
+                        send_event(
+                            writer,
+                            &MediaEvent::Error {
+                                player_id: 0,
+                                message: format!("ExportSharedTestFrame failed: {e}"),
+                            },
+                        )?;
+                    }
+                }
             }
             MediaCommand::QueryCapabilities => {
                 let caps = probe_host_codecs(true);
@@ -815,6 +866,37 @@ fn player_worker_main(
     }
     decoder.reclaim_idle_buffers();
     drop(decoder);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn export_shared_test_surface(
+    holder: &mut Option<(D3d11VideoContext, SharedGpuSurface)>,
+    width: u32,
+    height: u32,
+    format: SharedPixelFormat,
+    color_space: VideoColorSpace,
+    nominal_range: VideoNominalRange,
+    generation: u64,
+    luma: u8,
+    u_val: u8,
+    v_val: u8,
+) -> Result<(u64, crate::wmf::shared_texture::SharedFrameMetadata), MediaError> {
+    let ctx = D3d11VideoContext::try_create()?;
+    let mut surface = SharedGpuSurface::create(
+        &ctx,
+        width,
+        height,
+        format,
+        color_space,
+        nominal_range,
+        generation,
+    )?;
+    surface.write_test_pattern(&ctx, luma, u_val, v_val, 500)?;
+    surface.set_frame_timing(42, generation);
+    let raw = surface.raw_handle_in_owner_process();
+    let meta = surface.metadata();
+    *holder = Some((ctx, surface));
+    Ok((raw, meta))
 }
 
 fn send_event(out: &Arc<Mutex<PipeWriter>>, ev: &MediaEvent) -> Result<(), MediaError> {

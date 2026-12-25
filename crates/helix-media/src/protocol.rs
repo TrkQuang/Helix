@@ -9,6 +9,9 @@ use crate::codec::{CodecCapability, CodecSupportLevel, MediaCapabilities};
 use crate::error::MediaError;
 use crate::limits::{MediaLimits, MAX_CHUNK_BYTES, MAX_CONTROL_MSG_BYTES, MAX_FRAME_MSG_BYTES};
 use crate::sandbox::SelfSecurityReport;
+use crate::wmf::shared_texture::{
+    SharedFrameMetadata, SharedPixelFormat, VideoColorSpace, VideoNominalRange,
+};
 
 /// Protocol version header checked during handshake.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -31,6 +34,7 @@ const TAG_CMD_SET_MUTE: u8 = 0x19;
 const TAG_CMD_DESTROY_PLAYER: u8 = 0x1A;
 const TAG_CMD_SET_INPUT_SIZE: u8 = 0x1B;
 const TAG_CMD_SELF_SECURITY_CHECK: u8 = 0x1C;
+const TAG_CMD_EXPORT_SHARED_TEST_FRAME: u8 = 0x1D;
 const TAG_CMD_SHUTDOWN: u8 = 0x1F;
 
 const TAG_EVT_CAPABILITIES: u8 = 0x20;
@@ -47,6 +51,7 @@ const TAG_EVT_PLAYER_CREATED: u8 = 0x2A;
 const TAG_EVT_METRICS: u8 = 0x2B;
 const TAG_EVT_PLAYER_DESTROYED: u8 = 0x2C;
 const TAG_EVT_SELF_SECURITY_REPORT: u8 = 0x2D;
+const TAG_EVT_SHARED_FRAME_EXPORTED: u8 = 0x2E;
 const TAG_EVT_SHUTDOWN_ACK: u8 = 0x2F;
 
 /// Playback lifecycle state reported over IPC.
@@ -221,6 +226,28 @@ pub enum MediaCommand {
         /// Browser parent PID to test `OpenProcess(PROCESS_ALL_ACCESS)` against.
         browser_pid: u32,
     },
+    /// PoC Phase 14.2: yêu cầu tiến trình Media Utility Low-IL tạo 1 D3D11 shared texture
+    /// (`SHARED_NTHANDLE | SHARED_KEYEDMUTEX`) và gửi handle thô cho Broker nhân bản an toàn.
+    ExportSharedTestFrame {
+        /// Chiều rộng texture.
+        width: u32,
+        /// Chiều cao texture.
+        height: u32,
+        /// Định dạng pixel (`Nv12` / `Bgra8`).
+        format: SharedPixelFormat,
+        /// Không gian màu YCbCr.
+        color_space: VideoColorSpace,
+        /// Dải màu Limited / Full.
+        nominal_range: VideoNominalRange,
+        /// Thế hệ frame.
+        generation: u64,
+        /// Giá trị kênh Y (hoặc R với BGRA8).
+        luma: u8,
+        /// Giá trị kênh U (hoặc G với BGRA8).
+        u_val: u8,
+        /// Giá trị kênh V (hoặc B với BGRA8).
+        v_val: u8,
+    },
     /// Request clean shutdown of the Media Utility Process.
     Shutdown,
 }
@@ -314,6 +341,13 @@ pub enum MediaEvent {
     },
     /// Live self-security verification results from inside the sandboxed utility process.
     SelfSecurityReport(SelfSecurityReport),
+    /// NT handle thuộc tiến trình utility và metadata đi kèm để Broker `DuplicateHandle`.
+    SharedFrameExported {
+        /// Giá trị handle trong không gian PID của Media Utility Process.
+        raw_handle_in_utility: u64,
+        /// Metadata đầy đủ để Broker xác minh adapter LUID và descriptor.
+        metadata: SharedFrameMetadata,
+    },
     /// Utility process acknowledged shutdown.
     ShutdownAck,
 }
@@ -621,6 +655,28 @@ pub fn encode_command(cmd: &MediaCommand) -> Result<Vec<u8>, MediaError> {
             out.push(TAG_CMD_SELF_SECURITY_CHECK);
             out.extend_from_slice(&browser_pid.to_le_bytes());
         }
+        MediaCommand::ExportSharedTestFrame {
+            width,
+            height,
+            format,
+            color_space,
+            nominal_range,
+            generation,
+            luma,
+            u_val,
+            v_val,
+        } => {
+            out.push(TAG_CMD_EXPORT_SHARED_TEST_FRAME);
+            out.extend_from_slice(&width.to_le_bytes());
+            out.extend_from_slice(&height.to_le_bytes());
+            out.push(*format as u8);
+            out.push(*color_space as u8);
+            out.push(*nominal_range as u8);
+            out.extend_from_slice(&generation.to_le_bytes());
+            out.push(*luma);
+            out.push(*u_val);
+            out.push(*v_val);
+        }
         MediaCommand::Shutdown => out.push(TAG_CMD_SHUTDOWN),
     }
     Ok(out)
@@ -704,6 +760,17 @@ pub fn decode_command(payload: &[u8]) -> Result<MediaCommand, MediaError> {
         },
         TAG_CMD_SELF_SECURITY_CHECK => MediaCommand::SelfSecurityCheck {
             browser_pid: cur.u32()?,
+        },
+        TAG_CMD_EXPORT_SHARED_TEST_FRAME => MediaCommand::ExportSharedTestFrame {
+            width: cur.u32()?,
+            height: cur.u32()?,
+            format: SharedPixelFormat::from_u8(cur.u8()?)?,
+            color_space: VideoColorSpace::from_u8(cur.u8()?)?,
+            nominal_range: VideoNominalRange::from_u8(cur.u8()?)?,
+            generation: cur.u64()?,
+            luma: cur.u8()?,
+            u_val: cur.u8()?,
+            v_val: cur.u8()?,
         },
         TAG_CMD_SHUTDOWN => MediaCommand::Shutdown,
         other => {
@@ -876,6 +943,23 @@ pub fn encode_event(ev: &MediaEvent) -> Result<Vec<u8>, MediaError> {
             out.push(u8::from(r.self_in_job));
             push_str(&mut out, &r.detail, 1024)?;
         }
+        MediaEvent::SharedFrameExported {
+            raw_handle_in_utility,
+            metadata,
+        } => {
+            out.push(TAG_EVT_SHARED_FRAME_EXPORTED);
+            out.extend_from_slice(&raw_handle_in_utility.to_le_bytes());
+            out.extend_from_slice(&metadata.width.to_le_bytes());
+            out.extend_from_slice(&metadata.height.to_le_bytes());
+            out.extend_from_slice(&metadata.pts_ms.to_le_bytes());
+            out.extend_from_slice(&metadata.generation.to_le_bytes());
+            out.push(metadata.format as u8);
+            out.push(metadata.color_space as u8);
+            out.push(metadata.nominal_range as u8);
+            out.extend_from_slice(&metadata.adapter_luid.to_le_bytes());
+            out.extend_from_slice(&metadata.y_stride.to_le_bytes());
+            out.extend_from_slice(&metadata.uv_stride.to_le_bytes());
+        }
         MediaEvent::ShutdownAck => out.push(TAG_EVT_SHUTDOWN_ACK),
     }
     Ok(out)
@@ -1017,6 +1101,21 @@ pub fn decode_event(payload: &[u8], limits: &MediaLimits) -> Result<MediaEvent, 
             self_in_job: cur.bool()?,
             detail: cur.string(1024)?,
         }),
+        TAG_EVT_SHARED_FRAME_EXPORTED => MediaEvent::SharedFrameExported {
+            raw_handle_in_utility: cur.u64()?,
+            metadata: SharedFrameMetadata {
+                width: cur.u32()?,
+                height: cur.u32()?,
+                pts_ms: cur.u64()?,
+                generation: cur.u64()?,
+                format: SharedPixelFormat::from_u8(cur.u8()?)?,
+                color_space: VideoColorSpace::from_u8(cur.u8()?)?,
+                nominal_range: VideoNominalRange::from_u8(cur.u8()?)?,
+                adapter_luid: i64::from_le_bytes(cur.take(8)?.try_into().expect("8 bytes")),
+                y_stride: cur.u32()?,
+                uv_stride: cur.u32()?,
+            },
+        },
         TAG_EVT_SHUTDOWN_ACK => MediaEvent::ShutdownAck,
         other => {
             return Err(MediaError::InvalidMessage(format!(

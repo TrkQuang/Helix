@@ -498,6 +498,7 @@ fn dispatch_event(
         | MediaEvent::PlayerCreated { .. }
         | MediaEvent::PlayerDestroyed { .. }
         | MediaEvent::SelfSecurityReport(_)
+        | MediaEvent::SharedFrameExported { .. }
         | MediaEvent::Metrics(_)
         | MediaEvent::ShutdownAck => {}
     }

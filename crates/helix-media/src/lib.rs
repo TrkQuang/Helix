@@ -42,6 +42,14 @@ pub use sandbox::{
 #[cfg(windows)]
 pub use utility::run_media_utility_process;
 #[cfg(windows)]
+pub use wmf::d3d11::{enumerate_dxgi_adapters, D3d11VideoContext, DxgiAdapterInfo};
+#[cfg(windows)]
 pub use wmf::probe::probe_host_codecs;
+#[cfg(windows)]
+pub use wmf::shared_texture::{
+    duplicate_shared_handle_from_process, duplicate_shared_handle_from_self,
+    readback_bgra_for_verification, D3d11Nv12Converter, ImportedSharedTexture, SharedFrameMetadata,
+    SharedGpuSurface, SharedPixelFormat, VideoColorSpace, VideoNominalRange, WmfNv12GpuDecoder,
+};
 #[cfg(windows)]
 pub use wmf::synth::{generate_test_mp4, generate_test_wav};

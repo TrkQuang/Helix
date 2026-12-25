@@ -25,6 +25,10 @@ use crate::protocol::{
     write_command, write_event, MediaCommand, MediaEvent, AUTH_TOKEN_LEN, PROTOCOL_VERSION,
 };
 use crate::sandbox::{spawn_sandboxed_media_process, SandboxedMediaChild, SelfSecurityReport};
+use crate::wmf::shared_texture::{
+    duplicate_shared_handle_from_process, SharedFrameMetadata, SharedPixelFormat, VideoColorSpace,
+    VideoNominalRange,
+};
 
 const PLAYER_EVENT_QUEUE_BOUND: usize = 16;
 
@@ -59,6 +63,7 @@ struct BrokerInner {
     players: Arc<Mutex<HashMap<u64, SyncSender<MediaEvent>>>>,
     caps_waiters: Arc<Mutex<Vec<mpsc::Sender<MediaCapabilities>>>>,
     self_sec_waiters: Arc<Mutex<Vec<mpsc::Sender<SelfSecurityReport>>>>,
+    shared_frame_waiters: Arc<Mutex<Vec<mpsc::Sender<(u64, SharedFrameMetadata)>>>>,
     next_player_id: AtomicU64,
     spawn_count: u64,
     crash_count: Arc<AtomicU64>,
@@ -180,6 +185,7 @@ impl MediaBroker {
                 players: Arc::new(Mutex::new(HashMap::new())),
                 caps_waiters: Arc::new(Mutex::new(Vec::new())),
                 self_sec_waiters: Arc::new(Mutex::new(Vec::new())),
+                shared_frame_waiters: Arc::new(Mutex::new(Vec::new())),
                 next_player_id: AtomicU64::new(1),
                 spawn_count: 0,
                 crash_count: Arc::new(AtomicU64::new(0)),
@@ -245,6 +251,66 @@ impl MediaBroker {
         rx.recv_timeout(Duration::from_secs(10)).map_err(|_| {
             MediaError::Process(String::from("timed out waiting for SelfSecurityReport"))
         })
+    }
+
+    /// PoC Phase 14.2: yêu cầu Media Utility Low-IL tạo shared texture, sau đó Broker dùng
+    /// `DuplicateHandle` trên `process_handle` do chính Broker sở hữu để nhân bản NT handle
+    /// sang tiến trình Browser (kiểm tra khớp `adapter_luid`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_and_duplicate_shared_test_frame(
+        &self,
+        width: u32,
+        height: u32,
+        format: SharedPixelFormat,
+        color_space: VideoColorSpace,
+        nominal_range: VideoNominalRange,
+        generation: u64,
+        luma: u8,
+        u_val: u8,
+        v_val: u8,
+        consumer_adapter_luid: i64,
+    ) -> Result<(std::os::windows::io::OwnedHandle, SharedFrameMetadata), MediaError> {
+        self.ensure_started()?;
+        let (tx, rx) = mpsc::channel();
+        {
+            let st = self
+                .inner
+                .lock()
+                .map_err(|_| MediaError::Process(String::from("broker mutex poisoned")))?;
+            if let Ok(mut waiters) = st.shared_frame_waiters.lock() {
+                waiters.push(tx);
+            };
+        }
+        self.send_raw(MediaCommand::ExportSharedTestFrame {
+            width,
+            height,
+            format,
+            color_space,
+            nominal_range,
+            generation,
+            luma,
+            u_val,
+            v_val,
+        })?;
+        let (raw_h, meta) = rx.recv_timeout(Duration::from_secs(10)).map_err(|_| {
+            MediaError::Process(String::from("timed out waiting for SharedFrameExported"))
+        })?;
+        let st = self
+            .inner
+            .lock()
+            .map_err(|_| MediaError::Process(String::from("broker mutex poisoned")))?;
+        let Some(ref live) = st.live else {
+            return Err(MediaError::Process(String::from(
+                "media utility exited before DuplicateHandle",
+            )));
+        };
+        let dup = duplicate_shared_handle_from_process(
+            live.child.raw_process_handle(),
+            raw_h,
+            consumer_adapter_luid,
+            &meta,
+        )?;
+        Ok((dup, meta))
     }
 
     /// Queries host codec capabilities inside the isolated Media Utility Process (cached).
@@ -377,6 +443,7 @@ impl MediaBroker {
         let players_map = Arc::clone(&st.players);
         let caps_waiters = Arc::clone(&st.caps_waiters);
         let self_sec_waiters = Arc::clone(&st.self_sec_waiters);
+        let shared_frame_waiters = Arc::clone(&st.shared_frame_waiters);
         let cached_caps = Arc::clone(&st.cached_caps);
         let crash_count = Arc::clone(&st.crash_count);
         let limits = st.limits;
@@ -390,6 +457,7 @@ impl MediaBroker {
                     &players_map,
                     &caps_waiters,
                     &self_sec_waiters,
+                    &shared_frame_waiters,
                     &cached_caps,
                     &crash_count,
                 );
@@ -531,12 +599,14 @@ impl MediaBridgeClient {
         let p_c = Arc::clone(&players);
         let cw_c = Arc::clone(&caps_waiters);
         let sw_c = Arc::clone(&self_sec_waiters);
+        let sf_c: Arc<Mutex<Vec<mpsc::Sender<(u64, SharedFrameMetadata)>>>> =
+            Arc::new(Mutex::new(Vec::new()));
         let cc_c = Arc::clone(&cached_caps);
         let cr_c = Arc::clone(&crash);
         let rt = thread::Builder::new()
             .name(String::from("helix-media-bridge-rx"))
             .spawn(move || {
-                broker_reader_loop(&mut reader, limits, &p_c, &cw_c, &sw_c, &cc_c, &cr_c)
+                broker_reader_loop(&mut reader, limits, &p_c, &cw_c, &sw_c, &sf_c, &cc_c, &cr_c)
             })
             .map_err(|e| MediaError::Ipc(format!("spawn bridge reader: {e}")))?;
 
@@ -749,6 +819,20 @@ fn run_renderer_bridge_session(
                 }
                 let _ = broker.destroy_player(player_id);
             }
+            MediaCommand::ExportSharedTestFrame { .. } | MediaCommand::SelfSecurityCheck { .. } => {
+                // Từ chối tuyệt đối các lệnh kiểm tra/handle đặc quyền từ Renderer AppContainer.
+                if let Ok(mut w) = writer.lock() {
+                    let _ = write_event(
+                        &mut *w,
+                        &MediaEvent::Error {
+                            player_id: 0,
+                            message: String::from(
+                                "unauthorized privileged broker command from renderer",
+                            ),
+                        },
+                    );
+                }
+            }
             other => {
                 let _ = broker.send_raw(other);
             }
@@ -766,6 +850,7 @@ fn broker_reader_loop(
     players: &Arc<Mutex<HashMap<u64, SyncSender<MediaEvent>>>>,
     caps_waiters: &Arc<Mutex<Vec<mpsc::Sender<MediaCapabilities>>>>,
     self_sec_waiters: &Arc<Mutex<Vec<mpsc::Sender<SelfSecurityReport>>>>,
+    shared_frame_waiters: &Arc<Mutex<Vec<mpsc::Sender<(u64, SharedFrameMetadata)>>>>,
     cached_caps: &Arc<Mutex<Option<MediaCapabilities>>>,
     crash_count: &Arc<AtomicU64>,
 ) {
@@ -793,6 +878,16 @@ fn broker_reader_loop(
                     }
                 }
             }
+            MediaEvent::SharedFrameExported {
+                raw_handle_in_utility,
+                metadata,
+            } => {
+                if let Ok(mut w) = shared_frame_waiters.lock() {
+                    for tx in w.drain(..) {
+                        let _ = tx.send((raw_handle_in_utility, metadata));
+                    }
+                }
+            }
             other => {
                 let target = match &other {
                     MediaEvent::PlayerCreated { player_id }
@@ -810,6 +905,7 @@ fn broker_reader_loop(
                     MediaEvent::AuthAck { .. }
                     | MediaEvent::Capabilities(_)
                     | MediaEvent::SelfSecurityReport(_)
+                    | MediaEvent::SharedFrameExported { .. }
                     | MediaEvent::ShutdownAck => None,
                 };
                 if let Some(id) = target {

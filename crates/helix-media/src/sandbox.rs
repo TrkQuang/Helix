@@ -68,6 +68,12 @@ impl SandboxedMediaChild {
         self.pid
     }
 
+    /// Raw Win32 `HANDLE` tiến trình thuộc sở hữu Broker (chỉ dùng cho `DuplicateHandle`).
+    pub fn raw_process_handle(&self) -> HANDLE {
+        use std::os::windows::io::AsRawHandle;
+        HANDLE(self.process_handle.as_raw_handle())
+    }
+
     /// Kiểm tra tiến trình còn chạy hay đã thoát (`Ok(None)` = đang chạy).
     pub fn try_wait(&self) -> Result<Option<u32>, MediaError> {
         use std::os::windows::io::AsRawHandle;

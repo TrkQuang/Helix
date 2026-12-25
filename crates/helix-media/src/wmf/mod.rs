@@ -5,6 +5,7 @@ pub mod d3d11;
 pub mod decoder;
 pub mod memory_stream;
 pub mod probe;
+pub mod shared_texture;
 pub mod synth;
 
 use windows::Win32::Media::MediaFoundation::{
