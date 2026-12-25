@@ -27,7 +27,9 @@ pub mod wmf;
 pub use clock::{AvSyncClock, SyncDecision};
 pub use codec::{CodecCapability, CodecSupportLevel, MediaCapabilities};
 pub use error::MediaError;
-pub use limits::{FrameBufferPool, MediaLimits};
+pub use limits::{
+    FrameBufferPool, FrameLifecycleSlot, FrameLifecycleState, FrameSlotRing, MediaLimits,
+};
 pub use protocol::{
     MediaCommand, MediaEvent, MediaMetadata, MediaPlaybackState, MediaPlayerMetrics,
     AUTH_TOKEN_LEN, PROTOCOL_VERSION,

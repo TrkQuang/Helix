@@ -793,6 +793,39 @@ pub fn write_event<W: Write>(writer: &mut W, ev: &MediaEvent) -> Result<(), Medi
     write_frame(writer, &payload, cap)
 }
 
+/// Ghi trực tiếp sự kiện `VideoFrame` từ slice `&[u8]` (tránh move/drop `Vec<u8>` để tái sử
+/// dụng ngay trong `FrameBufferPool` ở Media Utility Process).
+pub fn write_video_frame_borrowed<W: Write>(
+    writer: &mut W,
+    player_id: u64,
+    width: u32,
+    height: u32,
+    pts_ms: u64,
+    bgra: &[u8],
+) -> Result<(), MediaError> {
+    if bgra.len() > MAX_FRAME_MSG_BYTES {
+        return Err(MediaError::LimitExceeded {
+            resource: "video_frame_bytes",
+            actual: bgra.len(),
+            limit: MAX_FRAME_MSG_BYTES,
+        });
+    }
+    let payload_len = 1 + 8 + 4 + 4 + 8 + bgra.len();
+    let total_len = payload_len as u32;
+    let map_io = |e: std::io::Error| MediaError::Ipc(format!("pipe write frame failed: {e}"));
+    writer.write_all(&total_len.to_le_bytes()).map_err(map_io)?;
+    let mut header = [0_u8; 25];
+    header[0] = TAG_EVT_VIDEO_FRAME;
+    header[1..9].copy_from_slice(&player_id.to_le_bytes());
+    header[9..13].copy_from_slice(&width.to_le_bytes());
+    header[13..17].copy_from_slice(&height.to_le_bytes());
+    header[17..25].copy_from_slice(&pts_ms.to_le_bytes());
+    writer.write_all(&header).map_err(map_io)?;
+    writer.write_all(bgra).map_err(map_io)?;
+    writer.flush().map_err(map_io)?;
+    Ok(())
+}
+
 /// Reads and strictly validates a [`MediaEvent`].
 pub fn read_event<R: Read>(reader: &mut R, limits: &MediaLimits) -> Result<MediaEvent, MediaError> {
     let buf = read_frame(reader, limits.max_frame_bytes + 64)?;

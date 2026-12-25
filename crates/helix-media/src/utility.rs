@@ -17,8 +17,9 @@ use crate::error::MediaError;
 use crate::limits::{MediaLimits, MAX_STREAM_BUFFER_BYTES};
 use crate::pipe::{DualPipeServer, PipeReader, PipeWriter};
 use crate::protocol::{
-    constant_time_eq_token, decode_token_hex, read_command, write_event, MediaCommand, MediaEvent,
-    MediaPlaybackState, MediaPlayerMetrics, PROTOCOL_VERSION,
+    constant_time_eq_token, decode_token_hex, read_command, write_event,
+    write_video_frame_borrowed, MediaCommand, MediaEvent, MediaPlaybackState, MediaPlayerMetrics,
+    PROTOCOL_VERSION,
 };
 use crate::wasapi::WasapiAudioOutput;
 use crate::wmf::d3d11::D3d11VideoContext;
@@ -56,6 +57,8 @@ impl UtilityPlayer {
         player_id: u64,
         out: &Arc<Mutex<PipeWriter>>,
         limits: MediaLimits,
+        shared_d3d: Option<Arc<D3d11VideoContext>>,
+        low_memory_mode: bool,
     ) {
         if self.started {
             return;
@@ -80,6 +83,8 @@ impl UtilityPlayer {
                     enable_audio,
                     init_vol,
                     init_mute,
+                    shared_d3d,
+                    low_memory_mode,
                 );
             });
         if let Ok(h) = join {
@@ -154,6 +159,17 @@ pub fn run_media_utility_process(pipe_name: &str, token_hex: &str) -> Result<(),
     result
 }
 
+fn acquire_shared_d3d(slot: &mut Option<Arc<D3d11VideoContext>>) -> Option<Arc<D3d11VideoContext>> {
+    if let Some(ref existing) = slot {
+        if existing.check_device_removed().is_ok() {
+            return Some(Arc::clone(existing));
+        }
+    }
+    let created = D3d11VideoContext::try_create().ok().map(Arc::new);
+    *slot = created.clone();
+    created
+}
+
 fn dispatch_loop(
     reader: &mut PipeReader,
     writer: &Arc<Mutex<PipeWriter>>,
@@ -161,6 +177,9 @@ fn dispatch_loop(
     limits: MediaLimits,
 ) -> Result<(), MediaError> {
     let mut shared_test_holder: Option<(D3d11VideoContext, SharedGpuSurface)> = None;
+    // Một D3D11/DXVA device duy nhất dùng chung cho mọi player trong tiến trình utility
+    // (giảm mạnh heap driver/VRAM khi mở đồng thời 3–5 luồng HD, tự thả khi 0 player).
+    let mut shared_d3d: Option<Arc<D3d11VideoContext>> = None;
     loop {
         let cmd = match read_command(reader) {
             Ok(c) => c,
@@ -320,17 +339,21 @@ fn dispatch_loop(
                 }
             }
             MediaCommand::EndOfStream { player_id } => {
+                let active_count = players.len();
+                let d3d = acquire_shared_d3d(&mut shared_d3d);
                 if let Some(p) = players.get_mut(&player_id) {
                     p.eof_received = true;
                     p.stream.mark_eof();
                     // Open decoder immediately on EOF so HTMLMediaElement receives MetadataUpdated
                     // (and frame #0) and transitions out of HAVE_NOTHING without requiring Play first.
-                    p.ensure_worker_started(player_id, writer, limits);
+                    p.ensure_worker_started(player_id, writer, limits, d3d, active_count > 2);
                 }
             }
             MediaCommand::Play { player_id } => {
+                let active_count = players.len();
+                let d3d = acquire_shared_d3d(&mut shared_d3d);
                 if let Some(p) = players.get_mut(&player_id) {
-                    p.ensure_worker_started(player_id, writer, limits);
+                    p.ensure_worker_started(player_id, writer, limits, d3d, active_count > 2);
                     if let Some(ref tx) = p.ctrl_tx {
                         let _ = tx.send(WorkerCtrl::Play);
                     }
@@ -386,6 +409,9 @@ fn dispatch_loop(
                 if let Some(mut p) = players.remove(&player_id) {
                     p.shutdown();
                 }
+                if players.is_empty() {
+                    shared_d3d = None;
+                }
                 let _ = send_event(writer, &MediaEvent::PlayerDestroyed { player_id });
             }
             MediaCommand::Shutdown => {
@@ -409,6 +435,8 @@ fn player_worker_main(
     enable_audio: bool,
     init_vol: f64,
     init_mute: bool,
+    shared_d3d: Option<Arc<D3d11VideoContext>>,
+    low_memory_mode: bool,
 ) {
     let start_all = Instant::now();
     let _mf = match MfGuard::new() {
@@ -425,8 +453,13 @@ fn player_worker_main(
         }
     };
 
-    let mut decoder = match WmfSourceDecoder::open(&stream, limits, true) {
-        Ok(d) => d,
+    let mut decoder = match WmfSourceDecoder::open_with_d3d(&stream, limits, shared_d3d) {
+        Ok(mut d) => {
+            if low_memory_mode {
+                d.trim_pool_to(1);
+            }
+            d
+        }
         Err(e) => {
             let _ = send_event(
                 &out,
@@ -488,16 +521,15 @@ fn player_worker_main(
         if let Ok(Some(frame0)) = decoder.read_next_video_frame() {
             decoded_frames = 1;
             first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
-            let _ = send_event(
+            let _ = send_video_frame_borrowed(
                 &out,
-                &MediaEvent::VideoFrame {
-                    player_id,
-                    width: frame0.width,
-                    height: frame0.height,
-                    pts_ms: frame0.pts_ms,
-                    bgra: frame0.bgra,
-                },
+                player_id,
+                frame0.width,
+                frame0.height,
+                frame0.pts_ms,
+                &frame0.bgra,
             );
+            decoder.recycle_frame_buffer(frame0.bgra);
         } else {
             video_eof = true;
         }
@@ -668,16 +700,10 @@ fn player_worker_main(
                                         a.reanchor_base_pts_ms(frame_pts_ms);
                                     }
                                 }
-                                let _ = send_event(
-                                    &out,
-                                    &MediaEvent::VideoFrame {
-                                        player_id,
-                                        width: f.width,
-                                        height: f.height,
-                                        pts_ms: f.pts_ms,
-                                        bgra: f.bgra,
-                                    },
+                                let _ = send_video_frame_borrowed(
+                                    &out, player_id, f.width, f.height, f.pts_ms, &f.bgra,
                                 );
+                                decoder.recycle_frame_buffer(f.bgra);
                             } else {
                                 video_eof = true;
                             }
@@ -796,28 +822,26 @@ fn player_worker_main(
                         }
                         SyncDecision::Wait(dur) => {
                             thread::sleep(dur);
-                            let _ = send_event(
+                            let _ = send_video_frame_borrowed(
                                 &out,
-                                &MediaEvent::VideoFrame {
-                                    player_id,
-                                    width: frame.width,
-                                    height: frame.height,
-                                    pts_ms: frame.pts_ms,
-                                    bgra: frame.bgra,
-                                },
+                                player_id,
+                                frame.width,
+                                frame.height,
+                                frame.pts_ms,
+                                &frame.bgra,
                             );
+                            decoder.recycle_frame_buffer(frame.bgra);
                         }
                         SyncDecision::PresentNow => {
-                            let _ = send_event(
+                            let _ = send_video_frame_borrowed(
                                 &out,
-                                &MediaEvent::VideoFrame {
-                                    player_id,
-                                    width: frame.width,
-                                    height: frame.height,
-                                    pts_ms: frame.pts_ms,
-                                    bgra: frame.bgra,
-                                },
+                                player_id,
+                                frame.width,
+                                frame.height,
+                                frame.pts_ms,
+                                &frame.bgra,
                             );
+                            decoder.recycle_frame_buffer(frame.bgra);
                         }
                     }
                     if last_pos_emit.elapsed() >= Duration::from_millis(100) {
@@ -904,4 +928,18 @@ fn send_event(out: &Arc<Mutex<PipeWriter>>, ev: &MediaEvent) -> Result<(), Media
         .lock()
         .map_err(|_| MediaError::Ipc(String::from("writer mutex poisoned")))?;
     write_event(&mut *guard, ev)
+}
+
+fn send_video_frame_borrowed(
+    out: &Arc<Mutex<PipeWriter>>,
+    player_id: u64,
+    width: u32,
+    height: u32,
+    pts_ms: u64,
+    bgra: &[u8],
+) -> Result<(), MediaError> {
+    let mut guard = out
+        .lock()
+        .map_err(|_| MediaError::Ipc(String::from("writer mutex poisoned")))?;
+    write_video_frame_borrowed(&mut *guard, player_id, width, height, pts_ms, bgra)
 }

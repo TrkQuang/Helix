@@ -1,5 +1,7 @@
 //! Real WMF `IMFSourceReader` decoder reading exclusively from an in-memory `IMFByteStream`.
 
+use std::sync::Arc;
+
 use windows::Win32::Media::MediaFoundation::{
     IMFMediaType, IMFSample, IMFSourceReader, MFAudioFormat_Float, MFCreateAttributes,
     MFCreateMediaType, MFCreateSourceReaderFromByteStream, MFMediaType_Audio, MFMediaType_Video,
@@ -39,10 +41,10 @@ pub struct DecodedAudioChunk {
     pub samples: Vec<f32>,
 }
 
-/// WMF `IMFSourceReader` wrapper with bounded frame pooling and optional DXVA/D3D11 acceleration.
+/// WMF `IMFSourceReader` wrapper with bounded frame pooling and optional shared DXVA/D3D11 acceleration.
 pub struct WmfSourceDecoder {
     reader: IMFSourceReader,
-    d3d: Option<D3d11VideoContext>,
+    d3d: Option<Arc<D3d11VideoContext>>,
     limits: MediaLimits,
     metadata: MediaMetadata,
     video_stride: i32,
@@ -61,14 +63,24 @@ impl WmfSourceDecoder {
         try_hardware: bool,
     ) -> Result<Self, MediaError> {
         let d3d = if try_hardware {
-            D3d11VideoContext::try_create().ok()
+            D3d11VideoContext::try_create().ok().map(Arc::new)
         } else {
             None
         };
+        Self::open_with_d3d(stream, limits, d3d)
+    }
+
+    /// Mở `IMFSourceReader` dùng chung một [`Arc<D3d11VideoContext>`] trên toàn tiến trình
+    /// (tránh tạo N thiết bị D3D11/driver heap riêng biệt khi chạy đồng thời nhiều player).
+    pub fn open_with_d3d(
+        stream: &MemoryStreamHandle,
+        limits: MediaLimits,
+        d3d: Option<Arc<D3d11VideoContext>>,
+    ) -> Result<Self, MediaError> {
         let hardware_decode = d3d.is_some();
         let com_stream = stream.as_com_stream();
 
-        let reader = create_reader(&com_stream, d3d.as_ref())?;
+        let reader = create_reader(&com_stream, d3d.as_deref())?;
 
         // Probe and configure video stream (optional — audio-only files succeed without video).
         let (has_video, width, height, video_stride) = configure_video(&reader, &limits)?;
@@ -129,9 +141,14 @@ impl WmfSourceDecoder {
         self.pool.clear();
     }
 
+    /// Giảm số slot pool giữ lại khi có nhiều player chạy đồng thời (ví dụ `5 mixed`).
+    pub fn trim_pool_to(&mut self, keep: usize) {
+        self.pool.trim_to(keep);
+    }
+
     /// Queries process-local DXGI dedicated & shared GPU memory (if D3D11 is active).
     pub fn query_gpu_memory(&self) -> DxgiMemoryUsage {
-        self.d3d.as_ref().map_or_else(
+        self.d3d.as_deref().map_or_else(
             DxgiMemoryUsage::default,
             D3d11VideoContext::query_memory_usage,
         )

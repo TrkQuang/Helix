@@ -12,8 +12,8 @@ pub const MAX_VIDEO_WIDTH: u32 = 4096;
 pub const MAX_VIDEO_HEIGHT: u32 = 2160;
 /// Maximum buffered compressed bytes per player inside the Media Utility Process (64 MiB).
 pub const MAX_STREAM_BUFFER_BYTES: usize = 64 * 1024 * 1024;
-/// Maximum pooled decoded frame slots per player (bounded backpressure).
-pub const MAX_FRAME_POOL_SLOTS: usize = 4;
+/// Maximum pooled decoded frame slots per player (bounded backpressure; reduced from 4 -> 2 in Phase 14.2).
+pub const MAX_FRAME_POOL_SLOTS: usize = 2;
 /// Maximum concurrent active players inside one Media Utility Process.
 pub const MAX_CONCURRENT_PLAYERS: usize = 8;
 /// Job Object committed-memory ceiling for the Media Utility Process (512 MiB).
@@ -114,10 +114,193 @@ impl FrameBufferPool {
         self.free.iter().map(Vec::capacity).sum()
     }
 
+    /// Trims retained idle buffers down to at most `keep` slots (multi-player memory pressure).
+    pub fn trim_to(&mut self, keep: usize) {
+        self.max_slots = keep.max(1);
+        while self.free.len() > self.max_slots {
+            let _ = self.free.pop();
+        }
+        self.free.shrink_to_fit();
+    }
+
     /// Releases all retained buffers immediately (tab close / pause reclamation).
     pub fn clear(&mut self) {
         self.free.clear();
         self.free.shrink_to_fit();
+    }
+}
+
+/// Trạng thái vòng đời rõ ràng của một slot khung hình video (ADR-0046).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameLifecycleState {
+    /// Trống, sẵn sàng cấp phát cho decoder.
+    Free,
+    /// Decoder đang ghi frame mới vào slot.
+    Decoding,
+    /// Đã decode xong, sẵn sàng gửi/tiêu thụ.
+    Ready,
+    /// Compositor / IPC đang giữ slot (cấm ghi đè hoặc hủy sớm).
+    InUse,
+    /// Đã trình chiếu xong, chờ thu hồi.
+    Presented,
+    /// Thu hồi do seek/hủy/tab đóng; chỉ giải phóng khi hết tham chiếu.
+    Retired,
+}
+
+/// Bản ghi theo dõi một slot trong vòng đời có giới hạn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameLifecycleSlot {
+    /// Chỉ số slot cố định.
+    pub slot_id: usize,
+    /// Trạng thái hiện tại.
+    pub state: FrameLifecycleState,
+    /// Thế hệ seek gắn với frame.
+    pub generation: u64,
+    /// Presentation timestamp (ms).
+    pub pts_ms: u64,
+}
+
+/// Bộ điều phối slot có giới hạn kèm kiểm tra `generation` và backpressure (Phase 14.2).
+#[derive(Debug)]
+pub struct FrameSlotRing {
+    slots: Vec<FrameLifecycleSlot>,
+    active_generation: u64,
+    dropped_backpressure: u64,
+    dropped_stale: u64,
+}
+
+impl FrameSlotRing {
+    /// Khởi tạo ring hữu hạn gồm `capacity` slot ở trạng thái `Free`.
+    pub fn new(capacity: usize) -> Self {
+        let cap = capacity.clamp(1, 8);
+        let slots = (0..cap)
+            .map(|id| FrameLifecycleSlot {
+                slot_id: id,
+                state: FrameLifecycleState::Free,
+                generation: 0,
+                pts_ms: 0,
+            })
+            .collect();
+        Self {
+            slots,
+            active_generation: 0,
+            dropped_backpressure: 0,
+            dropped_stale: 0,
+        }
+    }
+
+    /// Cấp 1 slot `Free` để decode; nếu toàn bộ slot đang bận thì áp dụng backpressure.
+    pub fn acquire_for_decode(&mut self, pts_ms: u64) -> Option<usize> {
+        let slot = self
+            .slots
+            .iter_mut()
+            .find(|s| s.state == FrameLifecycleState::Free)?;
+        slot.state = FrameLifecycleState::Decoding;
+        slot.generation = self.active_generation;
+        slot.pts_ms = pts_ms;
+        Some(slot.slot_id)
+    }
+
+    /// Đánh dấu backpressure khi compositor chậm hơn decoder.
+    pub fn record_backpressure_drop(&mut self) {
+        self.dropped_backpressure += 1;
+    }
+
+    /// Chuyển trạng thái `Decoding -> Ready` nếu đúng generation.
+    pub fn mark_ready(&mut self, slot_id: usize) -> bool {
+        let Some(s) = self.slots.get_mut(slot_id) else {
+            return false;
+        };
+        if s.state != FrameLifecycleState::Decoding {
+            return false;
+        }
+        if s.generation != self.active_generation {
+            s.state = FrameLifecycleState::Free;
+            self.dropped_stale += 1;
+            return false;
+        }
+        s.state = FrameLifecycleState::Ready;
+        true
+    }
+
+    /// Chuyển trạng thái `Ready -> InUse` cho consumer; từ chối nếu sai generation.
+    pub fn mark_in_use(&mut self, slot_id: usize) -> bool {
+        let Some(s) = self.slots.get_mut(slot_id) else {
+            return false;
+        };
+        if s.state != FrameLifecycleState::Ready {
+            return false;
+        }
+        if s.generation != self.active_generation {
+            s.state = FrameLifecycleState::Free;
+            self.dropped_stale += 1;
+            return false;
+        }
+        s.state = FrameLifecycleState::InUse;
+        true
+    }
+
+    /// Chuyển trạng thái `InUse -> Presented -> Free` khi hoàn tất hiển thị/gửi.
+    pub fn finish_present(&mut self, slot_id: usize) -> bool {
+        let Some(s) = self.slots.get_mut(slot_id) else {
+            return false;
+        };
+        if s.state != FrameLifecycleState::InUse {
+            return false;
+        }
+        s.state = FrameLifecycleState::Presented;
+        s.state = FrameLifecycleState::Free;
+        true
+    }
+
+    /// Tăng generation khi Seek: mọi slot `Ready`/`Decoding` cũ chuyển `Retired` (hoặc `Free`),
+    /// riêng slot `InUse` được đánh dấu `Retired` chờ consumer nhả.
+    pub fn advance_generation(&mut self, new_generation: u64) {
+        self.active_generation = new_generation;
+        for s in &mut self.slots {
+            match s.state {
+                FrameLifecycleState::InUse => s.state = FrameLifecycleState::Retired,
+                FrameLifecycleState::Decoding
+                | FrameLifecycleState::Ready
+                | FrameLifecycleState::Presented => {
+                    s.state = FrameLifecycleState::Free;
+                    self.dropped_stale += 1;
+                }
+                FrameLifecycleState::Free | FrameLifecycleState::Retired => {}
+            }
+        }
+    }
+
+    /// Thu hồi slot `Retired` sau khi consumer hoàn tất đọc.
+    pub fn release_retired(&mut self, slot_id: usize) {
+        if let Some(s) = self.slots.get_mut(slot_id) {
+            if s.state == FrameLifecycleState::Retired || s.state == FrameLifecycleState::InUse {
+                s.state = FrameLifecycleState::Free;
+            }
+        }
+    }
+
+    /// Tổng số slot đang được giữ (`!= Free`).
+    pub fn busy_count(&self) -> usize {
+        self.slots
+            .iter()
+            .filter(|s| s.state != FrameLifecycleState::Free)
+            .count()
+    }
+
+    /// Trạng thái của 1 slot.
+    pub fn state_of(&self, slot_id: usize) -> Option<FrameLifecycleState> {
+        self.slots.get(slot_id).map(|s| s.state)
+    }
+
+    /// Số frame bị drop do backpressure.
+    pub const fn dropped_backpressure(&self) -> u64 {
+        self.dropped_backpressure
+    }
+
+    /// Số frame cũ bị thu hồi do đổi generation.
+    pub const fn dropped_stale(&self) -> u64 {
+        self.dropped_stale
     }
 }
 

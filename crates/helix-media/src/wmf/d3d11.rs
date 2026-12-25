@@ -94,6 +94,20 @@ pub struct D3d11VideoContext {
     adapter_desc: String,
 }
 
+// SAFETY:
+// 1. Invariant: `try_create_for_luid` luôn bật `ID3D10Multithread::SetMultithreadProtected(true)`
+//    trên `ID3D11Device` và tất cả luồng worker đều dùng COM MTA (`COINIT_MULTITHREADED`).
+// 2. Ownership: `D3d11VideoContext` chỉ chia sẻ qua `Arc<D3d11VideoContext>` (reference count atomic).
+// 3. Lifetime: mọi COM pointer hợp lệ suốt thời gian sống của `Arc`.
+// 4. Thread safety: `IMFDXGIDeviceManager` được Microsoft tài liệu hóa là free-threaded/MTA,
+//    `ID3D11Device` thread-safe và `ID3D11DeviceContext` đã bật multithread protection.
+// 5. Pointer validity: không phơi bày con trỏ thô ra ngoài module.
+// 6. Không thể dùng safe Rust vì crate `windows` không auto-impl `Send`/`Sync` cho COM interface.
+#[allow(unsafe_code)]
+unsafe impl Send for D3d11VideoContext {}
+#[allow(unsafe_code)]
+unsafe impl Sync for D3d11VideoContext {}
+
 impl D3d11VideoContext {
     /// Tạo hardware D3D11 video device trên adapter mặc định.
     pub fn try_create() -> Result<Self, MediaError> {
