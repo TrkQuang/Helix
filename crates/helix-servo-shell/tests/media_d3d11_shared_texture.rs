@@ -1,4 +1,4 @@
-//! Stage D, E, F & I — Kiểm thử PoC **`D3D11 Shared Texture` (`SHARED_NTHANDLE` + `IDXGIKeyedMutex`)**,
+//! Stage D, E, F & I — Kiểm thử `PoC` **`D3D11 Shared Texture` (`SHARED_NTHANDLE` + `IDXGIKeyedMutex`)**,
 //! giải mã phần cứng **`WMF NV12` thẳng trong VRAM** (`0` CPU readback), chuyển đổi màu
 //! **`NV12 → BGRA8` 100% trên GPU**, chuyển handle liên tiến trình **Low-IL Utility → Browser**,
 //! kiểm tra đa adapter (**RTX 3050 / Intel UHD**), `invalid_handle`, timeout mutex và stress 1.000 vòng.
@@ -103,7 +103,7 @@ fn wmf_nv12_real_decode_to_shared_texture_and_gpu_color_conversion() {
         let mut total_frames = 0_u32;
         let imported = ImportedSharedTexture::open(&cons, shared.as_handle(), shared.metadata())
             .expect("open");
-        let conv = D3d11Nv12Converter::new(&cons, dw, dh).expect("D3d11Nv12Converter");
+        let converter = D3d11Nv12Converter::new(&cons, dw, dh).expect("D3d11Nv12Converter");
 
         let mut first_sample_ok = false;
         while let Some((pts_ms, via_dxgi_vram)) = decoder
@@ -116,7 +116,7 @@ fn wmf_nv12_real_decode_to_shared_texture_and_gpu_color_conversion() {
             }
             imported.acquire_sync(1, 500).expect("consumer acquire");
             if total_frames == 1 {
-                let bgra_tex = conv
+                let bgra_tex = converter
                     .convert_to_bgra(&cons, imported.texture(), shared.metadata())
                     .expect("GPU NV12->BGRA8 VideoProcessorBlt");
                 let px = readback_bgra_for_verification(&cons, &bgra_tex, dw, dh)

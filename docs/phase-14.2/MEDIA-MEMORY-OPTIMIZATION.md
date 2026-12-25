@@ -8,15 +8,17 @@
 
 ## 1. So sánh Trước và Sau Tối ưu (`5 mixed`: `1×1080p + 2×720p + 2×480p`)
 
-| Chỉ số | Phase 14.1 *(TRƯỚC — Release)* | Phase 14.2 *(SAU — Debug)* | Cải thiện |
-|---|---:|---:|---|
-| **Trần Job Object** | `512.00 MiB` | **`512.00 MiB` *(giữ nguyên)*** | — |
-| **Peak Private Bytes** | **`511.75 MB` → OOM / CRASH** | **`396.15 MB`** | **`-115.60 MB (-22.6%)`** |
-| **Peak Working Set** | `324.44 MB` | **`231.88 MB`** | **`-92.56 MB (-28.5%)`** |
-| **After close (250 ms)** | `511.74 MB` *(đã OOM)* | **`300.85 MB`** | Ổn định, giữ cùng PID |
-| **Số frame giải mã** | Fail giữa chừng | **`[45, 45, 45, 45, 45]`** *(đủ 100%!)* | **0 OOM, 0 crash** |
+| Chỉ số | Phase 14.1 *(TRƯỚC — Release)* | Phase 14.2 *(SAU — Debug)* | Phase 14.2 *(SAU — Release `thin-LTO`)* | Cải thiện (Release vs Release) |
+|---|---:|---:|---:|---|
+| **Trần Job Object** | `512.00 MiB` | `512.00 MiB` | **`512.00 MiB` *(giữ nguyên)*** | — |
+| **Peak Private Bytes** | **`511.75 MB` → OOM / CRASH** | `396.15 MB` | **`405.72 MB`** | **`-106.03 MB (-20.7%)`** |
+| **Peak Working Set** | `324.44 MB` | `231.88 MB` | **`250.99 MB`** | **`-73.45 MB (-22.6%)`** |
+| **After close (250 ms)** | `511.74 MB` *(đã OOM)* | `300.85 MB` | **`309.90 MB`** *(giảm tiếp còn `202.36 MB` sau 10 cycles!)* | Ổn định, giữ cùng PID `16656` |
+| **Số frame giải mã** | Fail giữa chừng | `[45, 45, 45, 45, 45]` | **`450` (`5 × 90` frames, `cpu=69.0%`)** | **0 OOM, 0 crash** |
 
-*(Số liệu **Release `thin-LTO`** của `5 mixed` sẽ được bổ sung độc lập ở Stage K trong `MEDIA-PERFORMANCE-BENCHMARK.md`.)*
+### Kết quả Bổ sung Release `thin-LTO` (`docs/phase-14.2/data/media_benchmark_release.txt`)
+- **`3×480p` đồng thời:** `peak_priv = 207.67 MB` (giảm **`-53.97 MB / -20.6%`** so với Phase 14.1 `261.64 MB`), `peak_ws = 151.51 MB`, `after_close_priv = 149.26 MB`, `cpu_pct = 29.5%` (giảm từ `45.0%`), `frames = 234`, cùng PID `16656`.
+- **`10 cycles` sau `5 mixed`:** `before_priv = 309.90 MB → after_priv = 202.36 MB` (**`-107.54 MB`**), cùng PID `16656`.
 
 ---
 

@@ -1,5 +1,9 @@
-//! Reproducible Phase 14.1 Release (`thin-LTO`) multimedia benchmark (`480p`, `720p`, `1080p`,
-//! `3x480p`, `5 mixed`, pause/resume/seek, repeated cycles, and `--soak-secs` continuous soak).
+//! Benchmark Release (`thin-LTO`) Phase 14.2:
+//! - Mặc định: `480p`/`720p`/`1080p`, `pause/resume/seek`, `3×480p`, `5 mixed` (< 512 MiB), `10 cycles`.
+//! - `--seek-loop-secs N`: soak lặp `Seek(0.0)` kiểm chứng `BUG-14.1-SYNC-01` (không cộng dồn đôi).
+//! - `--d3d11-bench`: so sánh 5 pipeline (A) BGRA8 CPU copy, (B) NV12 shared texture (0 CPU copy),
+//!   (C) NV12 shared + GPU `ID3D11VideoProcessor` BGRA8, (D) BGRA8 shared texture, (E) Software CPU fallback.
+//! - `--save-480p <path>`: sinh fixture hợp pháp 480p 2.5s cho so sánh HTTP với Brave.
 
 #![forbid(unsafe_code)]
 
@@ -18,31 +22,52 @@ fn main() {
 
     let args: Vec<String> = std::env::args().collect();
     let mut exe_arg: Option<PathBuf> = None;
-    let mut soak_secs: u64 = 0;
+    let mut seek_loop_secs: u64 = 0;
+    let mut run_d3d11 = false;
     let mut save_480p: Option<PathBuf> = None;
     let mut i = 1;
     while i < args.len() {
-        if args[i] == "--soak-secs" {
-            if let Some(v) = args.get(i + 1) {
-                soak_secs = v.parse().unwrap_or(0);
-                i += 2;
+        match args[i].as_str() {
+            "--seek-loop-secs" | "--soak-secs" => {
+                if let Some(v) = args.get(i + 1) {
+                    seek_loop_secs = v.parse().unwrap_or(0);
+                    i += 2;
+                    continue;
+                }
+            }
+            "--d3d11-bench" => {
+                run_d3d11 = true;
+                i += 1;
                 continue;
             }
-        } else if args[i] == "--save-480p" {
-            if let Some(v) = args.get(i + 1) {
-                save_480p = Some(PathBuf::from(v));
-                i += 2;
-                continue;
+            "--save-480p" => {
+                if let Some(v) = args.get(i + 1) {
+                    save_480p = Some(PathBuf::from(v));
+                    i += 2;
+                    continue;
+                }
             }
-        } else if exe_arg.is_none() {
-            exe_arg = Some(PathBuf::from(&args[i]));
+            _ => {
+                if exe_arg.is_none() {
+                    exe_arg = Some(PathBuf::from(&args[i]));
+                }
+            }
         }
         i += 1;
     }
 
     if let Some(out_mp4) = save_480p {
-        generate_test_mp4(&out_mp4, 854, 480, 30, 10.0).expect("generate 10s 480p fixture");
+        generate_test_mp4(&out_mp4, 854, 480, 30, 2.5).expect("generate 2.5s 480p fixture");
         println!("SAVED_480P={}", out_mp4.display());
+        return;
+    }
+
+    let dir = std::env::temp_dir().join("helix-phase14-2-bench");
+    let _ = std::fs::create_dir_all(&dir);
+
+    if run_d3d11 {
+        run_d3d11_pipeline_comparison(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
         return;
     }
 
@@ -55,13 +80,10 @@ fn main() {
         "helix-servo.exe not found at {}",
         exe.display()
     );
-
-    let dir = std::env::temp_dir().join("helix-phase14-1-bench");
-    let _ = std::fs::create_dir_all(&dir);
     let broker = MediaBroker::new(exe.clone());
 
-    if soak_secs > 0 {
-        run_soak(&broker, &dir, soak_secs);
+    if seek_loop_secs > 0 {
+        run_seek_loop_soak(&broker, &dir, seek_loop_secs);
         broker.shutdown();
         println!("SOAK_CLEAN_SHUTDOWN running={}", broker.stats().running);
         let _ = std::fs::remove_dir_all(&dir);
@@ -75,7 +97,7 @@ fn main() {
     ];
 
     println!(
-        "=== PHASE 14.1 RELEASE MEDIA BENCHMARK (exe={}) ===",
+        "=== PHASE 14.2 RELEASE MEDIA BENCHMARK (exe={}) ===",
         exe.display()
     );
     println!("| Res | Size KB | Init ms | 1st Frame ms | Audio ms | Decoded | Dropped | Underruns | Avg ms | Med ms | P95 ms | Max ms | Slope ms/s | CPU % | HW | Util Priv MB | Util WS MB | GPU Ded MB | GPU Shr MB | Clean ms |");
@@ -97,6 +119,16 @@ fn main() {
             _ => {}
         }
         let kb = bytes.len() / 1024;
+
+        // Warm-up run (chỉ 1 lượt ngắn) để đo chính xác steady-state.
+        {
+            let wp = broker.create_player(true, false).expect("warmup");
+            wp.push_data(&bytes).expect("wp push");
+            wp.end_of_stream().expect("wp eof");
+            wp.play().expect("wp play");
+            let _ = wp.recv_timeout(Duration::from_millis(500));
+            let _ = wp.stop();
+        }
 
         let p = broker.create_player(true, true).expect("create player");
         let cpu0 = broker.query_utility_cpu_time_100ns().unwrap_or(0);
@@ -165,7 +197,7 @@ fn main() {
         );
     }
 
-    // Workload: pause / resume / seek timing on 480p.
+    // Pause / Resume / Seek timing trên 480p.
     {
         let p = broker.create_player(true, true).expect("prs create");
         p.push_data(&cached_480p).expect("prs push");
@@ -199,15 +231,12 @@ fn main() {
         );
     }
 
-    // Workload: 3 concurrent 480p players inside the single Low-IL utility process.
     run_concurrent_workload(
         &broker,
         "WORKLOAD_3_CONCURRENT_480P",
         &[&cached_480p, &cached_480p, &cached_480p],
         Duration::from_secs(3),
     );
-
-    // Workload: 5 mixed streams (1x1080p + 2x720p + 2x480p).
     run_concurrent_workload(
         &broker,
         "WORKLOAD_5_MIXED",
@@ -218,10 +247,9 @@ fn main() {
             &cached_480p,
             &cached_480p,
         ],
-        Duration::from_secs(3),
+        Duration::from_secs(4),
     );
 
-    // Workload: 10 repeated start/stop cycles checking leak-free stability.
     std::thread::sleep(Duration::from_millis(250));
     let before_cyc = broker.stats();
     for _ in 0..10 {
@@ -230,7 +258,7 @@ fn main() {
         p.end_of_stream().expect("cycle eof");
         p.play().expect("cycle play");
         let t = Instant::now();
-        while t.elapsed() < Duration::from_millis(600) {
+        while t.elapsed() < Duration::from_millis(500) {
             let _ = p.recv_timeout(Duration::from_millis(100));
         }
         let _ = p.stop();
@@ -239,7 +267,9 @@ fn main() {
     std::thread::sleep(Duration::from_millis(250));
     let after_cyc = broker.stats();
     println!(
-        "WORKLOAD_10_CYCLES: before_priv={:.2}MB after_priv={:.2}MB before_ws={:.2}MB after_ws={:.2}MB delta_priv={:+.2}MB",
+        "WORKLOAD_10_CYCLES: before_pid={:?} after_pid={:?} before_priv={:.2}MB after_priv={:.2}MB before_ws={:.2}MB after_ws={:.2}MB delta_priv={:+.2}MB",
+        before_cyc.utility_pid,
+        after_cyc.utility_pid,
         (before_cyc.utility_private_bytes as f64) / (1024.0 * 1024.0),
         (after_cyc.utility_private_bytes as f64) / (1024.0 * 1024.0),
         (before_cyc.utility_working_set_bytes as f64) / (1024.0 * 1024.0),
@@ -263,6 +293,7 @@ fn run_concurrent_workload(
 ) {
     use std::time::{Duration, Instant};
 
+    let pid_before = broker.stats().utility_pid;
     let cpu0 = broker.query_utility_cpu_time_100ns().unwrap_or(0);
     let t0 = Instant::now();
     let mut players = Vec::with_capacity(streams.len());
@@ -277,18 +308,24 @@ fn run_concurrent_workload(
     }
     let mut peak_priv = 0_u64;
     let mut peak_ws = 0_u64;
+    let mut frames_total = 0_u64;
     while t0.elapsed() < hold {
         let st = broker.stats();
         peak_priv = peak_priv.max(st.utility_private_bytes);
         peak_ws = peak_ws.max(st.utility_working_set_bytes);
         for p in &players {
-            while p.try_recv().is_some() {}
+            while let Some(ev) = p.try_recv() {
+                if matches!(ev, helix_media::MediaEvent::VideoFrame { .. }) {
+                    frames_total += 1;
+                }
+            }
         }
         std::thread::sleep(Duration::from_millis(25));
     }
     let cpu1 = broker.query_utility_cpu_time_100ns().unwrap_or(cpu0);
     let wall_s = t0.elapsed().as_secs_f64().max(0.001);
     let cpu_pct = ((cpu1.saturating_sub(cpu0) as f64) / 10_000_000.0) / wall_s * 100.0;
+    let pid_after = broker.stats().utility_pid;
     for p in &players {
         let _ = p.stop();
     }
@@ -296,7 +333,7 @@ fn run_concurrent_workload(
     std::thread::sleep(Duration::from_millis(250));
     let after = broker.stats();
     println!(
-        "{label}: count={} peak_priv={:.2}MB peak_ws={:.2}MB after_close_priv={:.2}MB after_close_ws={:.2}MB cpu_pct={cpu_pct:.1}%",
+        "{label}: count={} pid={pid_before:?}->{pid_after:?} frames={frames_total} peak_priv={:.2}MB peak_ws={:.2}MB after_close_priv={:.2}MB after_close_ws={:.2}MB cpu_pct={cpu_pct:.1}%",
         streams.len(),
         (peak_priv as f64) / (1024.0 * 1024.0),
         (peak_ws as f64) / (1024.0 * 1024.0),
@@ -306,13 +343,13 @@ fn run_concurrent_workload(
 }
 
 #[cfg(all(feature = "servo-engine", windows))]
-fn run_soak(broker: &helix_media::MediaBroker, dir: &std::path::Path, soak_secs: u64) {
+fn run_seek_loop_soak(broker: &helix_media::MediaBroker, dir: &std::path::Path, soak_secs: u64) {
     use std::time::{Duration, Instant};
 
     use helix_media::{generate_test_mp4, MediaEvent, MediaPlayerMetrics};
 
     let path = dir.join("soak_480p.mp4");
-    generate_test_mp4(&path, 854, 480, 30, 10.0).expect("generate 10s soak mp4");
+    generate_test_mp4(&path, 854, 480, 30, 3.0).expect("generate 3s soak mp4");
     let bytes = std::fs::read(&path).expect("read soak mp4");
     let _ = std::fs::remove_file(&path);
 
@@ -322,30 +359,23 @@ fn run_soak(broker: &helix_media::MediaBroker, dir: &std::path::Path, soak_secs:
     p.play().expect("soak play");
 
     let pid = broker.stats().utility_pid.unwrap_or(0);
-    println!("=== PHASE 14.1 CONTINUOUS SOAK ({soak_secs}s, 480p H.264+AAC, pid={pid}) ===");
+    let step_s = if soak_secs <= 60 { 10 } else { 30 };
+    println!("=== PHASE 14.2 SEEK-LOOP SOAK ({soak_secs}s, 480p H.264+AAC 3s loop, pid={pid}) ===");
     println!("| Elapsed s | Util Priv MB | Util WS MB | CPU % | Decoded | Dropped | Underruns | Med Drift ms | P95 Drift ms | Max Drift ms | Slope ms/s | Loops |");
     println!("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 
     let t_start = Instant::now();
-    let mut next_report = Duration::from_secs(30);
+    let mut next_report = Duration::from_secs(step_s);
     let mut last_cpu = broker.query_utility_cpu_time_100ns().unwrap_or(0);
     let mut last_wall = Instant::now();
-    let mut total_decoded = 0_u64;
-    let mut total_dropped = 0_u64;
-    let mut total_underruns = 0_u64;
     let mut last_metrics = MediaPlayerMetrics::default();
     let mut loops = 1_u64;
 
     while t_start.elapsed() < Duration::from_secs(soak_secs) {
         if let Some(ev) = p.recv_timeout(Duration::from_millis(200)) {
             match ev {
-                MediaEvent::Metrics(m) => {
-                    last_metrics = m;
-                }
+                MediaEvent::Metrics(m) => last_metrics = m,
                 MediaEvent::EndOfStream { .. } => {
-                    total_decoded = total_decoded.saturating_add(last_metrics.decoded_frames);
-                    total_dropped = total_dropped.saturating_add(last_metrics.dropped_frames);
-                    total_underruns = total_underruns.saturating_add(last_metrics.audio_underruns);
                     loops += 1;
                     let _ = p.seek(0.0);
                     let _ = p.play();
@@ -373,19 +403,316 @@ fn run_soak(broker: &helix_media::MediaBroker, dir: &std::path::Path, soak_secs:
                 (st.utility_private_bytes as f64) / (1024.0 * 1024.0),
                 (st.utility_working_set_bytes as f64) / (1024.0 * 1024.0),
                 cpu_pct,
-                total_decoded.saturating_add(last_metrics.decoded_frames),
-                total_dropped.saturating_add(last_metrics.dropped_frames),
-                total_underruns.saturating_add(last_metrics.audio_underruns),
+                last_metrics.decoded_frames,
+                last_metrics.dropped_frames,
+                last_metrics.audio_underruns,
                 last_metrics.median_abs_drift_ms,
                 last_metrics.p95_abs_drift_ms,
                 last_metrics.max_abs_drift_ms,
                 last_metrics.drift_slope_ms_per_s,
             );
-            next_report += Duration::from_secs(30);
+            next_report += Duration::from_secs(step_s);
         }
     }
     let _ = p.stop();
     drop(p);
     let final_pid = broker.stats().utility_pid.unwrap_or(0);
     println!("SOAK_DONE start_pid={pid} end_pid={final_pid} loops={loops}");
+}
+
+#[cfg(all(feature = "servo-engine", windows))]
+#[allow(clippy::too_many_lines)]
+fn run_d3d11_pipeline_comparison(dir: &std::path::Path) {
+    use std::time::Instant;
+
+    use helix_media::wmf::memory_stream::MemoryStreamHandle;
+    use helix_media::wmf::MfGuard;
+    use helix_media::{
+        enumerate_dxgi_adapters, generate_test_mp4, D3d11Nv12Converter, D3d11VideoContext,
+        ImportedSharedTexture, MediaLimits, SharedGpuSurface, SharedPixelFormat, VideoColorSpace,
+        VideoNominalRange, WmfNv12GpuDecoder,
+    };
+
+    let _mf = MfGuard::new().expect("MFGuard");
+    let prod = D3d11VideoContext::try_create().expect("prod D3D11");
+    let cons = D3d11VideoContext::try_create_for_luid(Some(prod.adapter_luid())).expect("cons");
+
+    println!(
+        "=== PHASE 14.2 D3D11 5-PIPELINE COMPARISON (adapter=\"{}\", luid=0x{:x}) ===",
+        prod.adapter_description(),
+        prod.adapter_luid()
+    );
+    for a in enumerate_dxgi_adapters() {
+        println!(
+            "ADAPTER [{}] \"{}\" luid=0x{:x} vram={}MB sw={}",
+            a.index,
+            a.description,
+            a.luid,
+            a.dedicated_vram_bytes / (1024 * 1024),
+            a.is_software
+        );
+    }
+    println!("| Res | Pipeline | Frames | Med ms | P95 ms | Min ms | Max ms | FPS | Copy BW MiB/s | GPU Ded MB | GPU Shr MB |");
+    println!("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+
+    for (label, w, h) in [
+        ("480p", 854_u32, 480_u32),
+        ("720p", 1280, 720),
+        ("1080p", 1920, 1080),
+    ] {
+        let p = dir.join(format!("d3d11_{label}.mp4"));
+        generate_test_mp4(&p, w, h, 30, 1.5).expect("generate mp4");
+        let bytes = std::fs::read(&p).expect("read mp4");
+        let _ = std::fs::remove_file(&p);
+        let bgra_bytes = f64::from(w) * f64::from(h) * 4.0;
+        let nv12_bytes = f64::from(w) * f64::from(h) * 1.5;
+
+        // (A) BGRA8 CPU copy pipeline (HW DXVA decode -> RGB32 readback)
+        measure_bgra_decoder(label, "A: BGRA8 CPU (HW)", &bytes, true, bgra_bytes, &prod);
+        // (E) Software CPU fallback
+        measure_bgra_decoder(label, "E: Software CPU", &bytes, false, bgra_bytes, &prod);
+
+        // (B) NV12 D3D11 shared texture (0 CPU copy!)
+        {
+            let st = MemoryStreamHandle::new(MediaLimits::default().max_stream_buffer_bytes);
+            st.push(&bytes).unwrap();
+            st.mark_eof();
+            let dec = WmfNv12GpuDecoder::open(&st, &prod, MediaLimits::default()).unwrap();
+            let mut surf = SharedGpuSurface::create(
+                &prod,
+                w,
+                h,
+                SharedPixelFormat::Nv12,
+                dec.color_space(),
+                dec.nominal_range(),
+                1,
+            )
+            .unwrap();
+            let imp =
+                ImportedSharedTexture::open(&cons, surf.as_handle(), surf.metadata()).unwrap();
+            let mut times = Vec::with_capacity(45);
+            let mut vram_frames = 0_usize;
+            while let Ok(Some((_pts, via_vram))) =
+                dec.decode_next_into_shared(&prod, &mut surf, 1, 500)
+            {
+                let t0 = Instant::now();
+                imp.acquire_sync(1, 500).unwrap();
+                imp.release_sync(0).unwrap();
+                if via_vram {
+                    vram_frames += 1;
+                }
+                times.push(t0.elapsed().as_secs_f64() * 1000.0);
+                if times.len() >= 30 {
+                    break;
+                }
+            }
+            // Also measure full decode+copy VRAM latency separately:
+            let st2 = MemoryStreamHandle::new(MediaLimits::default().max_stream_buffer_bytes);
+            st2.push(&bytes).unwrap();
+            st2.mark_eof();
+            let dec2 = WmfNv12GpuDecoder::open(&st2, &prod, MediaLimits::default()).unwrap();
+            let mut full_ms = Vec::with_capacity(30);
+            let t_all = Instant::now();
+            // Warm-up 1 frame
+            let _ = dec2.decode_next_into_shared(&prod, &mut surf, 1, 500);
+            if imp.acquire_sync(1, 500).is_ok() {
+                let _ = imp.release_sync(0);
+            }
+            while full_ms.len() < 30 {
+                let t0 = Instant::now();
+                let Ok(Some(_)) = dec2.decode_next_into_shared(&prod, &mut surf, 1, 500) else {
+                    break;
+                };
+                imp.acquire_sync(1, 500).unwrap();
+                imp.release_sync(0).unwrap();
+                full_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+            }
+            let elapsed_s = t_all.elapsed().as_secs_f64().max(0.001);
+            let gpu = prod.query_memory_usage();
+            let tag = format!("B: NV12 Shared (vram={vram_frames}/30)");
+            print_timing_row(
+                label,
+                &tag,
+                &full_ms,
+                (full_ms.len() as f64) / elapsed_s,
+                nv12_bytes * 30.0 / (1024.0 * 1024.0),
+                gpu.dedicated_bytes,
+                gpu.shared_bytes,
+            );
+
+            // (C) NV12 shared + GPU VideoProcessor BGRA8 conversion
+            let st3 = MemoryStreamHandle::new(MediaLimits::default().max_stream_buffer_bytes);
+            st3.push(&bytes).unwrap();
+            st3.mark_eof();
+            let dec3 = WmfNv12GpuDecoder::open(&st3, &prod, MediaLimits::default()).unwrap();
+            let converter = D3d11Nv12Converter::new(&cons, w, h).unwrap();
+            let dst_bgra = SharedGpuSurface::create(
+                &cons,
+                w,
+                h,
+                SharedPixelFormat::Bgra8,
+                VideoColorSpace::Bt709,
+                VideoNominalRange::Full,
+                1,
+            )
+            .unwrap();
+            let mut conv_ms = Vec::with_capacity(30);
+            let mut use_shared_dst = true;
+            let t_c = Instant::now();
+            while conv_ms.len() < 30 {
+                let t0 = Instant::now();
+                let Ok(Some(_)) = dec3.decode_next_into_shared(&prod, &mut surf, 1, 500) else {
+                    break;
+                };
+                imp.acquire_sync(1, 500).unwrap();
+                if use_shared_dst {
+                    dst_bgra.acquire_sync(0, 500).unwrap();
+                    let res =
+                        converter.convert_into(imp.texture(), dst_bgra.texture(), surf.metadata());
+                    dst_bgra.release_sync(0).unwrap();
+                    if let Err(err) = res {
+                        eprintln!(
+                            "NOTE Pipeline C ({label}): shared dst VideoProcessorBlt failed ({err}); falling back to local compositor RT"
+                        );
+                        use_shared_dst = false;
+                        let _ = converter
+                            .convert_to_bgra(&cons, imp.texture(), surf.metadata())
+                            .unwrap();
+                    }
+                } else {
+                    let _ = converter
+                        .convert_to_bgra(&cons, imp.texture(), surf.metadata())
+                        .unwrap();
+                }
+                imp.release_sync(0).unwrap();
+                conv_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+            }
+            let gpu_c = prod.query_memory_usage();
+            let c_tag = if use_shared_dst {
+                "C: NV12+GPU VP (shared)"
+            } else {
+                "C: NV12+GPU VP (local RT)"
+            };
+            print_timing_row(
+                label,
+                c_tag,
+                &conv_ms,
+                (conv_ms.len() as f64) / t_c.elapsed().as_secs_f64().max(0.001),
+                0.0, // 0 CPU copy bytes!
+                gpu_c.dedicated_bytes,
+                gpu_c.shared_bytes,
+            );
+        }
+
+        // (D) BGRA8 shared texture upload/sync overhead (30 frames)
+        {
+            let mut bgra_surf = SharedGpuSurface::create(
+                &prod,
+                w,
+                h,
+                SharedPixelFormat::Bgra8,
+                VideoColorSpace::Bt709,
+                VideoNominalRange::Full,
+                1,
+            )
+            .unwrap();
+            let imp =
+                ImportedSharedTexture::open(&cons, bgra_surf.as_handle(), bgra_surf.metadata())
+                    .unwrap();
+            let mut d_ms = Vec::with_capacity(30);
+            let t_d = Instant::now();
+            for frame_i in 0..30_u64 {
+                let t0 = Instant::now();
+                bgra_surf.acquire_sync(0, 500).unwrap();
+                bgra_surf.set_frame_timing(frame_i * 33, 1);
+                bgra_surf.release_sync(1).unwrap();
+                imp.acquire_sync(1, 500).unwrap();
+                imp.release_sync(0).unwrap();
+                d_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+            }
+            let gpu_d = prod.query_memory_usage();
+            print_timing_row(
+                label,
+                "D: BGRA8 Shared sync",
+                &d_ms,
+                30.0 / t_d.elapsed().as_secs_f64().max(0.001),
+                bgra_bytes * 30.0 / (1024.0 * 1024.0),
+                gpu_d.dedicated_bytes,
+                gpu_d.shared_bytes,
+            );
+        }
+    }
+}
+
+#[cfg(all(feature = "servo-engine", windows))]
+fn measure_bgra_decoder(
+    res: &str,
+    tag: &str,
+    bytes: &[u8],
+    try_hw: bool,
+    frame_bytes: f64,
+    gpu_probe: &helix_media::D3d11VideoContext,
+) {
+    use std::time::Instant;
+
+    use helix_media::wmf::decoder::WmfSourceDecoder;
+    use helix_media::wmf::memory_stream::MemoryStreamHandle;
+    use helix_media::MediaLimits;
+
+    let st = MemoryStreamHandle::new(MediaLimits::default().max_stream_buffer_bytes);
+    st.push(bytes).unwrap();
+    st.mark_eof();
+    let mut dec = WmfSourceDecoder::open(&st, MediaLimits::default(), try_hw).unwrap();
+    // Warm-up 1 frame
+    if let Ok(Some(f)) = dec.read_next_video_frame() {
+        dec.recycle_frame_buffer(f.bgra);
+    }
+    let mut times = Vec::with_capacity(30);
+    let t_all = Instant::now();
+    while times.len() < 30 {
+        let t0 = Instant::now();
+        let Ok(Some(f)) = dec.read_next_video_frame() else {
+            break;
+        };
+        dec.recycle_frame_buffer(f.bgra);
+        times.push(t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    let gpu = gpu_probe.query_memory_usage();
+    print_timing_row(
+        res,
+        tag,
+        &times,
+        (times.len() as f64) / t_all.elapsed().as_secs_f64().max(0.001),
+        frame_bytes * 30.0 / (1024.0 * 1024.0),
+        gpu.dedicated_bytes,
+        gpu.shared_bytes,
+    );
+}
+
+#[cfg(all(feature = "servo-engine", windows))]
+fn print_timing_row(
+    res: &str,
+    pipeline: &str,
+    samples: &[f64],
+    fps: f64,
+    bw_mib_s: f64,
+    gpu_ded: u64,
+    gpu_shr: u64,
+) {
+    if samples.is_empty() {
+        println!("| {res} | {pipeline} | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |");
+        return;
+    }
+    let mut s = samples.to_vec();
+    s.sort_by(f64::total_cmp);
+    let min = s[0];
+    let max = s[s.len() - 1];
+    let med = s[s.len() / 2];
+    let p95 = s[((s.len() - 1) as f64 * 0.95).round() as usize];
+    println!(
+        "| {res} | {pipeline} | {} | {med:.2} | {p95:.2} | {min:.2} | {max:.2} | {fps:.1} | {bw_mib_s:.1} | {:.2} | {:.2} |",
+        s.len(),
+        (gpu_ded as f64) / (1024.0 * 1024.0),
+        (gpu_shr as f64) / (1024.0 * 1024.0),
+    );
 }
