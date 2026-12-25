@@ -28,9 +28,18 @@ const MAX_PCM_QUEUE_SAMPLES: usize = 48_000 * 2 * 2; // ~2 seconds of stereo 48k
 const PREBUFFER_TARGET_MS: u64 = 40;
 const PREBUFFER_MAX_WAIT_MS: u64 = 120;
 
+/// Quyết định có ghi nhận `underrun` khi đệm im lặng vào WASAPI ring buffer hay không.
+///
+/// Khi luồng âm thanh đã chạm EOF (`eof_reached == true`), việc đệm số `0` trong lúc chờ
+/// `video_eof` là hành vi kết thúc bình thường — KHÔNG phải underrun giữa luồng.
+pub const fn should_count_underrun(padded_silence: bool, eof_reached: bool) -> bool {
+    padded_silence && !eof_reached
+}
+
 fn fill_audio_buffer(
     render_client: &IAudioRenderClient,
     state: &Arc<(Mutex<AudioSharedState>, Condvar)>,
+    eof_reached: &AtomicBool,
     mix_fmt: MixFormatKind,
     dev_ch: u32,
     avail_frames: u32,
@@ -38,7 +47,8 @@ fn fill_audio_buffer(
     if avail_frames == 0 {
         return (false, false);
     }
-    let mut had_underrun = false;
+    let mut padded_silence = false;
+    let mut eof_snapshot = false;
     let mut wrote = false;
     // SAFETY: GetBuffer/ReleaseBuffer strictly balanced for `avail_frames`.
     #[allow(unsafe_code)]
@@ -58,7 +68,7 @@ fn fill_audio_buffer(
                             *slot = (s * gain).clamp(-1.0, 1.0);
                         } else {
                             *slot = 0.0;
-                            had_underrun = true;
+                            padded_silence = true;
                         }
                     }
                 }
@@ -69,18 +79,21 @@ fn fill_audio_buffer(
                             *slot = ((s * gain).clamp(-1.0, 1.0) * 32_767.0) as i16;
                         } else {
                             *slot = 0;
-                            had_underrun = true;
+                            padded_silence = true;
                         }
                     }
                 }
             }
+            // Đọc cờ EOF sau khi xả `pcm_queue` dưới cùng khóa mutex để không đếm nhầm
+            // tick cuối ngay sau khi producer đẩy chunk cuối và gọi `set_eof(true)`.
+            eof_snapshot = eof_reached.load(Ordering::Acquire);
             st.frames_written = st.frames_written.saturating_add(u64::from(avail_frames));
             let _ = render_client.ReleaseBuffer(avail_frames, 0);
             state.1.notify_all();
             wrote = true;
         }
     }
-    (wrote, had_underrun)
+    (wrote, should_count_underrun(padded_silence, eof_snapshot))
 }
 
 struct AudioSharedState {
@@ -103,6 +116,7 @@ struct AudioSharedState {
 pub struct WasapiAudioOutput {
     state: Arc<(Mutex<AudioSharedState>, Condvar)>,
     underruns: Arc<AtomicU64>,
+    eof_reached: Arc<AtomicBool>,
     hw_clock_ms: Arc<AtomicU64>,
     hw_clock_valid: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
@@ -132,19 +146,21 @@ impl WasapiAudioOutput {
             Condvar::new(),
         ));
         let underruns = Arc::new(AtomicU64::new(0));
+        let eof_reached = Arc::new(AtomicBool::new(false));
         let hw_clock_ms = Arc::new(AtomicU64::new(0));
         let hw_clock_valid = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), MediaError>>();
 
         let st_t = Arc::clone(&state);
         let ur_t = Arc::clone(&underruns);
+        let eof_t = Arc::clone(&eof_reached);
         let clk_t = Arc::clone(&hw_clock_ms);
         let clk_ok_t = Arc::clone(&hw_clock_valid);
 
         let join = thread::Builder::new()
             .name(String::from("helix-wasapi"))
             .spawn(move || {
-                audio_thread_main(st_t, ur_t, clk_t, clk_ok_t, ready_tx);
+                audio_thread_main(st_t, ur_t, eof_t, clk_t, clk_ok_t, ready_tx);
             })
             .map_err(|e| MediaError::Audio(format!("spawn wasapi thread: {e}")))?;
 
@@ -152,6 +168,7 @@ impl WasapiAudioOutput {
             Ok(Ok(())) => Ok(Self {
                 state,
                 underruns,
+                eof_reached,
                 hw_clock_ms,
                 hw_clock_valid,
                 join: Some(join),
@@ -265,6 +282,7 @@ impl WasapiAudioOutput {
         st.frames_written = 0;
         st.seek_generation = generation;
         st.pending_reset = true;
+        self.eof_reached.store(false, Ordering::Release);
         self.hw_clock_ms
             .store((clamped_ms * 1000.0) as u64, Ordering::Release);
         self.state.1.notify_all();
@@ -319,6 +337,16 @@ impl WasapiAudioOutput {
         }
     }
 
+    /// Đánh dấu luồng âm thanh đã chạm EOF (để đệm im lặng không bị tính thành underrun giả).
+    pub fn set_eof(&self, eof: bool) {
+        self.eof_reached.store(eof, Ordering::Release);
+    }
+
+    /// Trả về `true` nếu audio sink đang ở trạng thái đã chạm EOF.
+    pub fn is_eof(&self) -> bool {
+        self.eof_reached.load(Ordering::Acquire)
+    }
+
     /// Total WASAPI buffer underrun count observed.
     pub fn underruns(&self) -> u64 {
         self.underruns.load(Ordering::Relaxed)
@@ -352,6 +380,7 @@ enum MixFormatKind {
 fn audio_thread_main(
     state: Arc<(Mutex<AudioSharedState>, Condvar)>,
     underruns: Arc<AtomicU64>,
+    eof_reached: Arc<AtomicBool>,
     hw_clock_ms: Arc<AtomicU64>,
     hw_clock_valid: Arc<AtomicBool>,
     ready_tx: std::sync::mpsc::Sender<Result<(), MediaError>>,
@@ -465,7 +494,14 @@ fn audio_thread_main(
                 0
             };
             if prefill_frames > 0 {
-                let _ = fill_audio_buffer(&render_client, &state, mix_fmt, dev_ch, prefill_frames);
+                let _ = fill_audio_buffer(
+                    &render_client,
+                    &state,
+                    &eof_reached,
+                    mix_fmt,
+                    dev_ch,
+                    prefill_frames,
+                );
             }
             // SAFETY: Starting initialized WASAPI audio client sau khi pre-buffer.
             #[allow(unsafe_code)]
@@ -489,8 +525,14 @@ fn audio_thread_main(
         #[allow(unsafe_code)]
         let padding = unsafe { client.GetCurrentPadding().unwrap_or(0) };
         let avail_frames = buf_frames.saturating_sub(padding);
-        let (_, had_underrun) =
-            fill_audio_buffer(&render_client, &state, mix_fmt, dev_ch, avail_frames);
+        let (_, had_underrun) = fill_audio_buffer(
+            &render_client,
+            &state,
+            &eof_reached,
+            mix_fmt,
+            dev_ch,
+            avail_frames,
+        );
         if had_underrun {
             underruns.fetch_add(1, Ordering::Relaxed);
         }

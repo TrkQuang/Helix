@@ -784,6 +784,9 @@ fn player_worker_main(
                                 }
                             } else {
                                 audio_eof = true;
+                                if let Some(ref a) = audio_out {
+                                    a.set_eof(true);
+                                }
                             }
                         }
                         if let Some(ref a) = audio_out {
@@ -842,6 +845,9 @@ fn player_worker_main(
                         clock_anchored = true;
                         video_eof = true;
                         audio_eof = true;
+                        if let Some(ref a) = audio_out {
+                            a.set_eof(true);
+                        }
                         let _ = send_event(
                             &out,
                             &MediaEvent::SeekDone {
@@ -859,6 +865,9 @@ fn player_worker_main(
                         clock_anchored = true;
                         video_eof = !meta.has_video;
                         audio_eof = !meta.has_audio;
+                        if let Some(ref a) = audio_out {
+                            a.set_eof(audio_eof);
+                        }
 
                         // 3. Nếu seek trong khoảng hợp lệ, pre-roll audio & đồng bộ keyframe PTS.
                         let mut anchor_ms = requested_ms;
@@ -890,7 +899,12 @@ fn player_worker_main(
                                         }
                                         pre_rolled += 1;
                                     }
-                                    Ok(None) | Err(_) => audio_eof = true,
+                                    Ok(None) | Err(_) => {
+                                        audio_eof = true;
+                                        if let Some(ref a) = audio_out {
+                                            a.set_eof(true);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1030,9 +1044,17 @@ fn player_worker_main(
                         let _ = a.push_samples_for_generation(&chunk.samples, seek_generation);
                     }
                 }
-                Ok(None) => audio_eof = true,
+                Ok(None) => {
+                    audio_eof = true;
+                    if let Some(ref a) = audio_out {
+                        a.set_eof(true);
+                    }
+                }
                 Err(e) => {
                     audio_eof = true;
+                    if let Some(ref a) = audio_out {
+                        a.set_eof(true);
+                    }
                     let _ = send_event(
                         &out,
                         &MediaEvent::Error {

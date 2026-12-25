@@ -75,27 +75,31 @@ impl MediaCapabilities {
         let lower = mime_raw.trim().to_ascii_lowercase();
         let (essence, codecs) = parse_mime_and_codecs(&lower);
 
-        let container_ok = match essence {
-            "video/mp4" | "audio/mp4" | "audio/x-m4a" => {
-                self.support_for("mp4") != CodecSupportLevel::Unsupported
-            }
+        let container_level = match essence {
+            "video/mp4" | "audio/mp4" | "audio/x-m4a" => self.support_for("mp4"),
             "audio/mpeg" | "audio/mp3" => {
                 return self.support_for("mp3");
             }
             "audio/wav" | "audio/wave" | "audio/x-wav" => {
                 return self.support_for("pcm");
             }
-            "video/webm" | "audio/webm" => {
-                self.support_for("webm") != CodecSupportLevel::Unsupported
-            }
+            "video/webm" | "audio/webm" => self.support_for("webm"),
             "audio/ogg" | "application/ogg" => {
-                self.support_for("opus") != CodecSupportLevel::Unsupported
-                    || self.support_for("vorbis") != CodecSupportLevel::Unsupported
+                let opus = self.support_for("opus");
+                let vorbis = self.support_for("vorbis");
+                if opus == CodecSupportLevel::Unsupported
+                    && vorbis == CodecSupportLevel::Unsupported
+                {
+                    CodecSupportLevel::Unsupported
+                } else {
+                    // Ogg container decode is only partially verified end-to-end; never over-claim.
+                    CodecSupportLevel::Maybe
+                }
             }
             _ => return CodecSupportLevel::Unsupported,
         };
 
-        if !container_ok {
+        if container_level == CodecSupportLevel::Unsupported {
             return CodecSupportLevel::Unsupported;
         }
 
@@ -115,12 +119,14 @@ impl MediaCapabilities {
                         CodecSupportLevel::Unsupported
                     }
                 }
-                "video/webm" | "audio/webm" => CodecSupportLevel::Maybe,
+                "video/webm" | "audio/webm" | "audio/ogg" | "application/ogg" => {
+                    CodecSupportLevel::Maybe
+                }
                 _ => CodecSupportLevel::Unsupported,
             };
         }
 
-        let mut all_probably = true;
+        let mut all_probably = container_level == CodecSupportLevel::Probably;
         for c in &codecs {
             let key = normalize_codec_token(c);
             let Some(k) = key else {

@@ -373,6 +373,8 @@ impl WglD3d11VideoPresenter {
             self.local_bgra = Some(local_tex);
             self.wgl_tex = Some(wgl);
             self.current_key = target_key;
+            // Render target vừa cấp phát lại nên bắt buộc blit lại khung hình hiện tại.
+            self.last_converted = None;
         }
 
         // Release any previous GL lock before writing new frame into local_bgra on D3D11.

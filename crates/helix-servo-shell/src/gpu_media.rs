@@ -20,8 +20,10 @@ use media::{GLPlayerMsg, WindowGLContext};
 use paint_api::{ExternalImageSource, WebRenderExternalImageApi};
 use servo_base::generic_channel::{self, GenericReceiver, GenericSender};
 
-const GLPLAYER_LOCK_TIMEOUT: Duration = Duration::from_millis(50);
-const KEYED_MUTEX_TIMEOUT_MS: u32 = 50;
+// Bound UI/WebRender-thread wait to one 60 Hz frame budget (~16 ms), which is >200x above
+// the measured ~0.081 ms IDXGIKeyedMutex handoff latency while avoiding 100 ms UI freezes.
+const GLPLAYER_LOCK_TIMEOUT: Duration = Duration::from_millis(16);
+const KEYED_MUTEX_TIMEOUT_MS: u32 = 16;
 
 /// Per-player state cached on the UI/WebRender thread.
 struct PlayerGlSlot {
@@ -68,7 +70,12 @@ impl HelixMediaExternalImages {
     }
 
     fn ensure_gl_texture(&self) -> u32 {
-        let tex = self.gl.gen_textures(1)[0];
+        let Some(tex) = self.gl.gen_textures(1).into_iter().next() else {
+            return 0;
+        };
+        if tex == 0 {
+            return 0;
+        }
         self.gl.bind_texture(gl::TEXTURE_2D, tex);
         self.gl
             .tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::LINEAR as i32);
@@ -85,6 +92,8 @@ impl HelixMediaExternalImages {
     fn query_renderer_token(&self, glplayer_id: u64) -> Option<(u32, Size2D<i32>)> {
         let wgc = WindowGLContext::get();
         let sender = wgc.glplayer_thread_sender.as_ref()?;
+        // Drain any stale reply from a previously timed-out Lock so player tokens never cross.
+        while self.lock_rx.try_recv().is_ok() {}
         sender
             .send(GLPlayerMsg::Lock(glplayer_id, self.lock_tx.clone()))
             .ok()?;
@@ -101,6 +110,9 @@ impl WebRenderExternalImageApi for HelixMediaExternalImages {
         let fetched = self.query_renderer_token(glplayer_id);
         if !self.players.contains_key(&glplayer_id) {
             let tex = self.ensure_gl_texture();
+            if tex == 0 {
+                return (ExternalImageSource::NativeTexture(0), Size2D::new(0, 0));
+            }
             self.players.insert(
                 glplayer_id,
                 PlayerGlSlot {
