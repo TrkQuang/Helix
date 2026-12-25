@@ -47,13 +47,18 @@ mod imp {
     use winit::event::{ElementState, Ime, WindowEvent};
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
     use winit::keyboard::{Key, ModifiersState, NamedKey};
-    use winit::window::{CursorIcon, ResizeDirection, Window, WindowId};
+    use winit::window::{CursorIcon, Icon, ResizeDirection, Window, WindowId};
 
     use crate::chrome::{
-        rasterize_chrome_rgba, resolve_omnibox_or_search, write_png_rgba, ActiveOverlay,
-        BrowserChromeState, ChromeAction, CursorHint, KeyCode, Modifiers, ResizeEdge,
-        WindowCommand, DEFAULT_CHROME_HEIGHT, NEW_TAB_URL,
+        helix_icon_rgba_64, rasterize_chrome_rgba, resolve_omnibox_or_search, write_png_rgba,
+        ActiveOverlay, BrowserChromeState, ChromeAction, CursorHint, KeyCode, Modifiers,
+        ResizeEdge, WindowCommand, DEFAULT_CHROME_HEIGHT, NEW_TAB_URL,
     };
+
+    fn load_window_icon() -> Option<Icon> {
+        let (w, h, rgba) = helix_icon_rgba_64()?;
+        Icon::from_rgba(rgba.clone(), *w, *h).ok()
+    }
     use crate::engine::ServoShell;
     use crate::input::{
         route_key_down, route_pointer, BrowserShortcut, FocusTarget, KeyRoute, PointerRoute,
@@ -473,10 +478,18 @@ mod imp {
             if self.window.is_some() {
                 return;
             }
-            let attrs = Window::default_attributes()
+            let mut attrs = Window::default_attributes()
                 .with_decorations(false)
                 .with_title("Helix Browser")
                 .with_inner_size(LogicalSize::new(self.config.width, self.config.height));
+            if let Some(icon) = load_window_icon() {
+                #[cfg(target_os = "windows")]
+                {
+                    use winit::platform::windows::WindowAttributesExtWindows;
+                    attrs = attrs.with_taskbar_icon(Some(icon.clone()));
+                }
+                attrs = attrs.with_window_icon(Some(icon));
+            }
             let window = match event_loop.create_window(attrs) {
                 Ok(w) => Arc::new(w),
                 Err(err) => {

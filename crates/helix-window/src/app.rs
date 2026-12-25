@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use helix_gpu::{ActiveBackend, AdapterPreference, PresentModePreference, RenderBackendChoice};
 use helix_network::SchemePolicy;
-use helix_paint::encode_png;
+use helix_paint::{decode_png, encode_png, PaintLimits};
 use helix_runtime::{
     BrowserRuntime, CursorHint, InputEvent, ResizeEdge, RuntimeLimits, WindowCommand,
 };
@@ -15,7 +15,14 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::window::{CursorIcon, ResizeDirection, Window, WindowId};
+use winit::window::{CursorIcon, Icon, ResizeDirection, Window, WindowId};
+
+const HELIX_WINDOW_ICON_PNG: &[u8] = include_bytes!("../../../assets/logo/helix-icon-64.png");
+
+fn load_window_icon() -> Option<Icon> {
+    let buf = decode_png(HELIX_WINDOW_ICON_PNG, PaintLimits::default()).ok()?;
+    Icon::from_rgba(buf.data().to_vec(), buf.width(), buf.height()).ok()
+}
 
 use crate::input_map::{map_key, map_modifiers, map_mouse_button, map_scroll_delta};
 use crate::presenter::{PresentOutcome, WindowPresenter};
@@ -264,10 +271,18 @@ impl ApplicationHandler<WakeEvent> for HelixWindowApp {
         if self.window.is_some() {
             return;
         }
-        let attrs = Window::default_attributes()
+        let mut attrs = Window::default_attributes()
             .with_decorations(false)
             .with_title("Helix Browser")
             .with_inner_size(LogicalSize::new(self.config.width, self.config.height));
+        if let Some(icon) = load_window_icon() {
+            #[cfg(target_os = "windows")]
+            {
+                use winit::platform::windows::WindowAttributesExtWindows;
+                attrs = attrs.with_taskbar_icon(Some(icon.clone()));
+            }
+            attrs = attrs.with_window_icon(Some(icon));
+        }
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(err) => {
