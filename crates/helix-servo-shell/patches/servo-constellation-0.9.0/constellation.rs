@@ -327,6 +327,20 @@ pub fn is_same_site_process_reuse_enabled() -> bool {
     SAME_SITE_PROCESS_REUSE.load(Ordering::Acquire)
 }
 
+/// Controls whether newly created top-level `WebView`s use Servo's isolated private
+/// browsing resource/storage threads (`--private`).
+static DEFAULT_PRIVATE_BROWSING: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether newly created top-level `WebView`s default to private browsing mode.
+pub fn set_default_private_browsing(enabled: bool) {
+    DEFAULT_PRIVATE_BROWSING.store(enabled, Ordering::Release);
+}
+
+/// Returns `true` if newly created top-level `WebView`s default to private browsing mode.
+pub fn is_default_private_browsing_enabled() -> bool {
+    DEFAULT_PRIVATE_BROWSING.load(Ordering::Acquire)
+}
+
 /// <https://html.spec.whatwg.org/multipage/#browsing-context-group>
 #[derive(Default)]
 pub(crate) struct BrowsingContextGroup {
@@ -3383,7 +3397,7 @@ where
             ..old_load_data.clone()
         };
 
-        let is_private = false;
+        let is_private = is_default_private_browsing_enabled();
         self.new_pipeline(
             new_pipeline_id,
             browsing_context_id,
@@ -3628,7 +3642,7 @@ where
         let pipeline_id = PipelineId::new();
         let browsing_context_id = BrowsingContextId::from(webview_id);
         let load_data = LoadData::new_for_new_unrelated_webview(url);
-        let is_private = false;
+        let is_private = is_default_private_browsing_enabled();
 
         // Register this new top-level browsing context id as a webview and set
         // its focused browsing context to be itself.

@@ -38,9 +38,10 @@ fn main() -> ExitCode {
         println!(
             "helix-servo 0.1.0 (servo-engine={})\n\
              Usage: helix-servo [url] [--tab <url>]... [--headless] [--multiprocess|-M]\n\
-             \x20      [--no-sandbox-dev-only] [--width W] [--height H]\n\
+             \x20      [--private] [--no-sandbox-dev-only] [--width W] [--height H]\n\
              \x20      [--auto-close-ms MS] [--timeout-ms MS] [--screenshot <file.png>]\n\
-             \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]",
+             \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]\n\
+             \x20      [--lifecycle-test] [--trace-resources] [--probe-js <expr>]",
             is_servo_engine_compiled()
         );
         return ExitCode::SUCCESS;
@@ -60,6 +61,7 @@ fn main() -> ExitCode {
                 tabs.push(v.clone());
             }
             "--headless" => cfg.headless = true,
+            "--private" => cfg.private_browsing = true,
             "--lifecycle-test" => cfg.lifecycle_test = true,
             "--trace-resources" => cfg.trace_resources = true,
             "--probe-js" => {

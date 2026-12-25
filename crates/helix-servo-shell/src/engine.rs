@@ -602,6 +602,7 @@ impl ServoShell {
         if sandbox_enabled {
             configure_windows_appcontainer_spawner()?;
         }
+        servo_constellation::set_default_private_browsing(config.private_browsing);
 
         let safe_size = PhysicalSize::new(content_width.max(1), content_height.max(1));
         let rc = Rc::new(SoftwareRenderingContext::new(safe_size).map_err(|e| {
