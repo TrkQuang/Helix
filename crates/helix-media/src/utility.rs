@@ -545,16 +545,31 @@ fn player_worker_main(
                         a.flush_and_reset_clock(requested_ms, seek_generation);
                     }
 
-                    // 2. Seek decoder & reset trạng thái EOF/generation.
+                    // 2. Xử lý seek vượt cuối video trước khi gọi SetCurrentPosition (tránh lỗi WMF).
+                    let past_end_dur = meta.duration_ms.filter(|&dur| requested_ms >= dur as f64);
+                    if let Some(dur_ms) = past_end_dur {
+                        decoder.reclaim_idle_buffers();
+                        clock.begin_seek(dur_ms as f64, seek_generation);
+                        clock_anchored = true;
+                        video_eof = true;
+                        audio_eof = true;
+                        let _ = send_event(
+                            &out,
+                            &MediaEvent::SeekDone {
+                                player_id,
+                                position_secs: (dur_ms as f64) / 1000.0,
+                            },
+                        );
+                        continue;
+                    }
+
+                    // 3. Seek decoder & reset trạng thái EOF/generation.
                     if decoder.seek_to(clamped_secs).is_ok() {
                         decoder.reclaim_idle_buffers();
                         clock.begin_seek(requested_ms, seek_generation);
                         clock_anchored = true;
-                        let past_end = meta
-                            .duration_ms
-                            .is_some_and(|dur| requested_ms >= dur as f64);
-                        video_eof = !meta.has_video || past_end;
-                        audio_eof = !meta.has_audio || past_end;
+                        video_eof = !meta.has_video;
+                        audio_eof = !meta.has_audio;
 
                         // 3. Nếu seek trong khoảng hợp lệ, pre-roll audio & đồng bộ keyframe PTS.
                         let mut anchor_ms = requested_ms;
