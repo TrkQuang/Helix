@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -375,6 +375,7 @@ struct LiveUtility {
     child: SandboxedMediaChild,
     writer: PipeWriter,
     reader_thread: Option<JoinHandle<()>>,
+    disconnected: Arc<AtomicBool>,
 }
 
 struct BrokerInner {
@@ -717,11 +718,27 @@ impl MediaBroker {
             }
             (id, rx)
         };
-        if let Err(e) = self.send_raw(MediaCommand::CreatePlayer {
+        let send_cmd = MediaCommand::CreatePlayer {
             player_id,
             seekable,
             enable_audio,
-        }) {
+        };
+        let send_res = match self.send_raw(send_cmd.clone()) {
+            Ok(()) => Ok(()),
+            Err(MediaError::Ipc(_)) => {
+                // Cửa sổ đua TOCTOU khi pipe đóng ngay trước khi kernel báo `WAIT_OBJECT_0`:
+                // đánh dấu `live` cũ là disconnected, respawn đúng 1 lần rồi gửi lại.
+                if let Ok(st) = self.inner.lock() {
+                    if let Some(ref live) = st.live {
+                        live.disconnected.store(true, Ordering::Release);
+                    }
+                }
+                self.ensure_started()?;
+                self.send_raw(send_cmd)
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = send_res {
             let _ = self.destroy_player(player_id);
             return Err(e);
         }
@@ -740,17 +757,21 @@ impl MediaBroker {
             .lock()
             .map_err(|_| MediaError::Process(String::from("broker mutex poisoned")))?;
         if let Some(ref mut live) = st.live {
-            match live.child.try_wait() {
-                Ok(None) => return Ok(()),
-                _ => {
-                    // Dead utility process — reap and respawn cleanly.
-                    let _ = live.child.wait_timeout(Duration::from_millis(500));
-                    if let Some(rt) = live.reader_thread.take() {
-                        let _ = rt.join();
-                    }
-                    st.live = None;
-                }
+            let still_alive = !live.disconnected.load(Ordering::Acquire)
+                && matches!(live.child.try_wait(), Ok(None));
+            if still_alive {
+                return Ok(());
             }
+            // Pipe đã đóng (ví dụ D3D11/DXVA teardown đang diễn ra) hoặc process đã thoát:
+            // đợi tiến trình kết thúc tối đa 2s, cưỡng bức kill nếu còn treo, rồi respawn sạch.
+            if !live.child.wait_timeout(Duration::from_secs(2)) {
+                live.child.kill(1);
+                let _ = live.child.wait_timeout(Duration::from_millis(500));
+            }
+            if let Some(rt) = live.reader_thread.take() {
+                let _ = rt.join();
+            }
+            st.live = None;
         }
 
         let pipe_name = unique_local_pipe_name("media");
@@ -822,6 +843,8 @@ impl MediaBroker {
             );
         }
 
+        let disconnected = Arc::new(AtomicBool::new(false));
+        let disconnected_rx = Arc::clone(&disconnected);
         let rt = thread::Builder::new()
             .name(String::from("helix-media-broker-rx"))
             .spawn(move || {
@@ -835,6 +858,7 @@ impl MediaBroker {
                     &cached_caps,
                     &crash_count,
                     Some((gpu_registry, utility_proc_handle, gpu_target_cfg)),
+                    Some(disconnected_rx),
                 );
             })
             .map_err(|e| MediaError::Process(format!("spawn broker reader: {e}")))?;
@@ -845,6 +869,7 @@ impl MediaBroker {
             child,
             writer,
             reader_thread: Some(rt),
+            disconnected,
         });
         Ok(())
     }
@@ -995,6 +1020,7 @@ impl MediaBridgeClient {
                     &sf_c,
                     &cc_c,
                     &cr_c,
+                    None,
                     None,
                 )
             })
@@ -1259,6 +1285,7 @@ fn broker_reader_loop(
         Arc<Mutex<Option<(u32, usize)>>>,
         Option<(i64, bool)>,
     )>,
+    disconnected: Option<Arc<AtomicBool>>,
 ) {
     let mut graceful = false;
     while let Ok(ev) = read_event(reader, &limits) {
@@ -1402,6 +1429,9 @@ fn broker_reader_loop(
         if let Ok(mut ph) = proc_h_arc.lock() {
             *ph = None;
         }
+    }
+    if let Some(ref disc) = disconnected {
+        disc.store(true, Ordering::Release);
     }
     if !graceful {
         crash_count.fetch_add(1, Ordering::Relaxed);

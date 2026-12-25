@@ -1064,7 +1064,11 @@ fn player_worker_main(
                             seek_generation,
                             audio_clk,
                         ) {
-                            SyncDecision::DropLate | SyncDecision::DropStaleGeneration => {}
+                            SyncDecision::DropLate | SyncDecision::DropStaleGeneration => {
+                                // Trả lại KeyedMutex (1 -> 0) ngay cho producer, tránh cạn ring slot.
+                                let _ = ring[slot_idx].acquire_sync(1, 0);
+                                let _ = ring[slot_idx].release_sync(0);
+                            }
                             SyncDecision::Wait(dur) => {
                                 thread::sleep(dur);
                                 *cursor = (*cursor + 1) % ring.len();
