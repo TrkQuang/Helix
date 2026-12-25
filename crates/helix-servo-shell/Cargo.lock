@@ -2118,6 +2118,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helix-media"
+version = "0.1.0"
+dependencies = [
+ "helix-core",
+ "helix-sandbox",
+ "helix-security",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "helix-network"
 version = "0.1.0"
 dependencies = [
@@ -2155,6 +2166,7 @@ dependencies = [
  "dpi",
  "euclid",
  "helix-core",
+ "helix-media",
  "helix-network",
  "helix-sandbox",
  "helix-security",
@@ -2162,7 +2174,16 @@ dependencies = [
  "png 0.17.16",
  "rustls",
  "servo",
+ "servo-base",
  "servo-constellation",
+ "servo-malloc-size-of",
+ "servo-media",
+ "servo-media-audio",
+ "servo-media-dummy",
+ "servo-media-player",
+ "servo-media-streams",
+ "servo-media-traits",
+ "servo-media-webrtc",
  "softbuffer",
  "url",
  "winit",
@@ -6243,8 +6264,6 @@ dependencies = [
 [[package]]
 name = "servo-net"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e4a81cdfd98a2462d0aa61223048c4a33cced3839b14f63034b988c8173456f"
 dependencies = [
  "async-compression",
  "async-recursion",
@@ -6369,8 +6388,6 @@ dependencies = [
 [[package]]
 name = "servo-paint"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3064ec11d6b5f140d12acfc96b5eee186ec23a1c59b8b3c13a23df59354c11d8"
 dependencies = [
  "bitflags 2.13.2",
  "crossbeam-channel",

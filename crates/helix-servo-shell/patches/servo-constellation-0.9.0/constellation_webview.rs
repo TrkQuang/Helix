@@ -420,7 +420,9 @@ impl ConstellationWebView {
                 Some((pipeline_id, None))
             })
             .collect();
-            screenshot_request.state = ScreenshotRequestState::WaitingOnScript;
+            if !screenshot_request.pipeline_states.is_empty() {
+                screenshot_request.state = ScreenshotRequestState::WaitingOnScript;
+            }
         }
     }
 
@@ -430,10 +432,13 @@ impl ConstellationWebView {
         updated_pipeline_id: PipelineId,
         response: ScreenshotReadinessResponse,
         paint_proxy: &PaintProxy,
-    ) {
+    ) -> bool {
         if self.screenshot_readiness_requests.is_empty() {
-            return;
+            return false;
         }
+
+        let has_pending_change = self.has_pending_change();
+        let mut needs_retry = false;
 
         self.screenshot_readiness_requests
             .retain_mut(|screenshot_request| {
@@ -462,6 +467,18 @@ impl ConstellationWebView {
                     return true;
                 }
 
+                // Helix Phase 13.5 fix: when a swapped-out pipeline replies
+                // `NoLongerActive`, retaining removes it and can leave `pipeline_states`
+                // empty (or a replacement navigation may still be pending). Sending an
+                // empty epoch map causes `screenshot.rs`'s `.all(...)` check to pass
+                // vacuously and read back `clear_background()` pure white (255,255,255).
+                // Reset to `Pending` so the replacement pipeline is queried instead.
+                if screenshot_request.pipeline_states.is_empty() || has_pending_change {
+                    screenshot_request.state = ScreenshotRequestState::Pending;
+                    needs_retry = true;
+                    return true;
+                }
+
                 let pipelines_and_epochs = screenshot_request
                     .pipeline_states
                     .iter()
@@ -479,6 +496,8 @@ impl ConstellationWebView {
 
                 false
             });
+
+        needs_retry
     }
 
     pub(crate) fn add_viewport_details(

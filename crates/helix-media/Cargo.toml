@@ -1,0 +1,57 @@
+[package]
+name = "helix-media"
+description = "Isolated Windows Media Foundation (WMF), D3D11/DXVA, and WASAPI multimedia engine with authenticated out-of-process Named Pipe IPC for Helix Browser (Phase 14.0)."
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Helix Engine Contributors"]
+repository = "https://github.com/TrkQuang/Helix"
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-sandbox = { path = "../helix-sandbox" }
+helix-security = { path = "../helix-security" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D10",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+] }
+windows-core = "0.62.2"
+
+# Audited `unsafe` permitted ONLY in isolated COM/WMF/D3D11/WASAPI/Win32 FFI modules.
+# All protocol, limits, clock, codec parsing, and broker logic stays 100% safe Rust.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+struct_excessive_bools = "allow"
+many_single_char_names = "allow"

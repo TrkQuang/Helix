@@ -1,0 +1,694 @@
+//! Isolated Media Utility Process (`helix-servo.exe --media-process <pipe> <token>`).
+//!
+//! Enforces strict authentication, self-hardening (`StrictHandle`, `NoChildProc`),
+//! `MFSTARTUP_NOSOCKET`, bounded in-memory `IMFByteStream`, bounded player count,
+//! dedicated-thread WASAPI audio output, and clean resource teardown on exit or disconnect.
+
+use std::collections::HashMap;
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use helix_sandbox::apply_renderer_self_hardening;
+
+use crate::clock::{AvSyncClock, SyncDecision};
+use crate::error::MediaError;
+use crate::limits::{MediaLimits, MAX_STREAM_BUFFER_BYTES};
+use crate::pipe::{DualPipeServer, PipeReader, PipeWriter};
+use crate::protocol::{
+    constant_time_eq_token, decode_token_hex, read_command, write_event, MediaCommand, MediaEvent,
+    MediaPlaybackState, MediaPlayerMetrics, PROTOCOL_VERSION,
+};
+use crate::wasapi::WasapiAudioOutput;
+use crate::wmf::decoder::WmfSourceDecoder;
+use crate::wmf::memory_stream::MemoryStreamHandle;
+use crate::wmf::probe::probe_host_codecs;
+use crate::wmf::MfGuard;
+
+enum WorkerCtrl {
+    Play,
+    Pause,
+    Seek(f64),
+    SetVolume(f64),
+    SetMute(bool),
+    Stop,
+}
+
+struct UtilityPlayer {
+    stream: MemoryStreamHandle,
+    ctrl_tx: Option<Sender<WorkerCtrl>>,
+    worker: Option<JoinHandle<()>>,
+    enable_audio: bool,
+    eof_received: bool,
+    volume: f64,
+    muted: bool,
+    started: bool,
+}
+
+impl UtilityPlayer {
+    fn ensure_worker_started(
+        &mut self,
+        player_id: u64,
+        out: &Arc<Mutex<PipeWriter>>,
+        limits: MediaLimits,
+    ) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        let (tx, rx) = mpsc::channel();
+        self.ctrl_tx = Some(tx);
+        let stream = self.stream.clone();
+        let out_c = Arc::clone(out);
+        let enable_audio = self.enable_audio;
+        let init_vol = self.volume;
+        let init_mute = self.muted;
+        let join = thread::Builder::new()
+            .name(format!("helix-media-p{player_id}"))
+            .spawn(move || {
+                player_worker_main(
+                    player_id,
+                    stream,
+                    rx,
+                    out_c,
+                    limits,
+                    enable_audio,
+                    init_vol,
+                    init_mute,
+                );
+            });
+        if let Ok(h) = join {
+            self.worker = Some(h);
+        }
+    }
+
+    fn shutdown(&mut self) {
+        self.stream.abort();
+        if let Some(ref tx) = self.ctrl_tx {
+            let _ = tx.send(WorkerCtrl::Stop);
+        }
+        if let Some(j) = self.worker.take() {
+            let _ = j.join();
+        }
+        self.ctrl_tx = None;
+    }
+}
+
+impl Drop for UtilityPlayer {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// Entry point executed when `helix-servo.exe` is invoked with `--media-process <pipe> <token>`.
+pub fn run_media_utility_process(pipe_name: &str, token_hex: &str) -> Result<(), MediaError> {
+    // Apply OS process mitigations (StrictHandle, NoChildProc, DEP/ASLR) immediately.
+    let _mitigations = apply_renderer_self_hardening();
+
+    let expected_token = decode_token_hex(token_hex)?;
+    let limits = MediaLimits::default();
+    let server = DualPipeServer::create(pipe_name, None)?;
+    let (mut reader, evt_writer, _client_pid) = server.accept()?;
+    let writer = Arc::new(Mutex::new(evt_writer));
+
+    // Mandatory constant-time authentication handshake before any media command runs.
+    let first_cmd = read_command(&mut reader)?;
+    match first_cmd {
+        MediaCommand::AuthHello { version, token }
+            if version == PROTOCOL_VERSION && constant_time_eq_token(&token, &expected_token) =>
+        {
+            send_event(
+                &writer,
+                &MediaEvent::AuthAck {
+                    ok: true,
+                    reason: String::new(),
+                },
+            )?;
+        }
+        _ => {
+            let _ = send_event(
+                &writer,
+                &MediaEvent::AuthAck {
+                    ok: false,
+                    reason: String::from("authentication failed"),
+                },
+            );
+            return Err(MediaError::Unauthorized(String::from(
+                "AuthHello rejected by media utility process",
+            )));
+        }
+    }
+
+    let mut players: HashMap<u64, UtilityPlayer> = HashMap::new();
+    let result = dispatch_loop(&mut reader, &writer, &mut players, limits);
+
+    // Guarantee full resource teardown on exit or disconnect.
+    for (_, mut p) in players.drain() {
+        p.shutdown();
+    }
+    result
+}
+
+fn dispatch_loop(
+    reader: &mut PipeReader,
+    writer: &Arc<Mutex<PipeWriter>>,
+    players: &mut HashMap<u64, UtilityPlayer>,
+    limits: MediaLimits,
+) -> Result<(), MediaError> {
+    loop {
+        let cmd = match read_command(reader) {
+            Ok(c) => c,
+            Err(MediaError::Ipc(_)) => return Ok(()), // Parent disconnected cleanly.
+            Err(e) => {
+                let _ = send_event(
+                    writer,
+                    &MediaEvent::Error {
+                        player_id: 0,
+                        message: e.to_string(),
+                    },
+                );
+                return Err(e);
+            }
+        };
+
+        match cmd {
+            MediaCommand::AuthHello { .. } => {
+                let _ = send_event(
+                    writer,
+                    &MediaEvent::Error {
+                        player_id: 0,
+                        message: String::from("unexpected duplicate AuthHello"),
+                    },
+                );
+            }
+            MediaCommand::QueryCapabilities => {
+                let caps = probe_host_codecs(true);
+                send_event(writer, &MediaEvent::Capabilities(caps))?;
+            }
+            MediaCommand::CreatePlayer {
+                player_id,
+                enable_audio,
+                ..
+            } => {
+                if players.len() >= limits.max_concurrent_players
+                    && !players.contains_key(&player_id)
+                {
+                    send_event(
+                        writer,
+                        &MediaEvent::Error {
+                            player_id,
+                            message: format!(
+                                "concurrent player limit exceeded ({})",
+                                limits.max_concurrent_players
+                            ),
+                        },
+                    )?;
+                    continue;
+                }
+                if let Some(mut old) = players.remove(&player_id) {
+                    old.shutdown();
+                }
+                players.insert(
+                    player_id,
+                    UtilityPlayer {
+                        stream: MemoryStreamHandle::new(limits.max_stream_buffer_bytes),
+                        ctrl_tx: None,
+                        worker: None,
+                        enable_audio,
+                        eof_received: false,
+                        volume: 1.0,
+                        muted: false,
+                        started: false,
+                    },
+                );
+                send_event(writer, &MediaEvent::PlayerCreated { player_id })?;
+                send_event(writer, &MediaEvent::NeedData { player_id })?;
+            }
+            MediaCommand::SetInputSize {
+                player_id,
+                size_bytes,
+            } => {
+                if let Some(p) = players.get(&player_id) {
+                    let capped = size_bytes.min(MAX_STREAM_BUFFER_BYTES as u64);
+                    p.stream.set_declared_length(capped);
+                }
+            }
+            MediaCommand::PushData { player_id, data } => {
+                if let Some(p) = players.get(&player_id) {
+                    match p.stream.push(&data) {
+                        Ok(total) if total >= (limits.max_stream_buffer_bytes * 7) / 8 => {
+                            let _ = send_event(writer, &MediaEvent::EnoughData { player_id });
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            let _ = send_event(
+                                writer,
+                                &MediaEvent::Error {
+                                    player_id,
+                                    message: e.to_string(),
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+            MediaCommand::EndOfStream { player_id } => {
+                if let Some(p) = players.get_mut(&player_id) {
+                    p.eof_received = true;
+                    p.stream.mark_eof();
+                    // Open decoder immediately on EOF so HTMLMediaElement receives MetadataUpdated
+                    // (and frame #0) and transitions out of HAVE_NOTHING without requiring Play first.
+                    p.ensure_worker_started(player_id, writer, limits);
+                }
+            }
+            MediaCommand::Play { player_id } => {
+                if let Some(p) = players.get_mut(&player_id) {
+                    p.ensure_worker_started(player_id, writer, limits);
+                    if let Some(ref tx) = p.ctrl_tx {
+                        let _ = tx.send(WorkerCtrl::Play);
+                    }
+                }
+            }
+            MediaCommand::Pause { player_id } => {
+                if let Some(p) = players.get(&player_id) {
+                    if let Some(ref tx) = p.ctrl_tx {
+                        let _ = tx.send(WorkerCtrl::Pause);
+                    }
+                }
+            }
+            MediaCommand::Seek {
+                player_id,
+                position_secs,
+            } => {
+                if let Some(p) = players.get(&player_id) {
+                    if let Some(ref tx) = p.ctrl_tx {
+                        let _ = tx.send(WorkerCtrl::Seek(position_secs));
+                    }
+                }
+            }
+            MediaCommand::SetVolume { player_id, volume } => {
+                if let Some(p) = players.get_mut(&player_id) {
+                    p.volume = volume.clamp(0.0, 1.0);
+                    if let Some(ref tx) = p.ctrl_tx {
+                        let _ = tx.send(WorkerCtrl::SetVolume(p.volume));
+                    }
+                }
+            }
+            MediaCommand::SetMute { player_id, muted } => {
+                if let Some(p) = players.get_mut(&player_id) {
+                    p.muted = muted;
+                    if let Some(ref tx) = p.ctrl_tx {
+                        let _ = tx.send(WorkerCtrl::SetMute(muted));
+                    }
+                }
+            }
+            MediaCommand::Stop { player_id } => {
+                if let Some(p) = players.get_mut(&player_id) {
+                    p.shutdown();
+                    p.started = false;
+                    let _ = send_event(
+                        writer,
+                        &MediaEvent::StateChanged {
+                            player_id,
+                            state: MediaPlaybackState::Stopped,
+                        },
+                    );
+                }
+            }
+            MediaCommand::DestroyPlayer { player_id } => {
+                if let Some(mut p) = players.remove(&player_id) {
+                    p.shutdown();
+                }
+            }
+            MediaCommand::Shutdown => {
+                for (_, mut p) in players.drain() {
+                    p.shutdown();
+                }
+                let _ = send_event(writer, &MediaEvent::ShutdownAck);
+                return Ok(());
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn player_worker_main(
+    player_id: u64,
+    stream: MemoryStreamHandle,
+    ctrl_rx: Receiver<WorkerCtrl>,
+    out: Arc<Mutex<PipeWriter>>,
+    limits: MediaLimits,
+    enable_audio: bool,
+    init_vol: f64,
+    init_mute: bool,
+) {
+    let start_all = Instant::now();
+    let _mf = match MfGuard::new() {
+        Ok(g) => g,
+        Err(e) => {
+            let _ = send_event(
+                &out,
+                &MediaEvent::Error {
+                    player_id,
+                    message: e.to_string(),
+                },
+            );
+            return;
+        }
+    };
+
+    let mut decoder = match WmfSourceDecoder::open(&stream, limits, true) {
+        Ok(d) => d,
+        Err(e) => {
+            let _ = send_event(
+                &out,
+                &MediaEvent::Error {
+                    player_id,
+                    message: e.to_string(),
+                },
+            );
+            let _ = send_event(
+                &out,
+                &MediaEvent::StateChanged {
+                    player_id,
+                    state: MediaPlaybackState::Stopped,
+                },
+            );
+            return;
+        }
+    };
+    let init_ms = start_all.elapsed().as_secs_f64() * 1000.0;
+    let meta = decoder.metadata().clone();
+    let _ = send_event(
+        &out,
+        &MediaEvent::Metadata {
+            player_id,
+            metadata: meta.clone(),
+        },
+    );
+
+    let mut audio_start_ms = 0.0;
+    let mut audio_out = if enable_audio && meta.has_audio {
+        let a_t0 = Instant::now();
+        match WasapiAudioOutput::start(meta.audio_sample_rate, meta.audio_channels) {
+            Ok(a) => {
+                a.pause(); // Stay paused until Play arrives so pre-roll never underruns.
+                a.set_volume(init_vol);
+                a.set_mute(init_mute);
+                audio_start_ms = a_t0.elapsed().as_secs_f64() * 1000.0;
+                Some(a)
+            }
+            Err(_) => None, // Continue video playback honestly if audio endpoint is absent.
+        }
+    } else {
+        None
+    };
+
+    let mut clock = AvSyncClock::new();
+    let mut paused = true;
+    let mut first_frame_ms = 0.0;
+    let mut decoded_frames = 0_u64;
+    let mut video_eof = !meta.has_video;
+    let mut audio_eof = !meta.has_audio;
+    let mut last_pos_emit = Instant::now();
+    let mut clock_anchored = false;
+
+    // Decode and emit frame #0 immediately so paused <video> elements render a real frame
+    // and transition cleanly to HAVE_CURRENT_DATA.
+    if meta.has_video {
+        if let Ok(Some(frame0)) = decoder.read_next_video_frame() {
+            decoded_frames = 1;
+            first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
+            let _ = send_event(
+                &out,
+                &MediaEvent::VideoFrame {
+                    player_id,
+                    width: frame0.width,
+                    height: frame0.height,
+                    pts_ms: frame0.pts_ms,
+                    bgra: frame0.bgra,
+                },
+            );
+        } else {
+            video_eof = true;
+        }
+    }
+    let _ = send_event(
+        &out,
+        &MediaEvent::Position {
+            player_id,
+            position_secs: 0.0,
+        },
+    );
+    let _ = send_event(
+        &out,
+        &MediaEvent::StateChanged {
+            player_id,
+            state: MediaPlaybackState::Paused,
+        },
+    );
+
+    'outer: loop {
+        // Drain all pending control messages without blocking when playing.
+        loop {
+            let msg = if paused {
+                ctrl_rx.recv().map_err(|_| TryRecvError::Disconnected)
+            } else {
+                ctrl_rx.try_recv()
+            };
+            match msg {
+                Ok(WorkerCtrl::Play) => {
+                    paused = false;
+                    if !clock_anchored {
+                        if let Some(ref a) = audio_out {
+                            a.flush_and_reset_clock(0.0);
+                        }
+                        // Pre-roll audio buffer before starting the clock to prevent startup underruns.
+                        for _ in 0..8 {
+                            if audio_eof {
+                                break;
+                            }
+                            if let Ok(Some(chunk)) = decoder.read_next_audio_chunk() {
+                                if let Some(ref a) = audio_out {
+                                    a.push_samples(&chunk.samples);
+                                }
+                            } else {
+                                audio_eof = true;
+                            }
+                        }
+                        if let Some(ref a) = audio_out {
+                            a.resume();
+                        }
+                        clock.reset_to_ms(0.0);
+                        clock_anchored = true;
+                    } else if let Some(ref a) = audio_out {
+                        a.resume();
+                    }
+                    clock.start();
+                    let _ = send_event(
+                        &out,
+                        &MediaEvent::StateChanged {
+                            player_id,
+                            state: MediaPlaybackState::Playing,
+                        },
+                    );
+                }
+                Ok(WorkerCtrl::Pause) => {
+                    paused = true;
+                    clock.pause();
+                    if let Some(ref a) = audio_out {
+                        a.pause();
+                    }
+                    decoder.reclaim_idle_buffers();
+                    let _ = send_event(
+                        &out,
+                        &MediaEvent::StateChanged {
+                            player_id,
+                            state: MediaPlaybackState::Paused,
+                        },
+                    );
+                }
+                Ok(WorkerCtrl::Seek(pos_secs)) => {
+                    if decoder.seek_to(pos_secs).is_ok() {
+                        let pos_ms = pos_secs.max(0.0) * 1000.0;
+                        clock.reset_to_ms(pos_ms);
+                        if let Some(ref a) = audio_out {
+                            a.flush_and_reset_clock(pos_ms);
+                        }
+                        video_eof = !meta.has_video;
+                        audio_eof = !meta.has_audio;
+                        let _ = send_event(
+                            &out,
+                            &MediaEvent::SeekDone {
+                                player_id,
+                                position_secs: pos_secs.max(0.0),
+                            },
+                        );
+                    }
+                }
+                Ok(WorkerCtrl::SetVolume(v)) => {
+                    if let Some(ref a) = audio_out {
+                        a.set_volume(v);
+                    }
+                }
+                Ok(WorkerCtrl::SetMute(m)) => {
+                    if let Some(ref a) = audio_out {
+                        a.set_mute(m);
+                    }
+                }
+                Ok(WorkerCtrl::Stop) | Err(TryRecvError::Disconnected) => break 'outer,
+                Err(TryRecvError::Empty) => break,
+            }
+        }
+
+        if video_eof && audio_eof {
+            let gpu = decoder.query_gpu_memory();
+            let _ = send_event(
+                &out,
+                &MediaEvent::Metrics(MediaPlayerMetrics {
+                    player_id,
+                    init_ms,
+                    first_frame_ms,
+                    audio_start_ms,
+                    decoded_frames,
+                    dropped_frames: clock.dropped_frames(),
+                    audio_underruns: audio_out.as_ref().map_or(0, WasapiAudioOutput::underruns),
+                    avg_abs_drift_ms: clock.avg_abs_drift_ms(),
+                    max_abs_drift_ms: clock.max_abs_drift_ms(),
+                    hardware_decode: decoder.is_hardware_decode(),
+                    gpu_dedicated_bytes: gpu.dedicated_bytes,
+                    gpu_shared_bytes: gpu.shared_bytes,
+                }),
+            );
+            let _ = send_event(&out, &MediaEvent::EndOfStream { player_id });
+            let _ = send_event(
+                &out,
+                &MediaEvent::StateChanged {
+                    player_id,
+                    state: MediaPlaybackState::Stopped,
+                },
+            );
+            // Wait cleanly for possible post-EOF Seek or Stop rather than exiting early.
+            paused = true;
+            continue;
+        }
+
+        // Keep WASAPI fed ahead of video frames (up to 4 chunks per video frame iteration)
+        // to prevent debug-build decode pauses from causing audio underruns and drift.
+        for _ in 0..4 {
+            if audio_eof {
+                break;
+            }
+            match decoder.read_next_audio_chunk() {
+                Ok(Some(chunk)) => {
+                    if let Some(ref a) = audio_out {
+                        a.push_samples(&chunk.samples);
+                    }
+                }
+                Ok(None) => audio_eof = true,
+                Err(e) => {
+                    audio_eof = true;
+                    let _ = send_event(
+                        &out,
+                        &MediaEvent::Error {
+                            player_id,
+                            message: e.to_string(),
+                        },
+                    );
+                }
+            }
+        }
+
+        if !video_eof {
+            match decoder.read_next_video_frame() {
+                Ok(Some(frame)) => {
+                    decoded_frames += 1;
+                    if decoded_frames == 1 {
+                        first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
+                    }
+                    let audio_clk = audio_out.as_ref().and_then(WasapiAudioOutput::clock_ms);
+                    match clock.evaluate_video_frame(frame.pts_ms as f64, audio_clk) {
+                        SyncDecision::DropLate => {
+                            decoder.recycle_frame_buffer(frame.bgra);
+                        }
+                        SyncDecision::Wait(dur) => {
+                            thread::sleep(dur);
+                            let _ = send_event(
+                                &out,
+                                &MediaEvent::VideoFrame {
+                                    player_id,
+                                    width: frame.width,
+                                    height: frame.height,
+                                    pts_ms: frame.pts_ms,
+                                    bgra: frame.bgra,
+                                },
+                            );
+                        }
+                        SyncDecision::PresentNow => {
+                            let _ = send_event(
+                                &out,
+                                &MediaEvent::VideoFrame {
+                                    player_id,
+                                    width: frame.width,
+                                    height: frame.height,
+                                    pts_ms: frame.pts_ms,
+                                    bgra: frame.bgra,
+                                },
+                            );
+                        }
+                    }
+                    if last_pos_emit.elapsed() >= Duration::from_millis(100) {
+                        last_pos_emit = Instant::now();
+                        let pos_s = audio_clk.unwrap_or_else(|| frame.pts_ms as f64) / 1000.0;
+                        let _ = send_event(
+                            &out,
+                            &MediaEvent::Position {
+                                player_id,
+                                position_secs: pos_s.max(0.0),
+                            },
+                        );
+                    }
+                }
+                Ok(None) => video_eof = true,
+                Err(e) => {
+                    video_eof = true;
+                    let _ = send_event(
+                        &out,
+                        &MediaEvent::Error {
+                            player_id,
+                            message: e.to_string(),
+                        },
+                    );
+                }
+            }
+        } else if !audio_eof {
+            let audio_clk = audio_out.as_ref().and_then(WasapiAudioOutput::clock_ms);
+            if last_pos_emit.elapsed() >= Duration::from_millis(100) {
+                last_pos_emit = Instant::now();
+                let pos_s = audio_clk.unwrap_or_else(|| clock.monotonic_ms()) / 1000.0;
+                let _ = send_event(
+                    &out,
+                    &MediaEvent::Position {
+                        player_id,
+                        position_secs: pos_s.max(0.0),
+                    },
+                );
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    if let Some(ref mut a) = audio_out {
+        a.stop();
+    }
+    decoder.reclaim_idle_buffers();
+    drop(decoder);
+}
+
+fn send_event(out: &Arc<Mutex<PipeWriter>>, ev: &MediaEvent) -> Result<(), MediaError> {
+    let mut guard = out
+        .lock()
+        .map_err(|_| MediaError::Ipc(String::from("writer mutex poisoned")))?;
+    write_event(&mut *guard, ev)
+}

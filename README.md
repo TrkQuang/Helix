@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo/helix-icon-256.png" alt="Helix Engine Logo" width="128" height="128" />
+</p>
+
 # HELIX ENGINE
 
 > **Independent by architecture. Rust by design. Standards by discipline.**

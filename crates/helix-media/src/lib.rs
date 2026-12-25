@@ -1,0 +1,41 @@
+//! Isolated Windows Media Foundation (WMF), D3D11/DXVA, and WASAPI multimedia engine
+//! for Helix Browser (Phase 14.0).
+//!
+//! All COM / Win32 / WMF / WASAPI `unsafe` FFI is strictly isolated inside `wmf`, `wasapi`,
+//! and `pipe` with audited `// SAFETY:` comments. Protocol, limits, clock, codec parsing,
+//! and broker orchestration are 100% safe Rust.
+
+pub mod clock;
+pub mod codec;
+pub mod error;
+pub mod limits;
+pub mod protocol;
+
+#[cfg(windows)]
+pub mod broker;
+#[cfg(windows)]
+pub mod pipe;
+#[cfg(windows)]
+pub mod utility;
+#[cfg(windows)]
+pub mod wasapi;
+#[cfg(windows)]
+pub mod wmf;
+
+pub use clock::{AvSyncClock, SyncDecision};
+pub use codec::{CodecCapability, CodecSupportLevel, MediaCapabilities};
+pub use error::MediaError;
+pub use limits::{FrameBufferPool, MediaLimits};
+pub use protocol::{
+    MediaCommand, MediaEvent, MediaMetadata, MediaPlaybackState, MediaPlayerMetrics,
+    AUTH_TOKEN_LEN, PROTOCOL_VERSION,
+};
+
+#[cfg(windows)]
+pub use broker::{MediaBridgeClient, MediaBroker, MediaBrokerStats, MediaPlayerClient};
+#[cfg(windows)]
+pub use utility::run_media_utility_process;
+#[cfg(windows)]
+pub use wmf::probe::probe_host_codecs;
+#[cfg(windows)]
+pub use wmf::synth::{generate_test_mp4, generate_test_wav};

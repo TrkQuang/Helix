@@ -1,0 +1,8 @@
+=== Phase 13.4 Milestone 13.4.2: 256 MiB Job Object Peak Audit ===
+[1_light_example] procs_seen=1 live_cc=1 verified=1 diff=0 peak_browser_priv=181.75MB peak_child_priv=14.12MB peak_child_ws=40.44MB oom_hits=0 statuses=[complete]
+[2_js_heavy_github] procs_seen=1 live_cc=1 verified=1 diff=0 peak_browser_priv=268.66MB peak_child_priv=169.12MB peak_child_ws=208.55MB oom_hits=0 statuses=[head_parsed]
+[3_5tab_same] procs_seen=2 live_cc=1 verified=1 diff=0 peak_browser_priv=314.59MB peak_child_priv=124.14MB peak_child_ws=42.71MB oom_hits=0 statuses=[complete,complete,complete,complete,complete]
+[4_10tab_same] procs_seen=1 live_cc=1 verified=1 diff=0 peak_browser_priv=126.89MB peak_child_priv=16.95MB peak_child_ws=44.89MB oom_hits=0 statuses=[complete,complete,complete,complete,complete,complete,complete,complete,complete,complete]
+[5_10tab_3sites] procs_seen=3 live_cc=3 verified=3 diff=0 peak_browser_priv=254.27MB peak_child_priv=38.67MB peak_child_ws=84.83MB oom_hits=0 statuses=[complete,complete,complete,complete,complete,complete,complete,complete,complete,complete]
+[6_heavy_google_pair] procs_seen=4 live_cc=2 verified=3 diff=1 peak_browser_priv=453.2MB peak_child_priv=249.75MB peak_child_ws=314MB oom_hits=1 statuses=[complete,complete,complete,complete]
+LEFTOVER=0

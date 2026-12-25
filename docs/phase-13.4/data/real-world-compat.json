@@ -1,0 +1,142 @@
+﻿[
+    {
+        "name":  "google",
+        "target":  "https://www.google.com/",
+        "exited":  true,
+        "wall_ms":  3947,
+        "final_url":  "https://www.google.com/",
+        "title":  "Google",
+        "status":  "complete",
+        "first_render_ms":  849,
+        "private_mb":  254.21,
+        "procs":  1,
+        "sandbox_verified":  1,
+        "console_errors":  0,
+        "sample_errors":  [
+
+                          ],
+        "console_warnings":  0,
+        "oom_events":  0,
+        "probe":  "{\"ready\":\"complete\",\"links\":21,\"forms\":1,\"inputs\":11,\"imgs\":7,\"hasIO\":true,\"hasRO\":true,\"hasVP\":true,\"hasAdopted\":true,\"hasFontFace\":true,\"scrollH\":678,\"bodyTextLen\":253}"
+    },
+    {
+        "name":  "github",
+        "target":  "https://github.com/",
+        "exited":  true,
+        "wall_ms":  3008,
+        "final_url":  "https://github.com/",
+        "title":  "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+        "status":  "complete",
+        "first_render_ms":  2272,
+        "private_mb":  369.6,
+        "procs":  1,
+        "sandbox_verified":  1,
+        "console_errors":  0,
+        "sample_errors":  [
+
+                          ],
+        "console_warnings":  0,
+        "oom_events":  0,
+        "probe":  "{\"ready\":\"interactive\",\"links\":150,\"forms\":2,\"inputs\":31,\"imgs\":21,\"hasIO\":true,\"hasRO\":true,\"hasVP\":true,\"hasAdopted\":true,\"hasFontFace\":true,\"scrollH\":7242,\"bodyTextLen\":4294}"
+    },
+    {
+        "name":  "discord",
+        "target":  "https://discord.com/",
+        "exited":  true,
+        "wall_ms":  8611,
+        "final_url":  "https://discord.com/",
+        "title":  "Discord - Group Chat That’s All Fun \u0026 Games",
+        "status":  "complete",
+        "first_render_ms":  7854,
+        "private_mb":  250.36,
+        "procs":  1,
+        "sandbox_verified":  1,
+        "console_errors":  0,
+        "sample_errors":  [
+
+                          ],
+        "console_warnings":  0,
+        "oom_events":  0,
+        "probe":  "{\"ready\":\"loading\",\"links\":139,\"forms\":0,\"inputs\":1,\"imgs\":171,\"hasIO\":true,\"hasRO\":true,\"hasVP\":true,\"hasAdopted\":true,\"hasFontFace\":true,\"scrollH\":7305,\"bodyTextLen\":2135}"
+    },
+    {
+        "name":  "gmail",
+        "target":  "https://workspace.google.com/intl/en-US/gmail/",
+        "exited":  true,
+        "wall_ms":  2763,
+        "final_url":  "https://workspace.google.com/intl/en-US/gmail/",
+        "title":  "Gmail: Secure, AI-Powered Email for Everyone | Google Workspace",
+        "status":  "complete",
+        "first_render_ms":  1737,
+        "private_mb":  287.82,
+        "procs":  1,
+        "sandbox_verified":  1,
+        "console_errors":  0,
+        "sample_errors":  [
+
+                          ],
+        "console_warnings":  0,
+        "oom_events":  0,
+        "probe":  "{\"ready\":\"interactive\",\"links\":88,\"forms\":0,\"inputs\":3,\"imgs\":39,\"hasIO\":true,\"hasRO\":true,\"hasVP\":true,\"hasAdopted\":true,\"hasFontFace\":true,\"scrollH\":6404,\"bodyTextLen\":3536}"
+    },
+    {
+        "name":  "facebook",
+        "target":  "https://www.facebook.com/",
+        "exited":  true,
+        "wall_ms":  5698,
+        "final_url":  "https://www.facebook.com/",
+        "title":  "Facebook – log in or sign up",
+        "status":  "complete",
+        "first_render_ms":  4998,
+        "private_mb":  531.37,
+        "procs":  1,
+        "sandbox_verified":  1,
+        "console_errors":  0,
+        "sample_errors":  [
+
+                          ],
+        "console_warnings":  0,
+        "oom_events":  0,
+        "probe":  "{\"ready\":\"complete\",\"links\":34,\"forms\":1,\"inputs\":4,\"imgs\":1,\"hasIO\":true,\"hasRO\":true,\"hasVP\":true,\"hasAdopted\":true,\"hasFontFace\":true,\"scrollH\":847,\"bodyTextLen\":514}"
+    },
+    {
+        "name":  "wikipedia",
+        "target":  "https://www.wikipedia.org/",
+        "exited":  true,
+        "wall_ms":  2681,
+        "final_url":  "https://www.wikipedia.org/",
+        "title":  "Wikipedia",
+        "status":  "complete",
+        "first_render_ms":  1846,
+        "private_mb":  282.98,
+        "procs":  1,
+        "sandbox_verified":  1,
+        "console_errors":  0,
+        "sample_errors":  [
+
+                          ],
+        "console_warnings":  0,
+        "oom_events":  0,
+        "probe":  "{\"ready\":\"complete\",\"links\":386,\"forms\":1,\"inputs\":19,\"imgs\":7,\"hasIO\":true,\"hasRO\":true,\"hasVP\":true,\"hasAdopted\":true,\"hasFontFace\":true,\"scrollH\":1106,\"bodyTextLen\":1242}"
+    },
+    {
+        "name":  "iana",
+        "target":  "https://www.iana.org/domains/reserved",
+        "exited":  true,
+        "wall_ms":  2672,
+        "final_url":  "https://www.iana.org/domains/reserved",
+        "title":  "IANA-managed Reserved Domains",
+        "status":  "complete",
+        "first_render_ms":  1208,
+        "private_mb":  194.5,
+        "procs":  1,
+        "sandbox_verified":  1,
+        "console_errors":  0,
+        "sample_errors":  [
+
+                          ],
+        "console_warnings":  0,
+        "oom_events":  0,
+        "probe":  "{\"ready\":\"complete\",\"links\":60,\"forms\":0,\"inputs\":0,\"imgs\":1,\"hasIO\":true,\"hasRO\":true,\"hasVP\":true,\"hasAdopted\":true,\"hasFontFace\":true,\"scrollH\":1451,\"bodyTextLen\":2483}"
+    }
+]

@@ -1,5 +1,6 @@
 /target
 crates/helix-servo-shell/target/
+crates/helix-servo-shell/bottles/
 **/*.rs.bk
 .DS_Store
 Thumbs.db

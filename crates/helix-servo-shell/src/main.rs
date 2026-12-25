@@ -15,6 +15,89 @@ use helix_servo_shell::{
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
+    // Handle isolated Media Utility Process entry FIRST before any browser UI setup.
+    if let Some(pos) = args.iter().position(|a| a == "--media-process") {
+        let (Some(pipe_name), Some(token_hex)) = (args.get(pos + 1), args.get(pos + 2)) else {
+            eprintln!("Usage: helix-servo --media-process <pipe> <token_hex>");
+            return ExitCode::from(2);
+        };
+        #[cfg(feature = "servo-engine")]
+        {
+            return match helix_media::run_media_utility_process(pipe_name, token_hex) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("MEDIA UTILITY ERROR: {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        #[cfg(not(feature = "servo-engine"))]
+        {
+            let _ = (pipe_name, token_hex);
+            eprintln!("helix-servo built without servo-engine feature");
+            return ExitCode::FAILURE;
+        }
+    }
+
+    // Print honest live WMF codec capability probe results.
+    if args.iter().any(|a| a == "--probe-media") {
+        #[cfg(feature = "servo-engine")]
+        {
+            let exe = match std::env::current_exe() {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("current_exe failed: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let broker = helix_media::MediaBroker::new(exe);
+            let res = broker.query_capabilities();
+            broker.shutdown();
+            return match res {
+                Ok(caps) => {
+                    println!("sandboxed_probe={}", caps.sandboxed_probe);
+                    for c in &caps.codecs {
+                        println!(
+                            "  {:8} support={:<11} hw={:<5} detail={}",
+                            c.name,
+                            format!("{:?}", c.support),
+                            c.hardware_accelerated,
+                            c.detail
+                        );
+                    }
+                    println!(
+                        "canPlayType(video/mp4;avc1+mp4a)={:?}",
+                        caps.can_play_type("video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"")
+                            .as_html_str()
+                    );
+                    println!(
+                        "canPlayType(video/mp4;av01)={:?}",
+                        caps.can_play_type("video/mp4; codecs=\"av01.0.04M.08\"")
+                            .as_html_str()
+                    );
+                    println!(
+                        "canPlayType(audio/mpeg)={:?}",
+                        caps.can_play_type("audio/mpeg").as_html_str()
+                    );
+                    println!(
+                        "canPlayType(audio/wav)={:?}",
+                        caps.can_play_type("audio/wav").as_html_str()
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("MEDIA PROBE ERROR: {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        #[cfg(not(feature = "servo-engine"))]
+        {
+            eprintln!("helix-servo built without servo-engine feature");
+            return ExitCode::FAILURE;
+        }
+    }
+
     // Handle Servo multiprocess content-process entry FIRST before any browser UI setup.
     if let Some(pos) = args.iter().position(|a| a == "--content-process") {
         let Some(token) = args.get(pos + 1).cloned() else {
@@ -38,9 +121,11 @@ fn main() -> ExitCode {
         println!(
             "helix-servo 0.1.0 (servo-engine={})\n\
              Usage: helix-servo [url] [--tab <url>]... [--headless] [--multiprocess|-M]\n\
-             \x20      [--no-sandbox-dev-only] [--width W] [--height H]\n\
+             \x20      [--private] [--no-sandbox-dev-only] [--width W] [--height H]\n\
              \x20      [--auto-close-ms MS] [--timeout-ms MS] [--screenshot <file.png>]\n\
-             \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]",
+             \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]\n\
+             \x20      [--lifecycle-test] [--trace-resources] [--probe-js <expr>]\n\
+             \x20      [--probe-media]",
             is_servo_engine_compiled()
         );
         return ExitCode::SUCCESS;
@@ -60,7 +145,17 @@ fn main() -> ExitCode {
                 tabs.push(v.clone());
             }
             "--headless" => cfg.headless = true,
+            "--private" => cfg.private_browsing = true,
             "--lifecycle-test" => cfg.lifecycle_test = true,
+            "--trace-resources" => cfg.trace_resources = true,
+            "--probe-js" => {
+                i += 1;
+                let Some(v) = args.get(i) else {
+                    eprintln!("Missing value for --probe-js");
+                    return ExitCode::from(2);
+                };
+                cfg.probe_js = Some(v.clone());
+            }
             "--multiprocess" | "-M" => cfg.enable_multiprocess = true,
             "--no-sandbox-dev-only" => {
                 eprintln!(

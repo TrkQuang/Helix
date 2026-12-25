@@ -47,13 +47,18 @@ mod imp {
     use winit::event::{ElementState, Ime, WindowEvent};
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
     use winit::keyboard::{Key, ModifiersState, NamedKey};
-    use winit::window::{CursorIcon, ResizeDirection, Window, WindowId};
+    use winit::window::{CursorIcon, Icon, ResizeDirection, Window, WindowId};
 
     use crate::chrome::{
-        rasterize_chrome_rgba, resolve_omnibox_or_search, write_png_rgba, ActiveOverlay,
-        BrowserChromeState, ChromeAction, CursorHint, KeyCode, Modifiers, ResizeEdge,
-        WindowCommand, DEFAULT_CHROME_HEIGHT, NEW_TAB_URL,
+        helix_icon_rgba_64, rasterize_chrome_rgba, resolve_omnibox_or_search, write_png_rgba,
+        ActiveOverlay, BrowserChromeState, ChromeAction, CursorHint, KeyCode, Modifiers,
+        ResizeEdge, WindowCommand, DEFAULT_CHROME_HEIGHT, NEW_TAB_URL,
     };
+
+    fn load_window_icon() -> Option<Icon> {
+        let (w, h, rgba) = helix_icon_rgba_64()?;
+        Icon::from_rgba(rgba.clone(), *w, *h).ok()
+    }
     use crate::engine::ServoShell;
     use crate::input::{
         route_key_down, route_pointer, BrowserShortcut, FocusTarget, KeyRoute, PointerRoute,
@@ -473,10 +478,18 @@ mod imp {
             if self.window.is_some() {
                 return;
             }
-            let attrs = Window::default_attributes()
+            let mut attrs = Window::default_attributes()
                 .with_decorations(false)
                 .with_title("Helix Browser")
                 .with_inner_size(LogicalSize::new(self.config.width, self.config.height));
+            if let Some(icon) = load_window_icon() {
+                #[cfg(target_os = "windows")]
+                {
+                    use winit::platform::windows::WindowAttributesExtWindows;
+                    attrs = attrs.with_taskbar_icon(Some(icon.clone()));
+                }
+                attrs = attrs.with_window_icon(Some(icon));
+            }
             let window = match event_loop.create_window(attrs) {
                 Ok(w) => Arc::new(w),
                 Err(err) => {
@@ -875,7 +888,74 @@ mod imp {
         println!("LIFECYCLE_JSON={}", s2.to_json());
     }
 
-    #[allow(clippy::needless_pass_by_value)]
+    fn settle_and_probe(shell: &mut ServoShell, start: Instant, config: &ServoShellConfig) {
+        if let Some(ms) = config.auto_close_after_ms {
+            let target = Duration::from_millis(ms);
+            if config.probe_js.is_some() || config.screenshot_path.is_some() {
+                while start.elapsed() < target {
+                    let _ = shell.poll();
+                    if shell.has_dirty_frame() {
+                        let _ = shell.paint_active_only();
+                    }
+                    thread::sleep(Duration::from_millis(16));
+                }
+            } else {
+                let remaining = target.saturating_sub(start.elapsed());
+                if !remaining.is_zero() {
+                    thread::sleep(remaining);
+                }
+            }
+        }
+        if let Some(ref expr) = config.probe_js {
+            match shell.evaluate_active_js(expr, Duration::from_secs(10)) {
+                Ok(val) => println!("PROBE_JSON={val}"),
+                Err(err) => println!("PROBE_ERR={err}"),
+            }
+        }
+    }
+
+    fn save_headless_screenshot(
+        shell: &mut ServoShell,
+        config: &ServoShellConfig,
+    ) -> Result<Option<PathBuf>, ServoShellError> {
+        let Some(ref path) = config.screenshot_path else {
+            return Ok(None);
+        };
+        let active_is_internal = shell
+            .tabs
+            .active_tab()
+            .is_none_or(|t| t.nav.is_internal_page);
+        if active_is_internal {
+            return Ok(None);
+        }
+        let cap_timeout = Duration::from_millis(config.load_timeout_ms.clamp(5_000, 20_000));
+        match shell.capture_active_screenshot(cap_timeout) {
+            Ok(cap) => {
+                write_png_rgba(path, cap.width, cap.height, &cap.rgba)
+                    .map_err(ServoShellError::Io)?;
+                let fstate = shell
+                    .tabs
+                    .active_tab()
+                    .map_or("unknown", |t| t.frame_state.label());
+                println!(
+                    "SCREENSHOT_META={{\"source\":\"{}\",\"capture_ms\":{},\"width\":{},\"height\":{},\"navigation_generation\":{},\"frame_state\":\"{}\"}}",
+                    cap.source,
+                    cap.capture_ms,
+                    cap.width,
+                    cap.height,
+                    cap.navigation_generation,
+                    fstate
+                );
+                Ok(Some(path.clone()))
+            }
+            Err(err) => {
+                println!("SCREENSHOT_ERR={err}");
+                Err(err)
+            }
+        }
+    }
+
+    #[allow(clippy::needless_pass_by_value, clippy::too_many_lines)]
     pub fn run_headless(config: ServoShellConfig) -> Result<ShellRunReport, ServoShellError> {
         let launch_start = Instant::now();
         let content_h = config
@@ -915,8 +995,26 @@ mod imp {
                     } => {
                         denied_navigations.push(format!("{tab_id} denied '{url}': {reason}"));
                     }
+                    ServoTabEvent::LoadStatusChanged { tab_id, status }
+                        if config.trace_resources =>
+                    {
+                        eprintln!(
+                            "[TRACE +{}ms] {tab_id} status={}",
+                            launch_start.elapsed().as_millis(),
+                            status.label()
+                        );
+                    }
+                    ServoTabEvent::UrlChanged { tab_id, url } if config.trace_resources => {
+                        eprintln!(
+                            "[TRACE +{}ms] {tab_id} url={url}",
+                            launch_start.elapsed().as_millis()
+                        );
+                    }
                     _ => {}
                 }
+            }
+            if shell.has_dirty_frame() {
+                let _ = shell.paint_active_only();
             }
             let all_settled = shell.tabs.tabs().iter().all(|t| {
                 t.nav.is_internal_page
@@ -928,23 +1026,19 @@ mod imp {
             if all_settled || start.elapsed() >= timeout {
                 break;
             }
-            thread::sleep(Duration::from_millis(20));
+            thread::sleep(Duration::from_millis(16));
         }
 
-        let mut screenshot_saved = None;
-        if let Some((w, h, rgba)) = shell.paint_active_to_rgba() {
-            if let Some(ref path) = config.screenshot_path {
-                write_png_rgba(path, w, h, &rgba).map_err(ServoShellError::Io)?;
-                screenshot_saved = Some(path.clone());
-            }
-        }
+        // Allow optional SPA hydration / probe settle window before synchronized capture.
+        settle_and_probe(&mut shell, start, &config);
 
-        if let Some(ms) = config.auto_close_after_ms {
-            let remaining = Duration::from_millis(ms).saturating_sub(start.elapsed());
-            if !remaining.is_zero() {
-                thread::sleep(remaining);
+        let screenshot_saved = match save_headless_screenshot(&mut shell, &config) {
+            Ok(saved) => saved,
+            Err(err) => {
+                shell.shutdown();
+                return Err(err);
             }
-        }
+        };
 
         if config.lifecycle_test {
             run_lifecycle_checkpoints(&mut shell, launch_start, config.enable_multiprocess);

@@ -38,7 +38,8 @@ use windows::{
             CloseHandle, CompareObjectHandles, DuplicateHandle, GetLastError, LocalFree,
             DUPLICATE_CLOSE_SOURCE, DUPLICATE_HANDLE_OPTIONS, DUPLICATE_SAME_ACCESS,
             ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING,
-            ERROR_NOT_FOUND, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL,
+            ERROR_NOT_FOUND, ERROR_NO_DATA, ERROR_OPERATION_ABORTED, ERROR_PIPE_CONNECTED,
+            HANDLE, HLOCAL,
             INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
         },
         Security::{
@@ -1946,71 +1947,85 @@ impl OsIpcReceiverSet {
         &mut self,
         wait: u32,
     ) -> Result<(MessageReader, Result<(), WinIpcError>), WinError> {
-        unsafe {
-            let mut nbytes: u32 = 0;
-            let mut completion_key = 0;
-            let mut ov_ptr: *mut OVERLAPPED = ptr::null_mut();
-            // XXX use GetQueuedCompletionStatusEx to dequeue multiple CP at once!
-            // Note: GetQueuedCompletionStatus with a non-zero wait time sometimes
-            // returns a timeout error before the wait time has elapsed.
-            let result = GetQueuedCompletionStatus(
-                self.iocp.as_raw(),
-                &mut nbytes,
-                &mut completion_key,
-                &mut ov_ptr,
-                wait,
-            );
-            win32_trace!(
-                "[# {:?}] GetQueuedCS -> ok:{} nbytes:{} key:{:?}",
-                self.iocp.as_raw(),
-                result.is_ok(),
-                nbytes,
-                completion_key
-            );
-            let io_result = if let Err(err) = result {
-                // If the OVERLAPPED result is NULL, then the
-                // function call itself failed or timed out.
-                // Otherwise, the async IO operation failed, and
-                // we want to hand the error to notify_completion below.
-                if ov_ptr.is_null() {
-                    return Err(err);
-                }
+        loop {
+            unsafe {
+                let mut nbytes: u32 = 0;
+                let mut completion_key = 0;
+                let mut ov_ptr: *mut OVERLAPPED = ptr::null_mut();
+                // XXX use GetQueuedCompletionStatusEx to dequeue multiple CP at once!
+                // Note: GetQueuedCompletionStatus with a non-zero wait time sometimes
+                // returns a timeout error before the wait time has elapsed.
+                let result = GetQueuedCompletionStatus(
+                    self.iocp.as_raw(),
+                    &mut nbytes,
+                    &mut completion_key,
+                    &mut ov_ptr,
+                    wait,
+                );
+                win32_trace!(
+                    "[# {:?}] GetQueuedCS -> ok:{} nbytes:{} key:{:?}",
+                    self.iocp.as_raw(),
+                    result.is_ok(),
+                    nbytes,
+                    completion_key
+                );
+                let io_result = if let Err(err) = result {
+                    // If the OVERLAPPED result is NULL, then the
+                    // function call itself failed or timed out.
+                    // Otherwise, the async IO operation failed, and
+                    // we want to hand the error to notify_completion below.
+                    if ov_ptr.is_null() {
+                        return Err(err);
+                    }
 
-                Err(err)
-            } else {
-                Ok(())
-            };
+                    Err(err)
+                } else {
+                    Ok(())
+                };
 
-            assert!(!ov_ptr.is_null());
-            assert!(completion_key != 0);
+                assert!(!ov_ptr.is_null());
+                assert!(completion_key != 0);
 
-            // Find the matching receiver
-            let (reader_index, _) = self
-                .readers
-                .iter()
-                .enumerate()
-                .find(|(_, reader)| {
-                    let raw_handle = reader.r#async.as_ref().unwrap().alias().handle.as_raw();
-                    raw_handle.0 as usize == completion_key
-                })
-                .expect(
-                    "Windows IPC ReceiverSet got notification for a receiver it doesn't know about",
+                // Find the matching receiver. During renderer crash/teardown on Windows,
+                // IOCP can deliver a stale completion packet for a handle that was already
+                // removed from `self.readers`. Skip it instead of panicking (which caused a
+                // double-panic abort inside `MessageReader::cancel_io`).
+                let Some((reader_index, _)) = self
+                    .readers
+                    .iter()
+                    .enumerate()
+                    .find(|(_, reader)| {
+                        reader.r#async.as_ref().is_some_and(|a| {
+                            a.alias().handle.as_raw().0 as usize == completion_key
+                        })
+                    })
+                else {
+                    win32_trace!(
+                        "[# {:?}] ignoring stale IOCP completion for removed key {:?}",
+                        self.iocp.as_raw(),
+                        completion_key
+                    );
+                    if self.readers.is_empty() {
+                        return Err(WinError::from_hresult(ERROR_OPERATION_ABORTED.to_hresult()));
+                    }
+                    continue;
+                };
+
+                // Remove the entry from the set for now -- we will re-add it later,
+                // if we can successfully initiate another async read operation.
+                let mut reader = self.readers.swap_remove(reader_index);
+
+                win32_trace!(
+                    "[# {:?}] result for receiver {:?}",
+                    self.iocp.as_raw(),
+                    reader.get_raw_handle()
                 );
 
-            // Remove the entry from the set for now -- we will re-add it later,
-            // if we can successfully initiate another async read operation.
-            let mut reader = self.readers.swap_remove(reader_index);
+                // tell it about the completed IO op
+                let result = reader.notify_completion(io_result);
 
-            win32_trace!(
-                "[# {:?}] result for receiver {:?}",
-                self.iocp.as_raw(),
-                reader.get_raw_handle()
-            );
-
-            // tell it about the completed IO op
-            let result = reader.notify_completion(io_result);
-
-            Ok((reader, result))
+                return Ok((reader, result));
+            }
         }
     }
 

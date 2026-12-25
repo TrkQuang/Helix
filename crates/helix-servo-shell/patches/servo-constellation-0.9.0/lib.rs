@@ -26,8 +26,8 @@ mod serviceworker;
 mod session_history;
 
 pub use crate::constellation::{
-    Constellation, InitialConstellationState, is_same_site_process_reuse_enabled,
-    set_same_site_process_reuse,
+    Constellation, InitialConstellationState, is_default_private_browsing_enabled,
+    is_same_site_process_reuse_enabled, set_default_private_browsing, set_same_site_process_reuse,
 };
 pub use crate::embedder::ConstellationToEmbedderMsg;
 pub use crate::event_loop::EventLoop;

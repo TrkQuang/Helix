@@ -1,0 +1,17 @@
+
+[p13_3_rel_mp r1] EXIT= status=complete first_render_ms=355 wall_ms=4336
+[p13_3_rel_mp r2] EXIT= status=complete first_render_ms=410 wall_ms=4283
+[p13_3_rel_mp r3] EXIT= status=complete first_render_ms=347 wall_ms=4330
+[p13_3_rel_mp r4] EXIT= status=complete first_render_ms=468 wall_ms=4245
+[p13_3_rel_mp r5] EXIT= status=complete first_render_ms=409 wall_ms=4255
+[p13_3_rel_inproc r1] EXIT= status=complete first_render_ms=288 wall_ms=2302
+[p13_3_rel_inproc r2] EXIT= status=complete first_render_ms=337 wall_ms=2189
+[p13_3_rel_inproc r3] EXIT= status=complete first_render_ms=494 wall_ms=2200
+[p13_3_rel_inproc r4] EXIT= status=complete first_render_ms=266 wall_ms=2226
+[p13_3_rel_inproc r5] EXIT= status=complete first_render_ms=406 wall_ms=2378
+[p13_2_base_mp r1] EXIT= status=complete first_render_ms=1087 wall_ms=6677
+[p13_2_base_mp r2] EXIT= status=complete first_render_ms=713 wall_ms=4305
+[p13_2_base_mp r3] EXIT= status=complete first_render_ms=656 wall_ms=4234
+[p13_2_base_mp r4] EXIT= status=complete first_render_ms=639 wall_ms=4261
+[p13_2_base_mp r5] EXIT= status=complete first_render_ms=636 wall_ms=4223
+LEFTOVER=0

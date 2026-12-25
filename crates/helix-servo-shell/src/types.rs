@@ -46,6 +46,12 @@ pub struct ServoShellConfig {
     pub allow_unsandboxed_dev_only: bool,
     /// Run headless tab-lifecycle reclamation test (settle, close half, wait, close all, wait).
     pub lifecycle_test: bool,
+    /// Optional JavaScript probe expression evaluated on the active tab after load in headless mode.
+    pub probe_js: Option<String>,
+    /// Print timestamped resource-request and load-status traces to stderr (bounded).
+    pub trace_resources: bool,
+    /// Enable private browsing storage/cookie isolation for this session.
+    pub private_browsing: bool,
     /// Browser-level navigation security policy.
     pub security_policy: SchemePolicy,
 }
@@ -66,6 +72,9 @@ impl Default for ServoShellConfig {
             enable_sandbox: true,
             allow_unsandboxed_dev_only: false,
             lifecycle_test: false,
+            probe_js: None,
+            trace_resources: false,
+            private_browsing: false,
             security_policy: SchemePolicy::browser_default(),
         }
     }
@@ -166,6 +175,61 @@ impl Default for ServoNavigationState {
     }
 }
 
+/// Explicit per-tab frame and compositor synchronization state.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum FrameLifecycleState {
+    /// No active navigation or internal page.
+    #[default]
+    Idle,
+    /// Navigation started; waiting for DOM load and display list updates.
+    Navigating,
+    /// Document `load` event completed.
+    DomLoaded,
+    /// Document settled; waiting for a committed engine frame for this generation.
+    WaitingForPaint,
+    /// At least one frame has been committed for the current navigation generation.
+    FrameCommitted,
+    /// A synchronized frame has been read back or presented for the current generation.
+    Presented,
+    /// Waiting for a synchronized frame timed out without a committed frame.
+    TimedOut,
+    /// Renderer pipeline crashed before presenting a valid frame.
+    Crashed,
+}
+
+impl FrameLifecycleState {
+    /// Short stable label for diagnostics, logs, and JSON summaries.
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Navigating => "navigating",
+            Self::DomLoaded => "dom_loaded",
+            Self::WaitingForPaint => "waiting_for_paint",
+            Self::FrameCommitted => "frame_committed",
+            Self::Presented => "presented",
+            Self::TimedOut => "timed_out",
+            Self::Crashed => "crashed",
+        }
+    }
+}
+
+/// Synchronized RGBA8 screenshot captured from the active tab for a specific navigation generation.
+#[derive(Clone, Debug)]
+pub struct CapturedScreenshot {
+    /// Image width in physical pixels.
+    pub width: u32,
+    /// Image height in physical pixels.
+    pub height: u32,
+    /// Tightly packed top-down RGBA8 pixel buffer.
+    pub rgba: Vec<u8>,
+    /// Navigation generation matching this frame.
+    pub navigation_generation: u64,
+    /// Elapsed milliseconds spent waiting for compositor readiness and readback.
+    pub capture_ms: u64,
+    /// Capture mechanism (`"servo_take_screenshot"` or `"frame_ready_fallback"`).
+    pub source: &'static str,
+}
+
 /// Helix-owned metadata for one browser tab.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServoTab {
@@ -173,6 +237,14 @@ pub struct ServoTab {
     pub id: ServoTabId,
     /// Independent navigation & history state.
     pub nav: ServoNavigationState,
+    /// Explicit frame synchronization state for the current navigation.
+    pub frame_state: FrameLifecycleState,
+    /// Monotonic counter incremented on every navigation, reload, or history traversal.
+    pub navigation_generation: u64,
+    /// Navigation generation of the most recent `FrameReady` notification.
+    pub frame_ready_generation: u64,
+    /// Total committed `FrameReady` notifications observed on this tab.
+    pub committed_frames: u64,
     /// True when the web content inside this tab has keyboard focus.
     pub focused: bool,
     /// True when this tab is the active visible tab.
@@ -207,6 +279,10 @@ impl ServoTab {
         Self {
             id,
             nav,
+            frame_state: FrameLifecycleState::Idle,
+            navigation_generation: 0,
+            frame_ready_generation: 0,
+            committed_frames: 0,
             focused: false,
             visible: false,
             first_render_ms: None,
@@ -349,6 +425,12 @@ pub struct TabRunSummary {
     pub title: String,
     /// Final load status label.
     pub status: String,
+    /// Final frame synchronization state label.
+    pub frame_state: String,
+    /// Final navigation generation counter.
+    pub navigation_generation: u64,
+    /// Total committed `FrameReady` notifications observed.
+    pub committed_frames: u64,
     /// Can navigate back.
     pub can_go_back: bool,
     /// Can navigate forward.

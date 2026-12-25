@@ -3,9 +3,55 @@
 //! Avoids pulling `helix-paint`/`parley` (`icu_normalizer ^2.4.0`) into Servo's isolated
 //! sub-workspace (`icu_normalizer ~2.1.1`). Strictly `#![forbid(unsafe_code)]`.
 
+use std::io::Cursor;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use helix_core::Color;
+
+const HELIX_ICON_64_PNG: &[u8] = include_bytes!("../../../assets/logo/helix-icon-64.png");
+const HELIX_ICON_128_PNG: &[u8] = include_bytes!("../../../assets/logo/helix-icon-128.png");
+
+fn decode_embedded_png(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let info = reader.info();
+    let width = info.width;
+    let height = info.height;
+    let color_type = info.color_type;
+    let mut raw = vec![0_u8; reader.output_buffer_size()];
+    let frame = reader.next_frame(&mut raw).ok()?;
+    let src = &raw[..frame.buffer_size()];
+    let rgba = match color_type {
+        png::ColorType::Rgba => src.to_vec(),
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity((width as usize) * (height as usize) * 4);
+            for ch in src.as_chunks::<3>().0 {
+                out.extend_from_slice(&[ch[0], ch[1], ch[2], 255]);
+            }
+            out
+        }
+        _ => return None,
+    };
+    Some((width, height, rgba))
+}
+
+/// Returns the cached `64x64` RGBA8 Helix logo icon decoded from `assets/logo/helix-icon-64.png`.
+pub fn helix_icon_rgba_64() -> Option<&'static (u32, u32, Vec<u8>)> {
+    static CACHE: OnceLock<Option<(u32, u32, Vec<u8>)>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| decode_embedded_png(HELIX_ICON_64_PNG))
+        .as_ref()
+}
+
+/// Returns the cached `128x128` RGBA8 Helix logo icon decoded from `assets/logo/helix-icon-128.png`.
+pub fn helix_icon_rgba_128() -> Option<&'static (u32, u32, Vec<u8>)> {
+    static CACHE: OnceLock<Option<(u32, u32, Vec<u8>)>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| decode_embedded_png(HELIX_ICON_128_PNG))
+        .as_ref()
+}
 
 /// Internal New Tab Page URL.
 pub const NEW_TAB_URL: &str = "helix://newtab";
@@ -650,7 +696,7 @@ fn ntp_tile_rects(win_w: f32, chrome_h: f32) -> Vec<(usize, UiRect)> {
     let count = DEFAULT_NTP_SHORTCUTS.len();
     let total_w = (count as f32) * tile_w + ((count.saturating_sub(1)) as f32) * gap;
     let start_x = ((win_w - total_w) * 0.5).max(24.0);
-    let y = chrome_h + 72.0;
+    let y = chrome_h + 168.0;
     (0..count)
         .map(|i| {
             (
@@ -748,6 +794,31 @@ pub fn rasterize_chrome_rgba(
             phys_h.saturating_sub(chrome_px),
             theme::NTP_CANVAS,
         );
+        // Centered Helix hero logo + wordmark above shortcuts.
+        let logo_sz = (72.0 * scale).round() as u32;
+        let logo_x = ((phys_w.saturating_sub(logo_sz)) / 2) as i32;
+        let logo_y = chrome_px as i32 + (44.0 * scale).round() as i32;
+        if let Some((sw, sh, srgba)) = helix_icon_rgba_128() {
+            blit_rgba_scaled(
+                &mut buf, phys_w, phys_h, srgba, *sw, *sh, logo_x, logo_y, logo_sz, logo_sz,
+            );
+        }
+        let wm_scale = (2.0 * scale).round().max(1.0) as u32;
+        let wm = "HELIX";
+        let wm_w = (wm.len() as u32 * 6 - 1) * wm_scale;
+        let wm_x = ((phys_w.saturating_sub(wm_w)) / 2) as i32;
+        let wm_y = logo_y + logo_sz as i32 + (14.0 * scale).round() as i32;
+        draw_text(
+            &mut buf,
+            phys_w,
+            phys_h,
+            wm,
+            wm_x,
+            wm_y,
+            wm_scale,
+            theme::TEXT_PRIMARY,
+            wm.len(),
+        );
         for (idx, r) in ntp_tile_rects(lw, state.height) {
             let sc = &DEFAULT_NTP_SHORTCUTS[idx];
             let rx = (r.x * scale) as i32;
@@ -844,19 +915,27 @@ pub fn rasterize_chrome_rgba(
                 theme::TAB_DIVIDER,
             );
         }
-        // Favicon dot.
+        // Favicon dot (or Helix logo on internal New Tab pages).
         let dot = (14.0 * scale) as u32;
-        fill_round_rect(
-            &mut buf,
-            phys_w,
-            phys_h,
-            px + 8,
-            py + ((ph.saturating_sub(dot)) / 2) as i32,
-            dot,
-            dot,
-            (4.0 * scale) as i32,
-            tab.accent,
-        );
+        let fav_x = px + 8;
+        let fav_y = py + ((ph.saturating_sub(dot)) / 2) as i32;
+        if let (true, Some((sw, sh, srgba))) = (tab.is_new_tab, helix_icon_rgba_64()) {
+            blit_rgba_scaled(
+                &mut buf, phys_w, phys_h, srgba, *sw, *sh, fav_x, fav_y, dot, dot,
+            );
+        } else {
+            fill_round_rect(
+                &mut buf,
+                phys_w,
+                phys_h,
+                fav_x,
+                fav_y,
+                dot,
+                dot,
+                (4.0 * scale) as i32,
+                tab.accent,
+            );
+        }
         // Title text.
         let max_chars = ((pill.w - 50.0) / 6.5).max(3.0) as usize;
         draw_text(
@@ -1036,22 +1115,41 @@ pub fn rasterize_chrome_rgba(
         (13.0 * scale) as i32,
         theme::OMNIBOX_BG,
     );
-    let badge_col = if state.is_https {
-        theme::ACCENT_HTTPS
+    if let (true, Some((sw, sh, srgba))) =
+        (state.is_new_tab && !state.is_https, helix_icon_rgba_64())
+    {
+        let icon_sz = (16.0 * scale).round() as u32;
+        let icon_y = oy + ((oh.saturating_sub(icon_sz)) / 2) as i32;
+        blit_rgba_scaled(
+            &mut buf,
+            phys_w,
+            phys_h,
+            srgba,
+            *sw,
+            *sh,
+            ox + (8.0 * scale).round() as i32,
+            icon_y,
+            icon_sz,
+            icon_sz,
+        );
     } else {
-        theme::ACCENT_SHIELD
-    };
-    fill_round_rect(
-        &mut buf,
-        phys_w,
-        phys_h,
-        ox + 10,
-        oy + 9,
-        (12.0 * scale) as u32,
-        (12.0 * scale) as u32,
-        6,
-        badge_col,
-    );
+        let badge_col = if state.is_https {
+            theme::ACCENT_HTTPS
+        } else {
+            theme::ACCENT_SHIELD
+        };
+        fill_round_rect(
+            &mut buf,
+            phys_w,
+            phys_h,
+            ox + 10,
+            oy + 9,
+            (12.0 * scale) as u32,
+            (12.0 * scale) as u32,
+            6,
+            badge_col,
+        );
+    }
 
     let url_display = if state.address_text.is_empty() {
         "Search or enter web address..."
@@ -1110,6 +1208,85 @@ fn fill_rect(buf: &mut [u8], bw: u32, bh: u32, x: u32, y: u32, w: u32, h: u32, c
             buf[i + 1] = c.g;
             buf[i + 2] = c.b;
             buf[i + 3] = 255;
+        }
+    }
+}
+
+/// Bilinearly scales and alpha-composites an RGBA8 image into `dst` (safe, bounds-checked).
+#[allow(clippy::too_many_arguments)]
+fn blit_rgba_scaled(
+    dst: &mut [u8],
+    dst_w: u32,
+    dst_h: u32,
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+) {
+    if w == 0 || h == 0 || src_w == 0 || src_h == 0 {
+        return;
+    }
+    let x0 = x.max(0);
+    let y0 = y.max(0);
+    let x1 = (x + w as i32).min(dst_w as i32);
+    let y1 = (y + h as i32).min(dst_h as i32);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let inv_w = (src_w as f32) / (w as f32);
+    let inv_h = (src_h as f32) / (h as f32);
+    let sample = |sx: u32, sy: u32| -> [f32; 4] {
+        let idx =
+            ((sy.min(src_h - 1) as usize) * (src_w as usize) + (sx.min(src_w - 1) as usize)) * 4;
+        [
+            f32::from(src[idx]),
+            f32::from(src[idx + 1]),
+            f32::from(src[idx + 2]),
+            f32::from(src[idx + 3]) / 255.0,
+        ]
+    };
+    for py in y0..y1 {
+        let src_v = ((py - y) as f32 + 0.5) * inv_h - 0.5;
+        let row0 = src_v.floor().max(0.0) as u32;
+        let row1 = (row0 + 1).min(src_h - 1);
+        let fy = (src_v - row0 as f32).clamp(0.0, 1.0);
+        let row = (py as usize) * (dst_w as usize) * 4;
+        for px in x0..x1 {
+            let src_u = ((px - x) as f32 + 0.5) * inv_w - 0.5;
+            let col0 = src_u.floor().max(0.0) as u32;
+            let col1 = (col0 + 1).min(src_w - 1);
+            let fx = (src_u - col0 as f32).clamp(0.0, 1.0);
+
+            let c00 = sample(col0, row0);
+            let c10 = sample(col1, row0);
+            let c01 = sample(col0, row1);
+            let c11 = sample(col1, row1);
+
+            let mut out = [0.0_f32; 4];
+            for ch in 0..4 {
+                let top = c00[ch] + (c10[ch] - c00[ch]) * fx;
+                let bot = c01[ch] + (c11[ch] - c01[ch]) * fx;
+                out[ch] = top + (bot - top) * fy;
+            }
+            let a = out[3].clamp(0.0, 1.0);
+            if a <= 0.004 {
+                continue;
+            }
+            let i = row + (px as usize) * 4;
+            let inv_a = 1.0 - a;
+            dst[i] = (out[0] * a + f32::from(dst[i]) * inv_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            dst[i + 1] = (out[1] * a + f32::from(dst[i + 1]) * inv_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            dst[i + 2] = (out[2] * a + f32::from(dst[i + 2]) * inv_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            dst[i + 3] = 255;
         }
     }
 }
@@ -1335,5 +1512,52 @@ fn glyph_5x7(ch: char) -> [u8; 7] {
         _ => [
             0b00000, 0b00000, 0b00000, 0b00100, 0b00000, 0b00000, 0b00000,
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_helix_icons_decode() {
+        let (w64, h64, rgba64) = helix_icon_rgba_64().expect("64x64 icon must decode");
+        assert_eq!((*w64, *h64), (64, 64));
+        assert_eq!(rgba64.len(), 64 * 64 * 4);
+
+        let (w128, h128, rgba128) = helix_icon_rgba_128().expect("128x128 icon must decode");
+        assert_eq!((*w128, *h128), (128, 128));
+        assert_eq!(rgba128.len(), 128 * 128 * 4);
+    }
+
+    #[test]
+    fn ntp_renders_helix_hero_logo() {
+        let state = BrowserChromeState::default();
+        let w = 800_u32;
+        let h = 480_u32;
+        let buf = rasterize_chrome_rgba(&state, w, h, 1.0);
+        let chrome_px = DEFAULT_CHROME_HEIGHT.round() as u32;
+        let left = (w - 72) / 2;
+        let top = chrome_px + 44;
+        let mut non_canvas = 0_usize;
+        for py in top..top + 72 {
+            for px in left..left + 72 {
+                let i = ((py * w + px) * 4) as usize;
+                let (r, g, b) = (buf[i], buf[i + 1], buf[i + 2]);
+                if (r, g, b)
+                    != (
+                        theme::NTP_CANVAS.r,
+                        theme::NTP_CANVAS.g,
+                        theme::NTP_CANVAS.b,
+                    )
+                {
+                    non_canvas += 1;
+                }
+            }
+        }
+        assert!(
+            non_canvas > 3000,
+            "expected NTP logo pixels, got {non_canvas}"
+        );
     }
 }

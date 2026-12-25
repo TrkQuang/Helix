@@ -4,7 +4,9 @@ use std::collections::HashSet;
 
 use crate::chrome::{BrowserChromeState, TabUiInfo, NEW_TAB_TITLE, NEW_TAB_URL};
 
-use crate::types::{ServoTab, ServoTabEvent, ServoTabId, TabLoadStatus, TabRunSummary};
+use crate::types::{
+    FrameLifecycleState, ServoTab, ServoTabEvent, ServoTabId, TabLoadStatus, TabRunSummary,
+};
 
 /// Manages ordered browser tabs, active tab selection, and tombstones for destroyed tabs.
 #[derive(Clone, Debug)]
@@ -174,6 +176,43 @@ impl TabRegistry {
         self.total_closed
     }
 
+    /// Advances the navigation generation for `id` and resets its frame state to `Navigating`.
+    ///
+    /// Returns the new generation number, or `None` if the tab does not exist or is destroyed.
+    pub fn begin_navigation(&mut self, id: ServoTabId) -> Option<u64> {
+        if self.is_destroyed(id) {
+            return None;
+        }
+        let tab = self.get_mut(id)?;
+        tab.navigation_generation = tab.navigation_generation.saturating_add(1);
+        tab.frame_state = FrameLifecycleState::Navigating;
+        Some(tab.navigation_generation)
+    }
+
+    /// Marks the active frame of `id` as presented when a frame for its current generation is committed.
+    pub fn mark_frame_presented(&mut self, id: ServoTabId) {
+        if let Some(tab) = self.get_mut(id) {
+            if tab.frame_ready_generation >= tab.navigation_generation
+                && tab.committed_frames > 0
+                && !matches!(
+                    tab.frame_state,
+                    FrameLifecycleState::Crashed | FrameLifecycleState::TimedOut
+                )
+            {
+                tab.frame_state = FrameLifecycleState::Presented;
+            }
+        }
+    }
+
+    /// Marks `id` as timed out waiting for a committed frame.
+    pub fn mark_frame_timed_out(&mut self, id: ServoTabId) {
+        if let Some(tab) = self.get_mut(id) {
+            if !matches!(tab.frame_state, FrameLifecycleState::Crashed) {
+                tab.frame_state = FrameLifecycleState::TimedOut;
+            }
+        }
+    }
+
     /// Applies a [`ServoTabEvent`] to the matching live tab.
     ///
     /// Returns `false` if the event targeted a destroyed or unknown tab (stale-event guard).
@@ -206,10 +245,37 @@ impl TabRegistry {
                 tab.nav.title = title.clone().unwrap_or_default();
             }
             ServoTabEvent::LoadStatusChanged { status, .. } => {
-                if let TabLoadStatus::Failed(ref msg) = status {
-                    tab.nav.last_error = Some(msg.clone());
-                } else if matches!(status, TabLoadStatus::Started) {
-                    tab.nav.last_error = None;
+                match status {
+                    TabLoadStatus::Failed(ref msg) => {
+                        tab.nav.last_error = Some(msg.clone());
+                        if tab.frame_state != FrameLifecycleState::Crashed {
+                            tab.frame_state = FrameLifecycleState::Idle;
+                        }
+                    }
+                    TabLoadStatus::Started => {
+                        tab.nav.last_error = None;
+                        if tab.frame_state != FrameLifecycleState::Navigating {
+                            tab.navigation_generation = tab.navigation_generation.saturating_add(1);
+                            tab.frame_state = FrameLifecycleState::Navigating;
+                        }
+                    }
+                    TabLoadStatus::HeadParsed => {
+                        if tab.frame_state != FrameLifecycleState::Crashed {
+                            tab.frame_state = FrameLifecycleState::Navigating;
+                        }
+                    }
+                    TabLoadStatus::Complete => {
+                        if tab.frame_state != FrameLifecycleState::Crashed {
+                            if tab.frame_ready_generation >= tab.navigation_generation
+                                && tab.committed_frames > 0
+                            {
+                                tab.frame_state = FrameLifecycleState::FrameCommitted;
+                            } else {
+                                tab.frame_state = FrameLifecycleState::WaitingForPaint;
+                            }
+                        }
+                    }
+                    TabLoadStatus::Idle => {}
                 }
                 tab.nav.load_status = status.clone();
             }
@@ -224,14 +290,22 @@ impl TabRegistry {
             ServoTabEvent::NavigationDenied { url, reason, .. } => {
                 tab.nav.last_error = Some(format!("blocked '{url}': {reason}"));
                 tab.nav.load_status = TabLoadStatus::Failed(reason.clone());
+                tab.frame_state = FrameLifecycleState::Idle;
             }
             ServoTabEvent::Crashed { reason, .. } => {
                 tab.crash_count += 1;
                 tab.nav.last_error = Some(format!("renderer crashed: {reason}"));
                 tab.nav.load_status = TabLoadStatus::Failed(reason.clone());
+                tab.frame_state = FrameLifecycleState::Crashed;
             }
-            ServoTabEvent::FrameReady { .. }
-            | ServoTabEvent::NewTabRequested { .. }
+            ServoTabEvent::FrameReady { .. } => {
+                tab.committed_frames = tab.committed_frames.saturating_add(1);
+                tab.frame_ready_generation = tab.navigation_generation;
+                if tab.frame_state != FrameLifecycleState::Crashed {
+                    tab.frame_state = FrameLifecycleState::FrameCommitted;
+                }
+            }
+            ServoTabEvent::NewTabRequested { .. }
             | ServoTabEvent::Closed { .. }
             | ServoTabEvent::ConsoleMessage { .. }
             | ServoTabEvent::DownloadUnsupported { .. } => {}
@@ -312,6 +386,9 @@ impl TabRegistry {
                 url: t.nav.url.clone(),
                 title: t.nav.title.clone(),
                 status: t.nav.load_status.label().to_owned(),
+                frame_state: t.frame_state.label().to_owned(),
+                navigation_generation: t.navigation_generation,
+                committed_frames: t.committed_frames,
                 can_go_back: t.nav.can_go_back,
                 can_go_forward: t.nav.can_go_forward,
                 history_len: t.nav.history_entries.len(),
