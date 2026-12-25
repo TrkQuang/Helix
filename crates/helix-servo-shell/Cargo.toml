@@ -19,7 +19,7 @@ path = "src/main.rs"
 
 [features]
 default = []
-servo-engine = ["dep:dpi", "dep:euclid", "dep:helix-media", "dep:ipc-channel", "dep:malloc_size_of", "dep:rustls", "dep:servo", "dep:servo-base", "dep:servo-constellation", "dep:servo-media", "dep:servo-media-audio", "dep:servo-media-dummy", "dep:servo-media-player", "dep:servo-media-streams", "dep:servo-media-traits", "dep:servo-media-webrtc", "dep:softbuffer", "dep:winit"]
+servo-engine = ["dep:dpi", "dep:euclid", "dep:gleam", "dep:helix-media", "dep:ipc-channel", "dep:malloc_size_of", "dep:raw-window-handle", "dep:rustls", "dep:servo", "dep:servo-base", "dep:servo-constellation", "dep:servo-media", "dep:servo-media-audio", "dep:servo-media-dummy", "dep:servo-media-player", "dep:servo-media-streams", "dep:servo-media-traits", "dep:servo-media-webrtc", "dep:servo-paint", "dep:servo-paint-api", "dep:softbuffer", "dep:surfman", "dep:winit"]
 
 [dependencies]
 helix-core = { path = "../helix-core" }
@@ -31,9 +31,11 @@ url = "2"
 
 dpi = { version = "0.1", optional = true }
 euclid = { version = "0.22", optional = true }
+gleam = { version = "0.15", optional = true }
 helix-media = { path = "../helix-media", optional = true }
 ipc-channel = { version = "0.23.2", optional = true }
 malloc_size_of = { version = "=0.9.0", package = "servo-malloc-size-of", optional = true }
+raw-window-handle = { version = "0.6", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"], optional = true }
 servo = { version = "=0.9.0", default-features = false, features = ["aws-lc-rs", "bundled", "js_jit", "harfrust", "multiprocess"], optional = true }
 servo-base = { version = "=0.9.0", optional = true }
@@ -45,7 +47,10 @@ servo-media-player = { version = "=0.9.0", optional = true }
 servo-media-streams = { version = "=0.9.0", optional = true }
 servo-media-traits = { version = "=0.9.0", optional = true }
 servo-media-webrtc = { version = "=0.9.0", optional = true }
+servo-paint = { version = "=0.9.0", optional = true }
+servo-paint-api = { version = "=0.9.0", optional = true }
 softbuffer = { version = "0.4", optional = true }
+surfman = { version = "0.14.0", optional = true }
 winit = { version = "0.30", optional = true }
 
 [patch.crates-io]

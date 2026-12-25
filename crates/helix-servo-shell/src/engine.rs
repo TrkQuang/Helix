@@ -89,7 +89,7 @@ struct DelegateState {
     frame_ready_tabs: HashSet<ServoTabId>,
     first_render_at: HashMap<ServoTabId, Instant>,
     /// Shared rendering context reused when handling `window.open` auxiliary tabs.
-    shared_rc: Rc<SoftwareRenderingContext>,
+    shared_rc: Rc<dyn RenderingContext>,
     /// Reference to this delegate populated immediately after creation.
     self_delegate: Option<Rc<HelixWebViewDelegate>>,
     /// Next synthetic ID counter for auxiliary tabs pending registration.
@@ -574,11 +574,13 @@ fn build_servo_preferences() -> servo::Preferences {
 }
 
 /// High-level Helix browser shell owning one `Servo` instance, one shared
-/// `SoftwareRenderingContext`, and all per-tab `WebView` handles.
+/// [`RenderingContext`], and all per-tab `WebView` handles.
 pub struct ServoShell {
     launch_start: Instant,
     servo: Option<Servo>,
-    rendering_context: Option<Rc<SoftwareRenderingContext>>,
+    rendering_context: Option<Rc<dyn RenderingContext>>,
+    backend_label: &'static str,
+    adapter_luid: Option<i64>,
     delegate_state: Rc<RefCell<DelegateState>>,
     delegate: Rc<HelixWebViewDelegate>,
     webviews: HashMap<ServoTabId, WebView>,
@@ -608,6 +610,38 @@ impl ServoShell {
         content_height: u32,
         wake_callback: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Result<Self, ServoShellError> {
+        let safe_size = PhysicalSize::new(content_width.max(1), content_height.max(1));
+        let rc: Rc<dyn RenderingContext> =
+            Rc::new(SoftwareRenderingContext::new(safe_size).map_err(|e| {
+                ServoShellError::WindowInit(format!("SoftwareRenderingContext: {e:?}"))
+            })?);
+        Self::new_with_rendering_context(
+            config,
+            content_width,
+            content_height,
+            rc,
+            "cpu-software",
+            None,
+            wake_callback,
+        )
+    }
+
+    /// Initializes one `Servo` instance attached to a caller-provided [`RenderingContext`]
+    /// (for example a GPU `OffscreenRenderingContext` backed by `WindowRenderingContext`).
+    ///
+    /// # Errors
+    /// Returns [`ServoShellError::WindowInit`] if mandatory Windows `AppContainer` sandbox
+    /// initialization fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_rendering_context(
+        config: &ServoShellConfig,
+        content_width: u32,
+        content_height: u32,
+        rendering_context: Rc<dyn RenderingContext>,
+        backend_label: &'static str,
+        adapter_luid: Option<i64>,
+        wake_callback: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Result<Self, ServoShellError> {
         ensure_crypto_provider();
         // Register lazy MediaBroker (0 MB child overhead until media is actually requested).
         if let Ok(exe) = std::env::current_exe() {
@@ -631,10 +665,7 @@ impl ServoShell {
         servo_constellation::set_default_private_browsing(config.private_browsing);
 
         let safe_size = PhysicalSize::new(content_width.max(1), content_height.max(1));
-        let rc = Rc::new(SoftwareRenderingContext::new(safe_size).map_err(|e| {
-            ServoShellError::WindowInit(format!("SoftwareRenderingContext: {e:?}"))
-        })?);
-        let _ = rc.make_current();
+        let _ = rendering_context.make_current();
 
         let woke = Arc::new(AtomicBool::new(false));
         let waker = SignalWaker::new(Arc::clone(&woke), wake_callback);
@@ -671,7 +702,7 @@ impl ServoShell {
             last_cursor: Cursor::Default,
             frame_ready_tabs: HashSet::new(),
             first_render_at: HashMap::new(),
-            shared_rc: Rc::clone(&rc),
+            shared_rc: Rc::clone(&rendering_context),
             self_delegate: None,
             pending_tab_counter: 0,
             launch_start,
@@ -687,7 +718,9 @@ impl ServoShell {
         Ok(Self {
             launch_start,
             servo: Some(servo),
-            rendering_context: Some(rc),
+            rendering_context: Some(rendering_context),
+            backend_label,
+            adapter_luid,
             delegate_state,
             delegate,
             webviews: HashMap::new(),
@@ -703,6 +736,16 @@ impl ServoShell {
             sandbox_enabled,
             shut_down: false,
         })
+    }
+
+    /// Active rendering backend label (`"gpu-wgl-d3d11"` or `"cpu-software"`).
+    pub const fn backend_label(&self) -> &'static str {
+        self.backend_label
+    }
+
+    /// DXGI adapter LUID associated with the active GPU rendering context, if any.
+    pub const fn adapter_luid(&self) -> Option<i64> {
+        self.adapter_luid
     }
 
     /// Creates a new browser tab attached to the single shared `SoftwareRenderingContext`.
@@ -1518,7 +1561,15 @@ impl ServoShell {
         };
         let mut snap = ShellMetricsSnapshot {
             gpu_memory_bytes: None,
-            gpu_memory_note: String::from("software-gl-readback (no dedicated VRAM allocation)"),
+            gpu_memory_note: if self.backend_label == "gpu-wgl-d3d11" {
+                format!(
+                    "gpu-wgl-d3d11 (adapter_luid={})",
+                    self.adapter_luid
+                        .map_or_else(|| String::from("none"), |l| format!("0x{l:x}"))
+                )
+            } else {
+                String::from("software-gl-readback (no dedicated VRAM allocation)")
+            },
             webview_count: self.webviews.len(),
             tab_count: self.tabs.len(),
             content_process_count: proc_count,
@@ -1537,6 +1588,18 @@ impl ServoShell {
         };
         snap.sample_current_process();
         snap
+    }
+
+    /// Marks one frame presented when presented directly on GPU without CPU readback.
+    pub fn record_gpu_frame_presented(&mut self) {
+        if let Some(active_id) = self.tabs.active_tab_id() {
+            self.tabs.mark_frame_presented(active_id);
+        }
+        self.frames_presented += 1;
+        if self.first_render_ms.get().is_none() {
+            self.first_render_ms
+                .set(Some(self.launch_start.elapsed().as_millis() as u64));
+        }
     }
 
     /// Runs a deterministic shutdown: drops all `WebView`s, spins once, drops `Servo` & context.

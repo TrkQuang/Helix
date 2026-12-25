@@ -2165,6 +2165,7 @@ version = "0.1.0"
 dependencies = [
  "dpi",
  "euclid",
+ "gleam",
  "helix-core",
  "helix-media",
  "helix-network",
@@ -2172,6 +2173,7 @@ dependencies = [
  "helix-security",
  "ipc-channel",
  "png 0.17.16",
+ "raw-window-handle",
  "rustls",
  "servo",
  "servo-base",
@@ -2184,7 +2186,10 @@ dependencies = [
  "servo-media-streams",
  "servo-media-traits",
  "servo-media-webrtc",
+ "servo-paint",
+ "servo-paint-api",
  "softbuffer",
+ "surfman",
  "url",
  "winit",
 ]

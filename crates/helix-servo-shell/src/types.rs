@@ -17,6 +17,26 @@ impl fmt::Display for ServoTabId {
     }
 }
 
+/// Rendering backend mode selected for a Helix browser session.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum RenderingMode {
+    /// Hardware GPU presentation (`surfman::wgl` + `D3D11` + `WGL_NV_DX_interop`) for native GUI windows.
+    #[default]
+    GpuNativeWindow,
+    /// Explicit CPU `SoftwareRenderingContext` fallback (used by `--headless` and `--cpu-render`).
+    CpuSoftware,
+}
+
+impl RenderingMode {
+    /// Short stable label for logs and JSON diagnostics.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::GpuNativeWindow => "gpu-wgl-d3d11",
+            Self::CpuSoftware => "cpu-software",
+        }
+    }
+}
+
 /// Configuration for launching a Helix window or headless session backed by Servo.
 #[derive(Clone, Debug)]
 pub struct ServoShellConfig {
@@ -30,6 +50,8 @@ pub struct ServoShellConfig {
     pub initial_urls: Vec<String>,
     /// Run without presenting an interactive OS window.
     pub headless: bool,
+    /// Preferred rendering backend (`GpuNativeWindow` for GUI, `CpuSoftware` for headless/fallback).
+    pub rendering_mode: RenderingMode,
     /// Optional automatic exit delay in milliseconds (used by automated verification).
     pub auto_close_after_ms: Option<u64>,
     /// Maximum wait timeout for headless load completion in milliseconds.
@@ -64,6 +86,7 @@ impl Default for ServoShellConfig {
             scale_factor: 1.0,
             initial_urls: vec![String::from("helix://newtab")],
             headless: false,
+            rendering_mode: RenderingMode::GpuNativeWindow,
             auto_close_after_ms: None,
             load_timeout_ms: 20_000,
             screenshot_path: None,

@@ -244,6 +244,124 @@ impl D3d11VideoContext {
         })
     }
 
+    /// Tiếp nhận quyền sở hữu của một `ID3D11Device*` đã được `AddRef` sẵn
+    /// (ví dụ từ `surfman::wgl::Device::native_device()`), tránh rò rỉ COM reference count.
+    pub fn from_owned_raw_device_ptr(raw_device_ptr: usize) -> Result<Self, MediaError> {
+        if raw_device_ptr == 0 {
+            return Err(MediaError::Decoder(String::from(
+                "from_owned_raw_device_ptr received null ID3D11Device",
+            )));
+        }
+        // SAFETY: Caller chuyển quyền sở hữu 1 strong COM ref do `native_device()` đã `AddRef`.
+        #[allow(unsafe_code)]
+        let device: ID3D11Device =
+            unsafe { ID3D11Device::from_raw(raw_device_ptr as *mut std::ffi::c_void) };
+        let res = Self::from_raw_device_ptr(device.as_raw() as usize);
+        drop(device);
+        res
+    }
+
+    /// Bọc một `ID3D11Device*` đã tồn tại (tăng thêm 1 strong COM ref).
+    ///
+    /// Tự động tăng COM reference count (`from_raw_borrowed`), bật `SetMultithreadProtected(true)`,
+    /// truy vấn `adapter_luid`/`adapter_desc` và tạo `IMFDXGIDeviceManager` tương ứng.
+    ///
+    /// # Safety Contract
+    /// Con trỏ `raw_device_ptr` phải trỏ tới một đối tượng COM `ID3D11Device` hợp lệ còn sống trong
+    /// suốt lời gọi này.
+    pub fn from_raw_device_ptr(raw_device_ptr: usize) -> Result<Self, MediaError> {
+        if raw_device_ptr == 0 {
+            return Err(MediaError::Decoder(String::from(
+                "from_raw_device_ptr received null ID3D11Device",
+            )));
+        }
+        // SAFETY:
+        // 1. Invariant: `raw_device_ptr` là con trỏ `ID3D11Device*` hợp lệ do `surfman::wgl::Device` giữ.
+        // 2. Ownership: `Interface::from_raw_borrowed` chỉ mượn; `.clone()` tăng `AddRef` sở hữu độc lập.
+        // 3. Lifetime: bản clone sống trọn vẹn cùng `D3d11VideoContext`.
+        // 4. Thread safety: ngay sau đó gọi `SetMultithreadProtected(true)`.
+        // 5. Pointer validity: đã kiểm tra khác 0 ở trên.
+        // 6. Không thể dùng safe Rust vì `surfman::wgl::NativeDevice` phơi bày raw COM pointer.
+        #[allow(unsafe_code)]
+        let device: ID3D11Device = unsafe {
+            let raw_ptr = raw_device_ptr as *mut std::ffi::c_void;
+            let borrowed = ID3D11Device::from_raw_borrowed(&raw_ptr)
+                .ok_or_else(|| MediaError::Decoder(String::from("invalid ID3D11Device ptr")))?;
+            borrowed.clone()
+        };
+
+        // SAFETY: `device` là COM interface hợp lệ vừa tăng refcount.
+        #[allow(unsafe_code)]
+        let context = unsafe { device.GetImmediateContext() }
+            .map_err(|e| MediaError::Decoder(format!("GetImmediateContext failed: {e}")))?;
+
+        if let Ok(mt) = device.cast::<ID3D10Multithread>() {
+            // SAFETY: Bật bảo vệ đa luồng cho immediate context.
+            #[allow(unsafe_code)]
+            let _ = unsafe { mt.SetMultithreadProtected(true) };
+        }
+
+        let mut reset_token: u32 = 0;
+        let mut manager: Option<IMFDXGIDeviceManager> = None;
+        // SAFETY: Con trỏ đầu ra hợp lệ cho `MFCreateDXGIDeviceManager`.
+        #[allow(unsafe_code)]
+        unsafe { MFCreateDXGIDeviceManager(&raw mut reset_token, &raw mut manager) }
+            .map_err(|e| MediaError::Decoder(format!("MFCreateDXGIDeviceManager failed: {e}")))?;
+        let manager = manager
+            .ok_or_else(|| MediaError::Decoder(String::from("null IMFDXGIDeviceManager")))?;
+        // SAFETY: `device` sống và đã bật multithread protection.
+        #[allow(unsafe_code)]
+        unsafe { manager.ResetDevice(&device, reset_token) }
+            .map_err(|e| MediaError::Decoder(format!("ResetDevice failed: {e}")))?;
+
+        let mut adapter_luid = 0_i64;
+        let mut adapter_desc = String::from("surfman-wgl");
+        let adapter3 = device.cast::<IDXGIDevice>().ok().and_then(|dxgi_dev| {
+            // SAFETY: Truy vấn adapter cha từ `IDXGIDevice` hợp lệ.
+            #[allow(unsafe_code)]
+            unsafe { dxgi_dev.GetAdapter().ok() }.and_then(|a| {
+                if let Ok(a1) = a.cast::<IDXGIAdapter1>() {
+                    // SAFETY: Đọc `DXGI_ADAPTER_DESC1` để lấy LUID thực tế của `surfman`.
+                    #[allow(unsafe_code)]
+                    if let Ok(desc) = unsafe { a1.GetDesc1() } {
+                        adapter_luid = luid_to_i64(desc.AdapterLuid);
+                        let end = desc
+                            .Description
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(desc.Description.len());
+                        adapter_desc = String::from_utf16_lossy(&desc.Description[..end]);
+                    }
+                }
+                a.cast::<IDXGIAdapter3>().ok()
+            })
+        });
+
+        Ok(Self {
+            device,
+            context,
+            manager,
+            adapter3,
+            adapter_luid,
+            adapter_desc,
+        })
+    }
+
+    /// Kiểm tra và tái tạo `D3d11VideoContext` nếu thiết bị bị removed/reset.
+    pub fn recreate_if_removed(&mut self) -> Result<bool, MediaError> {
+        if self.check_device_removed().is_ok() {
+            return Ok(false);
+        }
+        let target = if self.adapter_luid != 0 {
+            Some(self.adapter_luid)
+        } else {
+            None
+        };
+        let fresh = Self::try_create_for_luid(target)?;
+        *self = fresh;
+        Ok(true)
+    }
+
     /// Borrowed `ID3D11Device` reference.
     pub fn device(&self) -> &ID3D11Device {
         &self.device

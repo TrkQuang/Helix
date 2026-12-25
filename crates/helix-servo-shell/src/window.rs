@@ -38,10 +38,18 @@ pub fn run_servo_headless(_config: ServoShellConfig) -> Result<ShellRunReport, S
 mod imp {
     use std::num::NonZeroU32;
     use std::path::PathBuf;
+    use std::rc::Rc;
     use std::sync::Arc;
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use dpi::PhysicalSize;
+    use gleam::gl::{self, Gl};
+    use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+    use servo::{
+        DeviceIntPoint, DeviceIntRect, DeviceIntSize, OffscreenRenderingContext, RenderingContext,
+        WindowRenderingContext,
+    };
     use winit::application::ApplicationHandler;
     use winit::dpi::LogicalSize;
     use winit::event::{ElementState, Ime, WindowEvent};
@@ -64,10 +72,265 @@ mod imp {
         route_key_down, route_pointer, BrowserShortcut, FocusTarget, KeyRoute, PointerRoute,
     };
     use crate::types::{
-        ServoShellConfig, ServoShellError, ServoTabEvent, ShellRunReport, TabLoadStatus,
+        RenderingMode, ServoShellConfig, ServoShellError, ServoTabEvent, ShellRunReport,
+        TabLoadStatus,
     };
 
     const RESIZE_BORDER_PX: f64 = 6.0;
+
+    /// Safe-Rust GPU presenter combining Servo's `OffscreenRenderingContext` WebView FBO
+    /// with a cached GL texture for Helix Chrome UI, composited into `WindowRenderingContext`.
+    struct GpuWindowPresenter {
+        window_rc: Rc<WindowRenderingContext>,
+        offscreen_rc: Rc<OffscreenRenderingContext>,
+        #[cfg(windows)]
+        d3d11_ctx: Option<helix_media::D3d11VideoContext>,
+        gl: Rc<dyn Gl>,
+        chrome_tex: u32,
+        chrome_fbo: u32,
+        chrome_tex_size: (u32, u32),
+        #[cfg(windows)]
+        adapter_luid: Option<i64>,
+        interop_available: bool,
+    }
+
+    impl GpuWindowPresenter {
+        fn try_new(
+            window: &Window,
+            win_w: u32,
+            win_h: u32,
+            content_w: u32,
+            content_h: u32,
+        ) -> Result<Self, String> {
+            let dh = window
+                .display_handle()
+                .map_err(|e| format!("display_handle: {e}"))?;
+            let wh = window
+                .window_handle()
+                .map_err(|e| format!("window_handle: {e}"))?;
+            let win_size = PhysicalSize::new(win_w.max(1), win_h.max(1));
+            let window_rc = Rc::new(
+                WindowRenderingContext::new(dh, wh, win_size)
+                    .map_err(|e| format!("WindowRenderingContext::new: {e:?}"))?,
+            );
+            let _ = window_rc.make_current();
+            let content_size = PhysicalSize::new(content_w.max(1), content_h.max(1));
+            let offscreen_rc = Rc::new(window_rc.offscreen_context(content_size));
+            let gl = window_rc.gleam_gl_api();
+
+            #[cfg(windows)]
+            let (d3d11_ctx, adapter_luid, interop_available) = {
+                let raw_dev = {
+                    let (dev, _ctx) = window_rc.surfman_details();
+                    dev.native_device().d3d11_device as usize
+                };
+                let d3d = helix_media::D3d11VideoContext::from_owned_raw_device_ptr(raw_dev).ok();
+                let luid = d3d.as_ref().map(helix_media::D3d11VideoContext::adapter_luid);
+                let desc = d3d.as_ref().map_or("unknown", |d| d.adapter_description());
+                let interop = helix_media::is_wgl_dx_interop_available();
+                println!(
+                    "RENDER_BACKEND=gpu-wgl-d3d11 adapter=\"{desc}\" luid={} interop={interop}",
+                    luid.map_or_else(|| String::from("none"), |l| format!("0x{l:x}"))
+                );
+                (d3d, luid, interop)
+            };
+            #[cfg(not(windows))]
+            let interop_available = false;
+
+            let chrome_tex = gl.gen_textures(1)[0];
+            let chrome_fbo = gl.gen_framebuffers(1)[0];
+            gl.bind_texture(gl::TEXTURE_2D, chrome_tex);
+            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST as i32);
+            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST as i32);
+            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, gl::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE as i32);
+            gl.bind_texture(gl::TEXTURE_2D, 0);
+
+            Ok(Self {
+                window_rc,
+                offscreen_rc,
+                #[cfg(windows)]
+                d3d11_ctx,
+                gl,
+                chrome_tex,
+                chrome_fbo,
+                chrome_tex_size: (0, 0),
+                #[cfg(windows)]
+                adapter_luid,
+                interop_available,
+            })
+        }
+
+        fn adapter_luid(&self) -> Option<i64> {
+            #[cfg(windows)]
+            {
+                self.adapter_luid
+            }
+            #[cfg(not(windows))]
+            {
+                None
+            }
+        }
+
+        fn resize(&self, win_w: u32, win_h: u32, content_w: u32, content_h: u32) {
+            if win_w > 0 && win_h > 0 {
+                let _ = self.window_rc.make_current();
+                self.window_rc.resize(PhysicalSize::new(win_w, win_h));
+            }
+            if content_w > 0 && content_h > 0 {
+                self.offscreen_rc
+                    .resize(PhysicalSize::new(content_w, content_h));
+            }
+        }
+
+        fn upload_and_blit_chrome(
+            &mut self,
+            rgba: &[u8],
+            tex_w: u32,
+            tex_h: u32,
+            dst_y_bottom: i32,
+            dst_y_top: i32,
+        ) {
+            if tex_w == 0 || tex_h == 0 || rgba.len() < (tex_w as usize) * (tex_h as usize) * 4 {
+                return;
+            }
+            self.gl.bind_buffer(gl::PIXEL_UNPACK_BUFFER, 0);
+            self.gl.bind_texture(gl::TEXTURE_2D, self.chrome_tex);
+            if self.chrome_tex_size != (tex_w, tex_h) {
+                self.gl.tex_image_2d(
+                    gl::TEXTURE_2D,
+                    0,
+                    gl::RGBA as i32,
+                    tex_w as i32,
+                    tex_h as i32,
+                    0,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    Some(rgba),
+                );
+                self.chrome_tex_size = (tex_w, tex_h);
+            } else {
+                self.gl.tex_sub_image_2d(
+                    gl::TEXTURE_2D,
+                    0,
+                    0,
+                    0,
+                    tex_w as i32,
+                    tex_h as i32,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    rgba,
+                );
+            }
+            self.gl.bind_texture(gl::TEXTURE_2D, 0);
+            self.gl
+                .bind_framebuffer(gl::READ_FRAMEBUFFER, self.chrome_fbo);
+            self.gl.framebuffer_texture_2d(
+                gl::READ_FRAMEBUFFER,
+                gl::COLOR_ATTACHMENT0,
+                gl::TEXTURE_2D,
+                self.chrome_tex,
+                0,
+            );
+            self.gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, 0);
+            // Flip Y because rasterize_chrome_rgba is top-down while OpenGL FBO 0 is bottom-up.
+            self.gl.blit_framebuffer(
+                0,
+                tex_h as i32,
+                tex_w as i32,
+                0,
+                0,
+                dst_y_bottom,
+                tex_w as i32,
+                dst_y_top,
+                gl::COLOR_BUFFER_BIT,
+                gl::NEAREST,
+            );
+            self.gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
+        }
+
+        fn present_frame(
+            &mut self,
+            shell: Option<&mut ServoShell>,
+            chrome_rgba: &[u8],
+            win_w: u32,
+            win_h: u32,
+            chrome_h_px: u32,
+            is_new_tab: bool,
+        ) {
+            if let Some(sh) = shell {
+                if !is_new_tab {
+                    let _ = sh.paint_active_only();
+                }
+            }
+            let _ = self.window_rc.make_current();
+            self.window_rc.prepare_for_rendering();
+            self.gl.clear_color(0.08, 0.09, 0.11, 1.0);
+            self.gl.clear(gl::COLOR_BUFFER_BIT);
+
+            let content_h = win_h.saturating_sub(chrome_h_px);
+            if !is_new_tab && content_h > 0 {
+                if let Some(cb) = self.offscreen_rc.render_to_parent_callback() {
+                    let glow_gl = self.window_rc.glow_gl_api();
+                    cb(
+                        &glow_gl,
+                        euclid::default::Rect::new(
+                            euclid::Point2D::new(0, 0),
+                            euclid::Size2D::new(win_w as i32, content_h as i32),
+                        ),
+                    );
+                }
+            }
+
+            if is_new_tab {
+                self.upload_and_blit_chrome(chrome_rgba, win_w, win_h, 0, win_h as i32);
+            } else {
+                let strip_h = chrome_h_px.min(win_h);
+                let strip_bytes = (win_w as usize) * (strip_h as usize) * 4;
+                if strip_h > 0 && chrome_rgba.len() >= strip_bytes {
+                    self.upload_and_blit_chrome(
+                        &chrome_rgba[..strip_bytes],
+                        win_w,
+                        strip_h,
+                        content_h as i32,
+                        win_h as i32,
+                    );
+                }
+            }
+            self.window_rc.present();
+        }
+
+        fn read_screenshot(&self, w: u32, h: u32) -> Option<(u32, u32, Vec<u8>)> {
+            let _ = self.window_rc.make_current();
+            let rect = DeviceIntRect::from_origin_and_size(
+                DeviceIntPoint::new(0, 0),
+                DeviceIntSize::new(w as i32, h as i32),
+            );
+            let img = self.window_rc.read_to_image(rect)?;
+            let (iw, ih) = img.dimensions();
+            Some((iw, ih, img.into_raw()))
+        }
+
+        #[cfg(windows)]
+        fn check_device_ok(&self) -> bool {
+            self.d3d11_ctx
+                .as_ref()
+                .is_none_or(|d| d.check_device_removed().is_ok())
+        }
+
+        #[allow(dead_code)]
+        const fn interop_available(&self) -> bool {
+            self.interop_available
+        }
+    }
+
+    impl Drop for GpuWindowPresenter {
+        fn drop(&mut self) {
+            let _ = self.window_rc.make_current();
+            self.gl.delete_framebuffers(&[self.chrome_fbo]);
+            self.gl.delete_textures(&[self.chrome_tex]);
+        }
+    }
 
     #[derive(Debug)]
     enum ShellWakeEvent {
@@ -77,12 +340,14 @@ mod imp {
 
     struct HelixServoWindowApp {
         config: ServoShellConfig,
-        shell: ServoShell,
+        shell: Option<ServoShell>,
+        gpu_presenter: Option<GpuWindowPresenter>,
         chrome: BrowserChromeState,
         window: Option<Arc<Window>>,
         sb_ctx: Option<softbuffer::Context<Arc<Window>>>,
         sb_surface: Option<softbuffer::Surface<Arc<Window>, Arc<Window>>>,
         proxy: EventLoopProxy<ShellWakeEvent>,
+        wake_cb: Arc<dyn Fn() + Send + Sync>,
         launch_start: Instant,
         init_ms: f64,
         last_title: String,
@@ -185,7 +450,10 @@ mod imp {
                 Some(ResizeEdge::West | ResizeEdge::East) => CursorHint::ResizeEW,
                 Some(ResizeEdge::NorthEast | ResizeEdge::SouthWest) => CursorHint::ResizeNESW,
                 Some(ResizeEdge::NorthWest | ResizeEdge::SouthEast) => CursorHint::ResizeNWSE,
-                None if self.focus == FocusTarget::WebContent => self.shell.cursor_hint(),
+                None if self.focus == FocusTarget::WebContent => self
+                    .shell
+                    .as_ref()
+                    .map_or(CursorHint::Default, ServoShell::cursor_hint),
                 None => self.chrome.cursor_hint(),
             };
             if hint != self.last_cursor_hint {
@@ -206,7 +474,10 @@ mod imp {
         }
 
         fn process_shell_events(&mut self) {
-            let events = self.shell.poll();
+            let Some(ref mut shell) = self.shell else {
+                return;
+            };
+            let events = shell.poll();
             for ev in events {
                 match ev {
                     ServoTabEvent::ConsoleMessage {
@@ -228,15 +499,15 @@ mod imp {
                             .push(format!("{tab_id} denied '{url}': {reason}"));
                     }
                     ServoTabEvent::Closed { tab_id } => {
-                        self.shell.close_tab(tab_id);
-                        if self.shell.tabs.is_empty() {
-                            let _ = self.shell.open_tab(NEW_TAB_URL, true);
+                        shell.close_tab(tab_id);
+                        if shell.tabs.is_empty() {
+                            let _ = shell.open_tab(NEW_TAB_URL, true);
                         }
                     }
                     _ => {}
                 }
             }
-            self.shell.tabs.sync_chrome(&mut self.chrome);
+            shell.tabs.sync_chrome(&mut self.chrome);
             if self.chrome.window_title != self.last_title {
                 self.last_title.clone_from(&self.chrome.window_title);
                 if let Some(ref w) = self.window {
@@ -246,55 +517,56 @@ mod imp {
         }
 
         fn apply_chrome_action(&mut self, event_loop: &ActiveEventLoop, action: ChromeAction) {
+            let Some(ref mut shell) = self.shell else {
+                return;
+            };
             match action {
                 ChromeAction::NavigateInput(raw) => {
                     let target = resolve_omnibox_or_search(&raw);
                     self.chrome.address_focused = false;
                     self.focus = FocusTarget::WebContent;
-                    if let Some(id) = self.shell.tabs.active_tab_id() {
-                        let _ = self.shell.navigate(id, &target);
-                        self.shell.set_content_focused(true);
+                    if let Some(id) = shell.tabs.active_tab_id() {
+                        let _ = shell.navigate(id, &target);
+                        shell.set_content_focused(true);
                     }
                 }
                 ChromeAction::NavigateUrl(url) => {
                     self.chrome.address_focused = false;
                     self.focus = FocusTarget::WebContent;
-                    if let Some(id) = self.shell.tabs.active_tab_id() {
-                        let _ = self.shell.navigate(id, &url);
-                        self.shell.set_content_focused(true);
+                    if let Some(id) = shell.tabs.active_tab_id() {
+                        let _ = shell.navigate(id, &url);
+                        shell.set_content_focused(true);
                     }
                 }
                 ChromeAction::Back => {
-                    if let Some(id) = self.shell.tabs.active_tab_id() {
-                        self.shell.go_back(id);
+                    if let Some(id) = shell.tabs.active_tab_id() {
+                        shell.go_back(id);
                     }
                 }
                 ChromeAction::Forward => {
-                    if let Some(id) = self.shell.tabs.active_tab_id() {
-                        self.shell.go_forward(id);
+                    if let Some(id) = shell.tabs.active_tab_id() {
+                        shell.go_forward(id);
                     }
                 }
                 ChromeAction::Reload => {
-                    if let Some(id) = self.shell.tabs.active_tab_id() {
-                        self.shell.reload(id);
+                    if let Some(id) = shell.tabs.active_tab_id() {
+                        shell.reload(id);
                     }
                 }
                 ChromeAction::Stop => {
-                    if let Some(id) = self.shell.tabs.active_tab_id() {
-                        self.shell.stop(id);
+                    if let Some(id) = shell.tabs.active_tab_id() {
+                        shell.stop(id);
                     }
                 }
                 ChromeAction::NewTab => {
-                    let _ = self.shell.open_tab(NEW_TAB_URL, true);
+                    let _ = shell.open_tab(NEW_TAB_URL, true);
                     self.focus = FocusTarget::BrowserChrome;
                     self.chrome.focus_address_bar();
                 }
                 ChromeAction::SelectTab(idx) => {
-                    self.shell
-                        .select_index(idx, self.focus == FocusTarget::WebContent);
+                    shell.select_index(idx, self.focus == FocusTarget::WebContent);
                     self.last_rgba = None;
-                    if self
-                        .shell
+                    if shell
                         .tabs
                         .active_tab()
                         .is_some_and(|t| t.nav.is_internal_page)
@@ -303,9 +575,9 @@ mod imp {
                     }
                 }
                 ChromeAction::CloseTab(idx) => {
-                    if let Some(id) = self.shell.tabs.tabs().get(idx).map(|t| t.id) {
-                        if self.shell.close_tab(id).is_none() {
-                            let _ = self.shell.open_tab(NEW_TAB_URL, true);
+                    if let Some(id) = shell.tabs.tabs().get(idx).map(|t| t.id) {
+                        if shell.close_tab(id).is_none() {
+                            let _ = shell.open_tab(NEW_TAB_URL, true);
                         }
                         self.last_rgba = None;
                     }
@@ -313,7 +585,9 @@ mod imp {
                 ChromeAction::WindowCmd(cmd) => self.apply_window_command(event_loop, cmd),
                 ChromeAction::RedrawOnly => {}
             }
-            self.shell.tabs.sync_chrome(&mut self.chrome);
+            if let Some(ref shell) = self.shell {
+                shell.tabs.sync_chrome(&mut self.chrome);
+            }
             if let Some(ref w) = self.window {
                 w.request_redraw();
             }
@@ -325,27 +599,33 @@ mod imp {
                     self.apply_chrome_action(event_loop, ChromeAction::NewTab);
                 }
                 BrowserShortcut::CloseTab => {
-                    let idx = self.shell.tabs.active_index();
-                    self.apply_chrome_action(event_loop, ChromeAction::CloseTab(idx));
+                    if let Some(idx) = self.shell.as_ref().map(|s| s.tabs.active_index()) {
+                        self.apply_chrome_action(event_loop, ChromeAction::CloseTab(idx));
+                    }
                 }
                 BrowserShortcut::NextTab => {
-                    self.shell
-                        .cycle_tab(true, self.focus == FocusTarget::WebContent);
+                    if let Some(ref mut shell) = self.shell {
+                        shell.cycle_tab(true, self.focus == FocusTarget::WebContent);
+                    }
                     self.last_rgba = None;
                 }
                 BrowserShortcut::PrevTab => {
-                    self.shell
-                        .cycle_tab(false, self.focus == FocusTarget::WebContent);
+                    if let Some(ref mut shell) = self.shell {
+                        shell.cycle_tab(false, self.focus == FocusTarget::WebContent);
+                    }
                     self.last_rgba = None;
                 }
                 BrowserShortcut::SelectTabNumber(idx) => {
-                    self.shell
-                        .select_index(idx, self.focus == FocusTarget::WebContent);
+                    if let Some(ref mut shell) = self.shell {
+                        shell.select_index(idx, self.focus == FocusTarget::WebContent);
+                    }
                     self.last_rgba = None;
                 }
                 BrowserShortcut::FocusAddressBar => {
                     self.focus = FocusTarget::BrowserChrome;
-                    self.shell.set_content_focused(false);
+                    if let Some(ref shell) = self.shell {
+                        shell.set_content_focused(false);
+                    }
                     self.chrome.focus_address_bar();
                 }
                 BrowserShortcut::Back => self.apply_chrome_action(event_loop, ChromeAction::Back),
@@ -362,13 +642,17 @@ mod imp {
                     } else if self.chrome.address_focused {
                         self.chrome.address_focused = false;
                         self.focus = FocusTarget::WebContent;
-                        self.shell.set_content_focused(true);
+                        if let Some(ref shell) = self.shell {
+                            shell.set_content_focused(true);
+                        }
                     } else {
                         self.apply_chrome_action(event_loop, ChromeAction::Stop);
                     }
                 }
             }
-            self.shell.tabs.sync_chrome(&mut self.chrome);
+            if let Some(ref shell) = self.shell {
+                shell.tabs.sync_chrome(&mut self.chrome);
+            }
             if let Some(ref w) = self.window {
                 w.request_redraw();
             }
@@ -379,7 +663,12 @@ mod imp {
                 let sz = w.inner_size();
                 if sz.width > 0 && sz.height > 0 {
                     let (cw, ch) = self.content_phys_size(sz.width, sz.height);
-                    self.shell.resize_content(cw, ch);
+                    if let Some(ref gpu) = self.gpu_presenter {
+                        gpu.resize(sz.width, sz.height, cw, ch);
+                    }
+                    if let Some(ref mut shell) = self.shell {
+                        shell.resize_content(cw, ch);
+                    }
                     if let Some(ref mut surf) = self.sb_surface {
                         if let (Some(nw), Some(nh)) =
                             (NonZeroU32::new(sz.width), NonZeroU32::new(sz.height))
@@ -402,15 +691,37 @@ mod imp {
             };
             let scale = win.scale_factor() as f32;
             let chrome_h_px = self.chrome_height_phys();
+            let frame_rgba = rasterize_chrome_rgba(&self.chrome, sz.width, sz.height, scale);
 
+            if let Some(ref mut gpu) = self.gpu_presenter {
+                #[cfg(windows)]
+                if !gpu.check_device_ok() {
+                    eprintln!("RENDER_GPU_DEVICE_REMOVED: detected device loss during present");
+                }
+                gpu.present_frame(
+                    self.shell.as_mut(),
+                    &frame_rgba,
+                    sz.width,
+                    sz.height,
+                    chrome_h_px,
+                    self.chrome.is_new_tab,
+                );
+                if let Some(ref mut shell) = self.shell {
+                    shell.record_gpu_frame_presented();
+                }
+                return;
+            }
+
+            // Explicit CPU fallback path (softbuffer + SoftwareRenderingContext).
             if !self.chrome.is_new_tab {
-                if let Some(rgba) = self.shell.paint_active_to_rgba() {
-                    self.last_rgba = Some(rgba);
+                if let Some(ref mut shell) = self.shell {
+                    if let Some(rgba) = shell.paint_active_to_rgba() {
+                        self.last_rgba = Some(rgba);
+                    }
                 }
             }
 
-            let mut frame_rgba = rasterize_chrome_rgba(&self.chrome, sz.width, sz.height, scale);
-
+            let mut cpu_frame = frame_rgba;
             if !self.chrome.is_new_tab {
                 if let Some((src_w, src_h, ref src_rgba)) = self.last_rgba {
                     let dst_w = src_w.min(sz.width);
@@ -421,10 +732,10 @@ mod imp {
                     for row in 0..dst_h as usize {
                         let dst_start = (chrome_h_px as usize + row) * dst_stride;
                         let src_start = row * src_stride;
-                        if dst_start + copy_len <= frame_rgba.len()
+                        if dst_start + copy_len <= cpu_frame.len()
                             && src_start + copy_len <= src_rgba.len()
                         {
-                            frame_rgba[dst_start..dst_start + copy_len]
+                            cpu_frame[dst_start..dst_start + copy_len]
                                 .copy_from_slice(&src_rgba[src_start..src_start + copy_len]);
                         }
                     }
@@ -434,11 +745,11 @@ mod imp {
             if let Some(ref mut surf) = self.sb_surface {
                 let _ = surf.resize(nw, nh);
                 if let Ok(mut buffer) = surf.buffer_mut() {
-                    rgba8_to_xrgb32(&frame_rgba, &mut buffer);
+                    rgba8_to_xrgb32(&cpu_frame, &mut buffer);
                     let _ = buffer.present();
                 }
             }
-            self.last_composite = Some((sz.width, sz.height, frame_rgba));
+            self.last_composite = Some((sz.width, sz.height, cpu_frame));
         }
 
         fn save_screenshot_if_requested(&mut self) {
@@ -448,10 +759,29 @@ mod imp {
             if self.screenshot_saved.is_some() {
                 return;
             }
+            if let Some(ref gpu) = self.gpu_presenter {
+                if let Some(ref win) = self.window {
+                    let sz = win.inner_size();
+                    if let Some((w, h, rgba)) = gpu.read_screenshot(sz.width, sz.height) {
+                        if write_png_rgba(path, w, h, &rgba).is_ok() {
+                            println!(
+                                "GUI_SCREENSHOT_META={{\"backend\":\"gpu-wgl-d3d11\",\"width\":{w},\"height\":{h},\"path\":\"{}\"}}",
+                                path.display().to_string().replace('\\', "/")
+                            );
+                            self.screenshot_saved = Some(path.clone());
+                        }
+                        return;
+                    }
+                }
+            }
             let Some((w, h, ref rgba)) = self.last_composite else {
                 return;
             };
             if write_png_rgba(path, w, h, rgba).is_ok() {
+                println!(
+                    "GUI_SCREENSHOT_META={{\"backend\":\"cpu-software\",\"width\":{w},\"height\":{h},\"path\":\"{}\"}}",
+                    path.display().to_string().replace('\\', "/")
+                );
                 self.screenshot_saved = Some(path.clone());
             }
         }
@@ -498,29 +828,78 @@ mod imp {
                     return;
                 }
             };
-            let ctx = match softbuffer::Context::new(Arc::clone(&window)) {
-                Ok(c) => c,
-                Err(err) => {
-                    self.init_error = Some(format!("softbuffer context failed: {err}"));
-                    event_loop.exit();
-                    return;
-                }
-            };
-            let surf = match softbuffer::Surface::new(&ctx, Arc::clone(&window)) {
-                Ok(s) => s,
-                Err(err) => {
-                    self.init_error = Some(format!("softbuffer surface failed: {err}"));
-                    event_loop.exit();
-                    return;
-                }
-            };
-            self.sb_ctx = Some(ctx);
-            self.sb_surface = Some(surf);
 
             let sz = window.inner_size();
-            self.shell.set_hidpi_scale_factor(window.scale_factor());
+            let scale = window.scale_factor();
             let (cw, ch) = self.content_phys_size(sz.width, sz.height);
-            self.shell.resize_content(cw, ch);
+
+            // Try native GPU presentation (`surfman::wgl` + `D3D11`) unless CPU mode requested.
+            let mut gpu_opt = None;
+            if self.config.rendering_mode == RenderingMode::GpuNativeWindow {
+                match GpuWindowPresenter::try_new(&window, sz.width, sz.height, cw, ch) {
+                    Ok(gpu) => gpu_opt = Some(gpu),
+                    Err(err) => {
+                        println!("RENDER_BACKEND=cpu-software-fallback reason={err}");
+                    }
+                }
+            } else {
+                println!("RENDER_BACKEND=cpu-software reason=explicit");
+            }
+
+            let shell = if let Some(gpu) = gpu_opt {
+                let rc_dyn: Rc<dyn RenderingContext> = gpu.offscreen_rc.clone();
+                let luid = gpu.adapter_luid();
+                match ServoShell::new_with_rendering_context(
+                    &self.config,
+                    cw,
+                    ch,
+                    rc_dyn,
+                    "gpu-wgl-d3d11",
+                    luid,
+                    Some(Arc::clone(&self.wake_cb)),
+                ) {
+                    Ok(sh) => {
+                        self.gpu_presenter = Some(gpu);
+                        sh
+                    }
+                    Err(err) => {
+                        self.init_error = Some(format!("ServoShell GPU init failed: {err}"));
+                        event_loop.exit();
+                        return;
+                    }
+                }
+            } else {
+                let ctx = match softbuffer::Context::new(Arc::clone(&window)) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        self.init_error = Some(format!("softbuffer context failed: {err}"));
+                        event_loop.exit();
+                        return;
+                    }
+                };
+                let surf = match softbuffer::Surface::new(&ctx, Arc::clone(&window)) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        self.init_error = Some(format!("softbuffer surface failed: {err}"));
+                        event_loop.exit();
+                        return;
+                    }
+                };
+                self.sb_ctx = Some(ctx);
+                self.sb_surface = Some(surf);
+                match ServoShell::new(&self.config, cw, ch, Some(Arc::clone(&self.wake_cb))) {
+                    Ok(sh) => sh,
+                    Err(err) => {
+                        self.init_error = Some(format!("ServoShell CPU init failed: {err}"));
+                        event_loop.exit();
+                        return;
+                    }
+                }
+            };
+
+            let mut shell = shell;
+            shell.set_hidpi_scale_factor(scale);
+            shell.resize_content(cw, ch);
             self.window = Some(window);
 
             let urls = if self.config.initial_urls.is_empty() {
@@ -529,9 +908,10 @@ mod imp {
                 self.config.initial_urls.clone()
             };
             for (i, u) in urls.iter().enumerate() {
-                let _ = self.shell.open_tab(u, i == urls.len() - 1);
+                let _ = shell.open_tab(u, i == urls.len() - 1);
             }
-            self.shell.tabs.sync_chrome(&mut self.chrome);
+            shell.tabs.sync_chrome(&mut self.chrome);
+            self.shell = Some(shell);
             self.init_ms = self.launch_start.elapsed().as_secs_f64() * 1000.0;
             self.spawn_auto_close_if_needed();
             if let Some(ref w) = self.window {
@@ -572,7 +952,9 @@ mod imp {
                     }
                 }
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                    self.shell.set_hidpi_scale_factor(scale_factor);
+                    if let Some(ref mut shell) = self.shell {
+                        shell.set_hidpi_scale_factor(scale_factor);
+                    }
                     self.sync_resize();
                     if let Some(ref w) = self.window {
                         w.request_redraw();
@@ -607,18 +989,24 @@ mod imp {
                                     w.request_redraw();
                                 }
                             }
-                            self.shell.forward_mouse_leave();
+                            if let Some(ref shell) = self.shell {
+                                shell.forward_mouse_leave();
+                            }
                         }
                         PointerRoute::WebContent { local_x, local_y } => {
                             self.chrome.hovered = None;
-                            self.shell.forward_mouse_move(local_x, local_y);
+                            if let Some(ref shell) = self.shell {
+                                shell.forward_mouse_move(local_x, local_y);
+                            }
                         }
                     }
                     self.sync_cursor_icon();
                 }
                 WindowEvent::CursorLeft { .. } => {
                     self.chrome.hovered = None;
-                    self.shell.forward_mouse_leave();
+                    if let Some(ref shell) = self.shell {
+                        shell.forward_mouse_leave();
+                    }
                 }
                 WindowEvent::MouseInput { state, button, .. } => {
                     if state == ElementState::Pressed && button == winit::event::MouseButton::Left {
@@ -646,7 +1034,9 @@ mod imp {
                                 && button == winit::event::MouseButton::Left
                             {
                                 self.focus = FocusTarget::BrowserChrome;
-                                self.shell.set_content_focused(false);
+                                if let Some(ref shell) = self.shell {
+                                    shell.set_content_focused(false);
+                                }
                                 if let Some(act) = self.chrome.handle_click(
                                     win_sz.0 as f32 / scale as f32,
                                     win_sz.1 as f32 / scale as f32,
@@ -661,10 +1051,13 @@ mod imp {
                             if state == ElementState::Pressed {
                                 self.focus = FocusTarget::WebContent;
                                 self.chrome.address_focused = false;
-                                self.shell.set_content_focused(true);
+                                if let Some(ref shell) = self.shell {
+                                    shell.set_content_focused(true);
+                                }
                             }
-                            self.shell
-                                .forward_mouse_button(button, state, local_x, local_y);
+                            if let Some(ref shell) = self.shell {
+                                shell.forward_mouse_button(button, state, local_x, local_y);
+                            }
                         }
                     }
                 }
@@ -682,8 +1075,9 @@ mod imp {
                         self.chrome.overlay,
                         self.chrome.is_new_tab,
                     ) {
-                        self.shell
-                            .forward_wheel(delta, self.modifiers, local_x, local_y);
+                        if let Some(ref shell) = self.shell {
+                            shell.forward_wheel(delta, self.modifiers, local_x, local_y);
+                        }
                     }
                 }
                 WindowEvent::ModifiersChanged(mods) => {
@@ -691,7 +1085,9 @@ mod imp {
                 }
                 WindowEvent::Ime(Ime::Commit(text)) => {
                     if self.focus == FocusTarget::WebContent && !self.chrome.address_focused {
-                        self.shell.forward_ime_commit(text);
+                        if let Some(ref shell) = self.shell {
+                            shell.forward_ime_commit(text);
+                        }
                     }
                 }
                 WindowEvent::KeyboardInput { event, .. } => {
@@ -716,23 +1112,29 @@ mod imp {
                                     self.apply_chrome_action(event_loop, act);
                                 }
                             }
-                            KeyRoute::WebContent => self.shell.forward_key(
-                                &event.logical_key,
-                                event.state,
-                                self.modifiers,
-                                event.repeat,
-                            ),
+                            KeyRoute::WebContent => {
+                                if let Some(ref shell) = self.shell {
+                                    shell.forward_key(
+                                        &event.logical_key,
+                                        event.state,
+                                        self.modifiers,
+                                        event.repeat,
+                                    );
+                                }
+                            }
                         }
                     } else if self.focus == FocusTarget::WebContent
                         && !self.chrome.address_focused
                         && !self.chrome.is_new_tab
                     {
-                        self.shell.forward_key(
-                            &event.logical_key,
-                            event.state,
-                            self.modifiers,
-                            event.repeat,
-                        );
+                        if let Some(ref shell) = self.shell {
+                            shell.forward_key(
+                                &event.logical_key,
+                                event.state,
+                                self.modifiers,
+                                event.repeat,
+                            );
+                        }
                     }
                 }
                 WindowEvent::RedrawRequested => {
@@ -745,7 +1147,7 @@ mod imp {
 
         fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
             self.process_shell_events();
-            if self.shell.has_dirty_frame() {
+            if self.shell.as_ref().is_some_and(ServoShell::has_dirty_frame) {
                 if let Some(ref w) = self.window {
                     w.request_redraw();
                 }
@@ -768,24 +1170,16 @@ mod imp {
             let _ = wake_proxy.send_event(ShellWakeEvent::EngineReady);
         });
 
-        let shell = ServoShell::new(
-            &config,
-            config.width,
-            config
-                .height
-                .saturating_sub(DEFAULT_CHROME_HEIGHT as u32)
-                .max(1),
-            Some(wake_cb),
-        )?;
-
         let mut app = HelixServoWindowApp {
             config: config.clone(),
-            shell,
+            shell: None,
+            gpu_presenter: None,
             chrome: BrowserChromeState::new(DEFAULT_CHROME_HEIGHT),
             window: None,
             sb_ctx: None,
             sb_surface: None,
             proxy,
+            wake_cb,
             launch_start,
             init_ms: 0.0,
             last_title: String::new(),
@@ -807,12 +1201,21 @@ mod imp {
             .map_err(|e| ServoShellError::WindowInit(format!("event loop exit: {e}")))?;
 
         if let Some(err) = app.init_error {
+            if let Some(mut sh) = app.shell.take() {
+                sh.shutdown();
+            }
+            drop(app.gpu_presenter.take());
             return Err(ServoShellError::WindowInit(err));
         }
 
         let elapsed_ms = launch_start.elapsed().as_secs_f64() * 1000.0;
-        let metrics = app.shell.snapshot_metrics();
-        let tabs = app.shell.tabs.summaries();
+        let (metrics, tabs) = if let Some(ref mut sh) = app.shell {
+            let m = sh.snapshot_metrics();
+            let t = sh.tabs.summaries();
+            (m, t)
+        } else {
+            (crate::metrics::ShellMetricsSnapshot::default(), Vec::new())
+        };
         let metrics_json_saved = if let Some(ref path) = config.metrics_json_path {
             metrics
                 .write_json(path, &tabs, app.init_ms, elapsed_ms)
@@ -821,7 +1224,12 @@ mod imp {
         } else {
             None
         };
-        app.shell.shutdown();
+        // CRITICAL: shut down Servo (which drops OffscreenRenderingContext-bound WebViews)
+        // BEFORE dropping GpuWindowPresenter (WindowRenderingContext + GL resources).
+        if let Some(mut sh) = app.shell.take() {
+            sh.shutdown();
+        }
+        drop(app.gpu_presenter.take());
 
         Ok(ShellRunReport {
             tabs,
