@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use helix_sandbox::ProcessSandboxInspection;
 
@@ -353,6 +353,8 @@ impl GpuFrameRegistry {
     }
 }
 
+const DEFAULT_IDLE_TTL: Duration = Duration::from_secs(15);
+
 /// Observable health and resource metrics for the isolated Media Utility Process.
 #[derive(Clone, Debug, Default)]
 pub struct MediaBrokerStats {
@@ -364,6 +366,8 @@ pub struct MediaBrokerStats {
     pub spawn_count: u64,
     /// Number of unexpected utility crashes observed and cleaned up.
     pub crash_count: u64,
+    /// Số lần Media Utility Process được thu hồi an toàn do rảnh quá `idle_ttl`.
+    pub recycle_count: u64,
     /// Utility process private bytes (`0` when idle / not spawned).
     pub utility_private_bytes: u64,
     /// Utility process working set bytes (`0` when idle / not spawned).
@@ -389,6 +393,11 @@ struct BrokerInner {
     next_player_id: AtomicU64,
     spawn_count: u64,
     crash_count: Arc<AtomicU64>,
+    recycle_count: Arc<AtomicU64>,
+    pending_commands: Arc<AtomicU64>,
+    idle_ttl: Duration,
+    last_idle_since: Option<Instant>,
+    watchdog_running: Arc<AtomicBool>,
     cached_caps: Arc<Mutex<Option<MediaCapabilities>>>,
     gpu_target: Option<(i64, bool)>,
     gpu_registry: GpuFrameRegistry,
@@ -514,6 +523,11 @@ impl MediaBroker {
                 next_player_id: AtomicU64::new(1),
                 spawn_count: 0,
                 crash_count: Arc::new(AtomicU64::new(0)),
+                recycle_count: Arc::new(AtomicU64::new(0)),
+                pending_commands: Arc::new(AtomicU64::new(0)),
+                idle_ttl: DEFAULT_IDLE_TTL,
+                last_idle_since: None,
+                watchdog_running: Arc::new(AtomicBool::new(false)),
                 cached_caps: Arc::new(Mutex::new(None)),
                 gpu_target: None,
                 gpu_registry: GpuFrameRegistry::new(),
@@ -551,6 +565,21 @@ impl MediaBroker {
         }
     }
 
+    /// Cấu hình ngưỡng `idle_ttl` thu hồi Media Utility Process (mặc định `15s`).
+    pub fn set_idle_ttl(&self, ttl: Duration) {
+        if let Ok(mut st) = self.inner.lock() {
+            st.idle_ttl = ttl;
+            st.last_idle_since = None;
+        }
+    }
+
+    /// Trả về `idle_ttl` hiện hành.
+    pub fn idle_ttl(&self) -> Duration {
+        self.inner
+            .lock()
+            .map_or(DEFAULT_IDLE_TTL, |st| st.idle_ttl)
+    }
+
     /// Returns live process health and RAM metrics without spawning a process.
     pub fn stats(&self) -> MediaBrokerStats {
         let Ok(st) = self.inner.lock() else {
@@ -567,6 +596,7 @@ impl MediaBroker {
             utility_pid,
             spawn_count: st.spawn_count,
             crash_count: st.crash_count.load(Ordering::Relaxed),
+            recycle_count: st.recycle_count.load(Ordering::Relaxed),
             utility_private_bytes: priv_b,
             utility_working_set_bytes: ws_b,
         }
@@ -877,6 +907,7 @@ impl MediaBroker {
             .map_err(|e| MediaError::Process(format!("spawn broker reader: {e}")))?;
 
         st.spawn_count += 1;
+        st.last_idle_since = None;
         st.live = Some(LiveUtility {
             pid,
             child,
@@ -884,15 +915,41 @@ impl MediaBroker {
             reader_thread: Some(rt),
             disconnected,
         });
+        let should_spawn_wd = !st.watchdog_running.swap(true, Ordering::AcqRel);
+        let wd_inner = Arc::clone(&self.inner);
+        let wd_flag = Arc::clone(&st.watchdog_running);
+        drop(st);
+        if should_spawn_wd {
+            let _ = thread::Builder::new()
+                .name(String::from("helix-media-idle-wd"))
+                .spawn(move || idle_watchdog_loop(wd_inner, wd_flag));
+        }
         Ok(())
     }
 
     /// Sends a validated command to the live Media Utility Process.
     pub fn send_raw(&self, cmd: MediaCommand) -> Result<(), MediaError> {
+        let pending = {
+            let st = self
+                .inner
+                .lock()
+                .map_err(|_| MediaError::Process(String::from("broker mutex poisoned")))?;
+            Arc::clone(&st.pending_commands)
+        };
+        struct PendingGuard(Arc<AtomicU64>);
+        impl Drop for PendingGuard {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+        pending.fetch_add(1, Ordering::AcqRel);
+        let _guard = PendingGuard(pending);
+
         let mut st = self
             .inner
             .lock()
             .map_err(|_| MediaError::Process(String::from("broker mutex poisoned")))?;
+        st.last_idle_since = None;
         let Some(ref mut live) = st.live else {
             return Err(MediaError::Process(String::from(
                 "media utility process not running",
@@ -953,6 +1010,7 @@ impl MediaBroker {
             let Ok(mut st) = self.inner.lock() else {
                 return;
             };
+            st.last_idle_since = None;
             st.gpu_registry.clear_all();
             if let Ok(mut ph) = st.utility_proc_handle.lock() {
                 *ph = None;
@@ -970,6 +1028,71 @@ impl MediaBroker {
             }
         }
     }
+}
+
+fn all_idle_invariants_hold(st: &BrokerInner) -> bool {
+    let no_players = st.players.lock().is_ok_and(|m| m.is_empty());
+    let no_pending = st.pending_commands.load(Ordering::Acquire) == 0;
+    let no_pools = st.gpu_registry.active_pool_count() == 0;
+    let no_in_use_slots = st.gpu_registry.in_use_slot_count() == 0;
+    let no_waiters = st.caps_waiters.lock().is_ok_and(|v| v.is_empty())
+        && st.self_sec_waiters.lock().is_ok_and(|v| v.is_empty())
+        && st.shared_frame_waiters.lock().is_ok_and(|v| v.is_empty());
+    no_players && no_pending && no_pools && no_in_use_slots && no_waiters
+}
+
+fn idle_watchdog_loop(inner: Arc<Mutex<BrokerInner>>, running_flag: Arc<AtomicBool>) {
+    loop {
+        let sleep_dur = {
+            let Ok(st) = inner.lock() else {
+                break;
+            };
+            if st.live.is_none() {
+                break;
+            }
+            (st.idle_ttl / 4).clamp(Duration::from_millis(50), Duration::from_millis(500))
+        };
+        thread::sleep(sleep_dur);
+
+        let recycle_live = {
+            let Ok(mut st) = inner.lock() else {
+                break;
+            };
+            if st.live.is_none() {
+                break;
+            }
+            if all_idle_invariants_hold(&st) {
+                let since = *st.last_idle_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= st.idle_ttl && all_idle_invariants_hold(&st) {
+                    st.last_idle_since = None;
+                    st.gpu_registry.clear_all();
+                    if let Ok(mut ph) = st.utility_proc_handle.lock() {
+                        *ph = None;
+                    }
+                    st.recycle_count.fetch_add(1, Ordering::Relaxed);
+                    st.live.take()
+                } else {
+                    None
+                }
+            } else {
+                st.last_idle_since = None;
+                None
+            }
+        };
+
+        if let Some(mut live) = recycle_live {
+            let _ = write_command(&mut live.writer, &MediaCommand::Shutdown);
+            if !live.child.wait_timeout(Duration::from_millis(1500)) {
+                live.child.kill(1);
+                let _ = live.child.wait_timeout(Duration::from_millis(500));
+            }
+            if let Some(rt) = live.reader_thread.take() {
+                let _ = rt.join();
+            }
+            break;
+        }
+    }
+    running_flag.store(false, Ordering::Release);
 }
 
 /// Client handle used inside a zero-capability AppContainer content process to talk
