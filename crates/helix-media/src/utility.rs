@@ -429,6 +429,7 @@ fn player_worker_main(
     let mut audio_eof = !meta.has_audio;
     let mut last_pos_emit = Instant::now();
     let mut clock_anchored = false;
+    let mut seek_generation = 0_u64;
 
     // Decode and emit frame #0 immediately so paused <video> elements render a real frame
     // and transition cleanly to HAVE_CURRENT_DATA.
@@ -478,7 +479,7 @@ fn player_worker_main(
                     paused = false;
                     if !clock_anchored {
                         if let Some(ref a) = audio_out {
-                            a.flush_and_reset_clock(0.0);
+                            a.flush_and_reset_clock(0.0, seek_generation);
                         }
                         // Pre-roll audio buffer before starting the clock to prevent startup underruns.
                         for _ in 0..8 {
@@ -487,7 +488,10 @@ fn player_worker_main(
                             }
                             if let Ok(Some(chunk)) = decoder.read_next_audio_chunk() {
                                 if let Some(ref a) = audio_out {
-                                    a.push_samples(&chunk.samples);
+                                    let _ = a.push_samples_for_generation(
+                                        &chunk.samples,
+                                        seek_generation,
+                                    );
                                 }
                             } else {
                                 audio_eof = true;
@@ -526,19 +530,103 @@ fn player_worker_main(
                     );
                 }
                 Ok(WorkerCtrl::Seek(pos_secs)) => {
-                    if decoder.seek_to(pos_secs).is_ok() {
-                        let pos_ms = pos_secs.max(0.0) * 1000.0;
-                        clock.reset_to_ms(pos_ms);
-                        if let Some(ref a) = audio_out {
-                            a.flush_and_reset_clock(pos_ms);
+                    let clamped_secs = if pos_secs.is_finite() {
+                        pos_secs.max(0.0)
+                    } else {
+                        0.0
+                    };
+                    let requested_ms = clamped_secs * 1000.0;
+                    seek_generation = seek_generation.wrapping_add(1);
+
+                    // 1. Dừng và xả sạch WASAPI ring buffer đồng bộ TRƯỚC khi seek decoder.
+                    clock.pause();
+                    if let Some(ref a) = audio_out {
+                        a.pause();
+                        a.flush_and_reset_clock(requested_ms, seek_generation);
+                    }
+
+                    // 2. Seek decoder & reset trạng thái EOF/generation.
+                    if decoder.seek_to(clamped_secs).is_ok() {
+                        decoder.reclaim_idle_buffers();
+                        clock.begin_seek(requested_ms, seek_generation);
+                        clock_anchored = true;
+                        let past_end = meta
+                            .duration_ms
+                            .is_some_and(|dur| requested_ms >= dur as f64);
+                        video_eof = !meta.has_video || past_end;
+                        audio_eof = !meta.has_audio || past_end;
+
+                        // 3. Nếu seek trong khoảng hợp lệ, pre-roll audio & đồng bộ keyframe PTS.
+                        let mut anchor_ms = requested_ms;
+                        if !audio_eof {
+                            let mut skipped = 0_usize;
+                            let mut pre_rolled = 0_usize;
+                            let skip_cutoff_ms = (requested_ms - 40.0).max(0.0);
+                            while !audio_eof && pre_rolled < 6 && skipped < 48 {
+                                match decoder.read_next_audio_chunk() {
+                                    Ok(Some(chunk)) => {
+                                        if (chunk.pts_ms as f64) < skip_cutoff_ms {
+                                            skipped += 1;
+                                            continue;
+                                        }
+                                        if pre_rolled == 0
+                                            && ((chunk.pts_ms as f64) - requested_ms).abs() > 60.0
+                                        {
+                                            anchor_ms = chunk.pts_ms as f64;
+                                            clock.reset_to_ms(anchor_ms);
+                                            if let Some(ref a) = audio_out {
+                                                a.reanchor_base_pts_ms(anchor_ms);
+                                            }
+                                        }
+                                        if let Some(ref a) = audio_out {
+                                            let _ = a.push_samples_for_generation(
+                                                &chunk.samples,
+                                                seek_generation,
+                                            );
+                                        }
+                                        pre_rolled += 1;
+                                    }
+                                    Ok(None) | Err(_) => audio_eof = true,
+                                }
+                            }
                         }
-                        video_eof = !meta.has_video;
-                        audio_eof = !meta.has_audio;
+
+                        // 4. Nếu đang pause (seek_while_paused), giải mã & xuất 1 frame mới rồi giữ pause.
+                        if paused && !video_eof {
+                            if let Ok(Some(f)) = decoder.read_next_video_frame() {
+                                decoded_frames += 1;
+                                let frame_pts_ms = f.pts_ms as f64;
+                                if (frame_pts_ms - anchor_ms).abs() > 60.0 {
+                                    clock.reset_to_ms(frame_pts_ms);
+                                    if let Some(ref a) = audio_out {
+                                        a.reanchor_base_pts_ms(frame_pts_ms);
+                                    }
+                                }
+                                let _ = send_event(
+                                    &out,
+                                    &MediaEvent::VideoFrame {
+                                        player_id,
+                                        width: f.width,
+                                        height: f.height,
+                                        pts_ms: f.pts_ms,
+                                        bgra: f.bgra,
+                                    },
+                                );
+                            } else {
+                                video_eof = true;
+                            }
+                        } else if !paused && !(video_eof && audio_eof) {
+                            if let Some(ref a) = audio_out {
+                                a.resume();
+                            }
+                            clock.start();
+                        }
+
                         let _ = send_event(
                             &out,
                             &MediaEvent::SeekDone {
                                 player_id,
-                                position_secs: pos_secs.max(0.0),
+                                position_secs: anchor_ms / 1000.0,
                             },
                         );
                     }
@@ -559,6 +647,11 @@ fn player_worker_main(
         }
 
         if video_eof && audio_eof {
+            // Dừng đồng hồ và WASAPI ngay khi chạm EOS để tránh trôi clock hoặc underrun giả.
+            clock.pause();
+            if let Some(ref a) = audio_out {
+                a.pause();
+            }
             let gpu = decoder.query_gpu_memory();
             let _ = send_event(
                 &out,
@@ -602,7 +695,7 @@ fn player_worker_main(
             match decoder.read_next_audio_chunk() {
                 Ok(Some(chunk)) => {
                     if let Some(ref a) = audio_out {
-                        a.push_samples(&chunk.samples);
+                        let _ = a.push_samples_for_generation(&chunk.samples, seek_generation);
                     }
                 }
                 Ok(None) => audio_eof = true,
@@ -627,8 +720,12 @@ fn player_worker_main(
                         first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
                     }
                     let audio_clk = audio_out.as_ref().and_then(WasapiAudioOutput::clock_ms);
-                    match clock.evaluate_video_frame(frame.pts_ms as f64, audio_clk) {
-                        SyncDecision::DropLate => {
+                    match clock.evaluate_video_frame_gen(
+                        frame.pts_ms as f64,
+                        seek_generation,
+                        audio_clk,
+                    ) {
+                        SyncDecision::DropLate | SyncDecision::DropStaleGeneration => {
                             decoder.recycle_frame_buffer(frame.bgra);
                         }
                         SyncDecision::Wait(dur) => {

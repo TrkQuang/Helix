@@ -34,6 +34,10 @@ struct AudioSharedState {
     volume: f32,
     base_pts_ms: f64,
     frames_written: u64,
+    seek_generation: u64,
+    pending_reset: bool,
+    reset_ack: u64,
+    hw_pos_anchor: u64,
     device_rate: u32,
     device_channels: u32,
 }
@@ -61,6 +65,10 @@ impl WasapiAudioOutput {
                 volume: 1.0,
                 base_pts_ms: 0.0,
                 frames_written: 0,
+                seek_generation: 0,
+                pending_reset: false,
+                reset_ack: 0,
+                hw_pos_anchor: 0,
                 device_rate: input_rate.max(8000),
                 device_channels: input_channels.max(1),
             }),
@@ -108,17 +116,26 @@ impl WasapiAudioOutput {
         }
     }
 
-    /// Queues interleaved float32 PCM samples, applying backpressure if queue is full.
+    /// Queues interleaved float32 PCM samples for the current generation.
     pub fn push_samples(&self, samples: &[f32]) {
+        let gen = self.current_generation();
+        let _ = self.push_samples_for_generation(samples, gen);
+    }
+
+    /// Đẩy mẫu âm thanh PCM gắn với `generation`; tự động từ chối mẫu cũ sau khi Seek.
+    pub fn push_samples_for_generation(&self, samples: &[f32], generation: u64) -> bool {
         if samples.is_empty() {
-            return;
+            return true;
         }
-        let (dev_rate, dev_ch) = {
+        let (dev_rate, dev_ch, cur_gen) = {
             let Ok(st) = self.state.0.lock() else {
-                return;
+                return false;
             };
-            (st.device_rate, st.device_channels)
+            (st.device_rate, st.device_channels, st.seek_generation)
         };
+        if cur_gen != generation {
+            return false;
+        }
         let converted = resample_and_remix(
             samples,
             self.input_rate,
@@ -127,19 +144,36 @@ impl WasapiAudioOutput {
             dev_ch,
         );
         let Ok(mut st) = self.state.0.lock() else {
-            return;
+            return false;
         };
-        while !st.stopped && st.pcm_queue.len() + converted.len() > MAX_PCM_QUEUE_SAMPLES {
+        if st.seek_generation != generation || st.stopped {
+            return false;
+        }
+        while !st.stopped
+            && st.seek_generation == generation
+            && st.pcm_queue.len() + converted.len() > MAX_PCM_QUEUE_SAMPLES
+        {
             let Ok((guard, _)) = self.state.1.wait_timeout(st, Duration::from_millis(15)) else {
-                return;
+                return false;
             };
             st = guard;
         }
-        if st.stopped {
-            return;
+        if st.stopped || st.seek_generation != generation {
+            return false;
         }
         st.pcm_queue.extend(converted);
         self.state.1.notify_all();
+        true
+    }
+
+    /// Thế hệ seek hiện tại đang được audio sink chấp nhận.
+    pub fn current_generation(&self) -> u64 {
+        self.state.0.lock().map_or(0, |st| st.seek_generation)
+    }
+
+    /// Số mẫu PCM đang nằm trong hàng đợi (dùng cho kiểm thử từ chối mẫu cũ).
+    pub fn queued_sample_count(&self) -> usize {
+        self.state.0.lock().map_or(0, |st| st.pcm_queue.len())
     }
 
     /// Pauses audio playback immediately.
@@ -158,15 +192,50 @@ impl WasapiAudioOutput {
         }
     }
 
-    /// Flushes queued samples and anchors the clock to `pos_ms` after a seek.
-    pub fn flush_and_reset_clock(&self, pos_ms: f64) {
+    /// Xóa hàng đợi PCM, yêu cầu luồng WASAPI gọi `Stop()` + `Reset()` để xả ring buffer
+    /// phần cứng và neo lại `hw_pos_anchor` đồng bộ theo `generation`.
+    pub fn flush_and_reset_clock(&self, pos_ms: f64, generation: u64) {
+        let clamped_ms = if pos_ms.is_finite() {
+            pos_ms.max(0.0)
+        } else {
+            0.0
+        };
+        let Ok(mut st) = self.state.0.lock() else {
+            return;
+        };
+        st.pcm_queue.clear();
+        st.base_pts_ms = clamped_ms;
+        st.frames_written = 0;
+        st.seek_generation = generation;
+        st.pending_reset = true;
+        self.hw_clock_ms
+            .store((clamped_ms * 1000.0) as u64, Ordering::Release);
+        self.state.1.notify_all();
+
+        let deadline = std::time::Instant::now() + Duration::from_millis(500);
+        while !st.stopped && st.reset_ack < generation {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                break;
+            }
+            let Ok((guard, _)) = self.state.1.wait_timeout(st, deadline - now) else {
+                return;
+            };
+            st = guard;
+        }
+    }
+
+    /// Cập nhật mốc `base_pts_ms` không xả buffer (ví dụ sau khi căn chỉnh keyframe lúc seek).
+    pub fn reanchor_base_pts_ms(&self, pos_ms: f64) {
+        let clamped_ms = if pos_ms.is_finite() {
+            pos_ms.max(0.0)
+        } else {
+            0.0
+        };
         if let Ok(mut st) = self.state.0.lock() {
-            st.pcm_queue.clear();
-            st.base_pts_ms = pos_ms.max(0.0);
-            st.frames_written = 0;
+            st.base_pts_ms = clamped_ms;
             self.hw_clock_ms
-                .store((pos_ms.max(0.0) * 1000.0) as u64, Ordering::Release);
-            self.state.1.notify_all();
+                .store((clamped_ms * 1000.0) as u64, Ordering::Release);
         }
     }
 
@@ -278,12 +347,42 @@ fn audio_thread_main(
 
     let mut was_paused = false;
     loop {
-        let (stopped, paused) = match state.0.lock() {
-            Ok(s) => (s.stopped, s.paused),
-            Err(_) => (true, true),
+        let (stopped, paused, pending_reset) = match state.0.lock() {
+            Ok(s) => (s.stopped, s.paused, s.pending_reset),
+            Err(_) => (true, true, false),
         };
         if stopped {
             break;
+        }
+        if pending_reset {
+            // Thực hiện Stop + Reset trên IAudioClient để xả sạch buffer phần cứng 100ms
+            // (tránh phát lại âm thanh cũ và loại bỏ trôi đồng hồ BUG-14.1-SYNC-01).
+            // SAFETY: `client` và `clock` là COM interfaces hợp lệ trên cùng luồng MTA sở hữu.
+            #[allow(unsafe_code)]
+            let anchor = unsafe {
+                let _ = client.Stop();
+                let _ = client.Reset();
+                let mut pos: u64 = 0;
+                if clock.GetPosition(&raw mut pos, None).is_ok() {
+                    pos
+                } else {
+                    0
+                }
+            };
+            was_paused = true;
+            if let Ok(mut st) = state.0.lock() {
+                st.pcm_queue.clear();
+                st.frames_written = 0;
+                st.hw_pos_anchor = anchor;
+                st.pending_reset = false;
+                st.reset_ack = st.seek_generation;
+                hw_clock_ms.store((st.base_pts_ms.max(0.0) * 1000.0) as u64, Ordering::Release);
+                state.1.notify_all();
+            }
+            if paused {
+                thread::sleep(Duration::from_millis(8));
+                continue;
+            }
         }
         if paused != was_paused {
             // SAFETY: Pausing/resuming live IAudioClient.
@@ -359,10 +458,23 @@ fn audio_thread_main(
             // SAFETY: Valid IAudioClock queried from live IAudioClient; `pos` is stack-allocated.
             #[allow(unsafe_code)]
             if unsafe { clock.GetPosition(&raw mut pos, None) }.is_ok() {
-                let base_ms = state.0.lock().map_or(0.0, |s| s.base_pts_ms);
-                let elapsed_ms = (pos as f64) * 1000.0 / (clock_freq as f64);
-                let micros = ((base_ms + elapsed_ms).max(0.0) * 1000.0) as u64;
-                hw_clock_ms.store(micros, Ordering::Release);
+                let (base_ms, anchor, skip) = state.0.lock().map_or((0.0, 0, true), |s| {
+                    (s.base_pts_ms, s.hw_pos_anchor, s.pending_reset || s.paused)
+                });
+                if !skip {
+                    // Nếu driver reset position về 0 nhỏ hơn `anchor`, đặt lại neo an toàn.
+                    let rel_pos = if pos < anchor {
+                        if let Ok(mut s) = state.0.lock() {
+                            s.hw_pos_anchor = pos;
+                        }
+                        0
+                    } else {
+                        pos.saturating_sub(anchor)
+                    };
+                    let elapsed_ms = (rel_pos as f64) * 1000.0 / (clock_freq as f64);
+                    let micros = ((base_ms + elapsed_ms).max(0.0) * 1000.0) as u64;
+                    hw_clock_ms.store(micros, Ordering::Release);
+                }
             }
         }
 
