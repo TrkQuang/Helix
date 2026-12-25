@@ -592,6 +592,21 @@ impl MediaBroker {
     /// Chạy kiểm tra tự cô lập trực tiếp bên trong tiến trình Media Utility Low-IL đang sống.
     pub fn run_self_security_check(&self) -> Result<SelfSecurityReport, MediaError> {
         self.ensure_started()?;
+        struct ProbeFileGuard(Option<PathBuf>);
+        impl Drop for ProbeFileGuard {
+            fn drop(&mut self) {
+                if let Some(p) = self.0.take() {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
+        let pid = std::process::id();
+        let probe_path = std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .map(|d| d.join(format!(".helix_read_probe_{pid}.tmp")));
+        let _guard = ProbeFileGuard(probe_path.as_ref().and_then(|p| {
+            std::fs::write(p, b"helix-read-probe").ok().map(|()| p.clone())
+        }));
         let (tx, rx) = mpsc::channel();
         {
             let st = self
@@ -602,9 +617,7 @@ impl MediaBroker {
                 waiters.push(tx);
             };
         }
-        self.send_raw(MediaCommand::SelfSecurityCheck {
-            browser_pid: std::process::id(),
-        })?;
+        self.send_raw(MediaCommand::SelfSecurityCheck { browser_pid: pid })?;
         rx.recv_timeout(Duration::from_secs(10)).map_err(|_| {
             MediaError::Process(String::from("timed out waiting for SelfSecurityReport"))
         })

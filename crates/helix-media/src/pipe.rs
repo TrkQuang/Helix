@@ -198,14 +198,15 @@ fn create_one_pipe(
     in_buf_bytes: u32,
     appcontainer_sid: Option<&str>,
 ) -> Result<File, MediaError> {
+    let logon_sid = crate::sandbox::query_current_logon_sid_string()?;
     let sddl = match appcontainer_sid {
-        // Owner & SYSTEM: full access; exact AppContainer SID: read+write only;
-        // Low Mandatory Label so Low-IL AppContainer children can open the pipe while
-        // other AppContainers and unauthorized users cannot.
-        Some(sid) => format!("D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)"),
-        // Utility pipe cũng cần Low Mandatory Label để tiến trình con Low-IL giao tiếp được
-        // với tiến trình cha Medium-IL mà vẫn chặn mọi user/AppContainer khác.
-        None => String::from("D:(A;;GA;;;OW)(A;;GA;;;SY)S:(ML;;NW;;;LW)"),
+        // LogonSid của phiên hiện tại & SYSTEM: toàn quyền; exact AppContainer SID: đọc+ghi;
+        // Low Mandatory Label cho phép tiến trình con Low-IL kết nối nhưng chặn phiên/AppContainer khác.
+        Some(sid) => format!(
+            "D:(A;;GA;;;{logon_sid})(A;;GA;;;SY)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)"
+        ),
+        // Utility pipe thay thế `OW` bằng `LogonSid` cụ thể của phiên đăng nhập.
+        None => format!("D:(A;;GA;;;{logon_sid})(A;;GA;;;SY)S:(ML;;NW;;;LW)"),
     };
     let sddl_w = to_wide_nul(&sddl);
     let name_w = to_wide_nul(name);

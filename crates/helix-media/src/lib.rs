@@ -42,7 +42,8 @@ pub use broker::{
 };
 #[cfg(windows)]
 pub use sandbox::{
-    run_self_security_probe, spawn_sandboxed_media_process, SandboxedMediaChild, SelfSecurityReport,
+    query_current_logon_sid_string, run_self_security_probe, spawn_sandboxed_media_process,
+    SandboxedMediaChild, SelfSecurityReport,
 };
 #[cfg(windows)]
 pub use utility::run_media_utility_process;

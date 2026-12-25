@@ -14,11 +14,12 @@ use helix_sandbox::{inspect_process_sandbox, ProcessSandboxInspection};
 use windows::Win32::Foundation::{
     CloseHandle, LocalFree, HANDLE, HLOCAL, STILL_ACTIVE, WAIT_OBJECT_0,
 };
-use windows::Win32::Security::Authorization::ConvertStringSidToSidW;
+use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSidToSidW};
 use windows::Win32::Security::{
     CreateRestrictedToken, GetTokenInformation, SetTokenInformation, TokenIntegrityLevel,
-    TokenUser, DISABLE_MAX_PRIVILEGE, LUA_TOKEN, PSID, SID_AND_ATTRIBUTES, TOKEN_ADJUST_DEFAULT,
-    TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TOKEN_USER,
+    TokenLogonSid, DISABLE_MAX_PRIVILEGE, LUA_TOKEN, PSID, SID_AND_ATTRIBUTES,
+    TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_GROUPS,
+    TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
 };
 use windows::Win32::System::JobObjects::AssignProcessToJobObject;
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
@@ -39,6 +40,8 @@ pub struct SelfSecurityReport {
     pub win_temp_write_blocked: bool,
     /// True nếu ghi file vào thư mục `%USERPROFILE%` bị từ chối.
     pub user_profile_write_blocked: bool,
+    /// True nếu đọc file mẫu do Browser đặt trong `%USERPROFILE%` bị hệ điều hành từ chối.
+    pub user_profile_read_blocked: bool,
     /// True nếu `OpenProcess(PROCESS_ALL_ACCESS, browser_pid)` bị từ chối.
     pub parent_open_all_access_blocked: bool,
     /// True nếu tạo tiến trình con (`cmd.exe`) bị chặn.
@@ -383,6 +386,85 @@ pub(crate) fn create_and_assign_media_job(
     Ok(job)
 }
 
+/// Truy vấn `LogonSid` (`S-1-5-5-X-Y`) của phiên đăng nhập hiện tại từ token tiến trình.
+///
+/// Dùng làm ACL tối thiểu cho Named Pipe giữa Browser Process và Media Utility Process
+/// thay vì `OW` (Owner Rights).
+pub fn query_current_logon_sid_string() -> Result<String, MediaError> {
+    let mut cur_token = HANDLE::default();
+    // SAFETY: Mở token của chính tiến trình hiện tại với quyền chỉ đọc `TOKEN_QUERY`.
+    #[allow(unsafe_code)]
+    unsafe {
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut cur_token)
+    }
+    .map_err(|e| MediaError::Process(format!("OpenProcessToken(TOKEN_QUERY) failed: {e}")))?;
+    // SAFETY: `cur_token` hợp lệ, đóng đúng 1 lần qua `OwnedHandle`.
+    #[allow(unsafe_code)]
+    let cur_owned = unsafe { OwnedHandle::from_raw_handle(cur_token.0) };
+    let token_h = HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&cur_owned));
+
+    let (_buf, logon_sid) = query_token_logon_sid(token_h)?;
+    let mut sid_str = PWSTR::null();
+    // SAFETY: `logon_sid` trỏ vào bộ nhớ `_buf` căn chỉnh 8 byte còn sống; `sid_str` giải phóng bởi `LocalFree`.
+    #[allow(unsafe_code)]
+    unsafe { ConvertSidToStringSidW(logon_sid, &raw mut sid_str) }
+        .map_err(|e| MediaError::Process(format!("ConvertSidToStringSidW failed: {e}")))?;
+    if sid_str.is_null() {
+        return Err(MediaError::Process(String::from(
+            "ConvertSidToStringSidW returned null pointer",
+        )));
+    }
+    // SAFETY: `sid_str` là chuỗi UTF-16 kết thúc bằng NUL hợp lệ do Windows cấp phát.
+    #[allow(unsafe_code)]
+    let out = unsafe {
+        let mut len = 0usize;
+        while *sid_str.0.add(len) != 0 {
+            len += 1;
+        }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(sid_str.0, len));
+        let _ = LocalFree(Some(HLOCAL(sid_str.0.cast::<c_void>())));
+        s
+    };
+    Ok(out)
+}
+
+fn query_token_logon_sid(token: HANDLE) -> Result<(Vec<u64>, PSID), MediaError> {
+    let mut len: u32 = 0;
+    // SAFETY: Lần gọi đầu truy vấn kích thước bộ đệm cần thiết cho `TokenLogonSid`.
+    #[allow(unsafe_code)]
+    let _ = unsafe { GetTokenInformation(token, TokenLogonSid, None, 0, &raw mut len) };
+    if len < std::mem::size_of::<TOKEN_GROUPS>() as u32 {
+        return Err(MediaError::Process(String::from(
+            "GetTokenInformation(TokenLogonSid) returned invalid length",
+        )));
+    }
+    let mut buf = vec![0_u64; (len as usize).div_ceil(8)];
+    // SAFETY: `buf` căn chỉnh 8 byte và đủ dung lượng kernel yêu cầu cho `TOKEN_GROUPS`.
+    #[allow(unsafe_code)]
+    unsafe {
+        GetTokenInformation(
+            token,
+            TokenLogonSid,
+            Some(buf.as_mut_ptr().cast::<c_void>()),
+            (buf.len() * std::mem::size_of::<u64>()) as u32,
+            &raw mut len,
+        )
+    }
+    .map_err(|e| MediaError::Process(format!("GetTokenInformation(TokenLogonSid) failed: {e}")))?;
+    // SAFETY: `buf` chứa `TOKEN_GROUPS` hợp lệ do kernel điền; `GroupCount >= 1` được kiểm tra trước khi đọc.
+    #[allow(unsafe_code)]
+    let sid = unsafe {
+        let groups = buf.as_ptr().cast::<TOKEN_GROUPS>();
+        if (*groups).GroupCount == 0 {
+            return Err(MediaError::Process(String::from(
+                "TokenLogonSid returned empty TOKEN_GROUPS",
+            )));
+        }
+        (*groups).Groups[0].Sid
+    };
+    Ok((buf, sid))
+}
+
 fn create_low_il_restricted_token() -> Result<OwnedHandle, MediaError> {
     let mut cur_token = HANDLE::default();
     // SAFETY: Mở token của chính Browser Process để tạo bản Restricted Token hạ quyền.
@@ -398,46 +480,12 @@ fn create_low_il_restricted_token() -> Result<OwnedHandle, MediaError> {
     // SAFETY: `cur_token` hợp lệ, đóng bằng `OwnedHandle`.
     #[allow(unsafe_code)]
     let cur_owned = unsafe { OwnedHandle::from_raw_handle(cur_token.0) };
+    let cur_h = HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&cur_owned));
 
-    // Query current TokenUser SID so restricting-SID ACL checks allow our owner-only pipe
-    // and COM/D3D11 user-class lookups while Low IL (`0x1000`) enforces NO_WRITE_UP.
-    let mut user_len: u32 = 0;
-    // SAFETY: First call retrieves required buffer length for `TokenUser`.
-    #[allow(unsafe_code)]
-    let _ = unsafe {
-        GetTokenInformation(
-            HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&cur_owned)),
-            TokenUser,
-            None,
-            0,
-            &raw mut user_len,
-        )
-    };
-    if user_len < std::mem::size_of::<TOKEN_USER>() as u32 {
-        return Err(MediaError::Process(String::from(
-            "GetTokenInformation(TokenUser) returned invalid length",
-        )));
-    }
-    let mut user_buf = vec![0_u64; (user_len as usize).div_ceil(8)];
-    // SAFETY: `user_buf` is 8-byte aligned and allocated to at least OS-reported byte size for `TOKEN_USER`.
-    #[allow(unsafe_code)]
-    unsafe {
-        GetTokenInformation(
-            HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&cur_owned)),
-            TokenUser,
-            Some(user_buf.as_mut_ptr().cast::<c_void>()),
-            (user_buf.len() * std::mem::size_of::<u64>()) as u32,
-            &raw mut user_len,
-        )
-    }
-    .map_err(|e| MediaError::Process(format!("GetTokenInformation(TokenUser) failed: {e}")))?;
-    // SAFETY: `user_buf` holds a valid, 8-byte-aligned `TOKEN_USER` structure populated by Windows kernel;
-    // `user_buf` remains alive until after `CreateRestrictedToken` returns.
-    #[allow(unsafe_code)]
-    let user_sid = unsafe { (*(user_buf.as_ptr().cast::<TOKEN_USER>())).User.Sid };
+    // Thử nghiệm Stage F: thay `TokenUser` bằng `LogonSid` (`S-1-5-5-X-Y`) trong `RestrictedSids`
+    // để giảm quyền truy cập file cá nhân `%USERPROFILE%` ở ACL pass thứ 2.
+    let (logon_buf, logon_sid) = query_token_logon_sid(cur_h)?;
 
-    // Well-known SIDs needed in RestrictedSids so `IsTokenRestricted() == TRUE` in kernel
-    // while System32 DLLs, DXVA/D3D11, and WASAPI remain usable under Low IL (`0x1000`).
     let rc_sid = OwnedSid::from_sddl("S-1-5-12")?; // Restricted Code
     let everyone_sid = OwnedSid::from_sddl("S-1-1-0")?; // Everyone
     let users_sid = OwnedSid::from_sddl("S-1-5-32-545")?; // BUILTIN\Users
@@ -455,7 +503,7 @@ fn create_low_il_restricted_token() -> Result<OwnedHandle, MediaError> {
             Attributes: 0,
         },
         SID_AND_ATTRIBUTES {
-            Sid: user_sid,
+            Sid: logon_sid,
             Attributes: 0,
         },
     ];
@@ -467,7 +515,7 @@ fn create_low_il_restricted_token() -> Result<OwnedHandle, MediaError> {
     #[allow(unsafe_code)]
     let create_res = unsafe {
         CreateRestrictedToken(
-            HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&cur_owned)),
+            cur_h,
             DISABLE_MAX_PRIVILEGE | LUA_TOKEN,
             None,
             None,
@@ -478,7 +526,7 @@ fn create_low_il_restricted_token() -> Result<OwnedHandle, MediaError> {
     drop(rc_sid);
     drop(everyone_sid);
     drop(users_sid);
-    drop(user_buf);
+    drop(logon_buf);
     create_res.map_err(|e| MediaError::Process(format!("CreateRestrictedToken failed: {e}")))?;
     // SAFETY: `restricted` vừa được tạo mới, đóng bằng `OwnedHandle`.
     #[allow(unsafe_code)]
@@ -545,6 +593,17 @@ pub fn run_self_security_probe(browser_pid: u32) -> SelfSecurityReport {
         false
     };
 
+    // Kiểm tra quyền đọc file thật trong `%USERPROFILE%` (file mẫu do Browser đặt tạm trước khi probe).
+    let user_profile_read_blocked = if let Some(ref dir) = profile_dir {
+        let rp = dir.join(format!(".helix_read_probe_{browser_pid}.tmp"));
+        match std::fs::File::open(&rp) {
+            Ok(_) => false,
+            Err(e) => e.kind() == std::io::ErrorKind::PermissionDenied,
+        }
+    } else {
+        false
+    };
+
     // SAFETY: Chỉ thử mở handle kiểm tra quyền rồi đóng ngay nếu thành công (không ghi/đọc bộ nhớ).
     #[allow(unsafe_code)]
     let parent_open_all_access_blocked = if browser_pid == 0 {
@@ -579,6 +638,7 @@ pub fn run_self_security_probe(browser_pid: u32) -> SelfSecurityReport {
     SelfSecurityReport {
         win_temp_write_blocked,
         user_profile_write_blocked,
+        user_profile_read_blocked,
         parent_open_all_access_blocked,
         child_spawn_blocked,
         self_integrity_rid: insp.integrity_level_rid,

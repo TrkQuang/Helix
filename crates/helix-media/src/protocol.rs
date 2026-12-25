@@ -1018,6 +1018,7 @@ pub fn encode_event(ev: &MediaEvent) -> Result<Vec<u8>, MediaError> {
             out.push(TAG_EVT_SELF_SECURITY_REPORT);
             out.push(u8::from(r.win_temp_write_blocked));
             out.push(u8::from(r.user_profile_write_blocked));
+            out.push(u8::from(r.user_profile_read_blocked));
             out.push(u8::from(r.parent_open_all_access_blocked));
             out.push(u8::from(r.child_spawn_blocked));
             out.extend_from_slice(&r.self_integrity_rid.to_le_bytes());
@@ -1223,6 +1224,7 @@ pub fn decode_event(payload: &[u8], limits: &MediaLimits) -> Result<MediaEvent, 
         TAG_EVT_SELF_SECURITY_REPORT => MediaEvent::SelfSecurityReport(SelfSecurityReport {
             win_temp_write_blocked: cur.bool()?,
             user_profile_write_blocked: cur.bool()?,
+            user_profile_read_blocked: cur.bool()?,
             parent_open_all_access_blocked: cur.bool()?,
             child_spawn_blocked: cur.bool()?,
             self_integrity_rid: cur.u32()?,
