@@ -558,9 +558,12 @@ fn build_servo_preferences(gpu_media_enabled: bool) -> servo::Preferences {
         js_mem_gc_high_frequency_low_limit_mb: 32,
         js_mem_gc_high_frequency_high_limit_mb: 128,
         js_mem_gc_high_frequency_heap_growth_max: 150,
+        js_mem_gc_high_frequency_heap_growth_min: 125,
+        js_mem_gc_high_frequency_time_limit_ms: 500,
         js_mem_gc_low_frequency_heap_growth: 125,
         js_mem_gc_urgent_threshold_mb: 8,
         js_mem_gc_incremental_enabled: true,
+        js_mem_gc_incremental_slice_ms: 8,
         js_mem_gc_per_zone_enabled: true,
         network_http_cache_size: 500,
         session_history_max_length: 10,
@@ -1022,10 +1025,10 @@ impl ServoShell {
         });
     }
 
-    /// Sets zoom factor on active `WebView` (`0.5..=2.0`).
+    /// Sets zoom factor on active `WebView` (`0.5..=3.0`).
     pub fn set_active_zoom(&self, zoom: f32) {
         if let Some(wv) = self.active_webview() {
-            wv.set_page_zoom(zoom.clamp(0.5, 2.0));
+            wv.set_page_zoom(zoom.clamp(0.5, 3.0));
         }
     }
 
