@@ -49,3 +49,5 @@ pub use window::{is_servo_engine_compiled, run_servo_browser_window, run_servo_h
 
 #[cfg(feature = "servo-engine")]
 pub use engine::{run_content_process_entry, ServoShell};
+#[cfg(feature = "servo-engine")]
+pub use helix_adblock;

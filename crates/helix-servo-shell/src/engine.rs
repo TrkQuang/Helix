@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use dpi::PhysicalSize;
+use helix_adblock::{HelixResourceType, HelixShieldsService, ShieldsStatsSnapshot};
 use helix_core::OriginGenerator;
 use helix_sandbox::{
     apply_renderer_self_hardening, AppContainerProcessSpawner, AppContainerProfile,
@@ -100,6 +101,14 @@ struct DelegateState {
     trace_resources: bool,
     /// Number of resource requests logged so far (capped at 300).
     resource_trace_count: usize,
+    /// Shared native Helix Shields service powering network blocking and cosmetic CSS.
+    shields: Arc<HelixShieldsService>,
+    /// Current document URL per live tab for first-party and cosmetic evaluation.
+    tab_urls: HashMap<ServoTabId, String>,
+    /// Blocked subresource count per live tab since its latest top-level navigation.
+    tab_blocked_counts: HashMap<ServoTabId, u64>,
+    /// Last document URL that received cosmetic CSS injection per live tab.
+    tab_cosmetic_applied: HashMap<ServoTabId, String>,
 }
 
 impl DelegateState {
@@ -138,9 +147,11 @@ impl WebViewDelegate for HelixWebViewDelegate {
     fn notify_url_changed(&self, webview: WebView, url: Url) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            let url_str = url.to_string();
+            st.tab_urls.insert(tab_id, url_str.clone());
             st.push_event(ServoTabEvent::UrlChanged {
                 tab_id,
-                url: url.to_string(),
+                url: url_str,
             });
         }
     }
@@ -153,10 +164,16 @@ impl WebViewDelegate for HelixWebViewDelegate {
     }
 
     fn notify_load_status_changed(&self, webview: WebView, status: LoadStatus) {
-        let mut st = self.state.borrow_mut();
-        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+        let cosmetic_check = {
+            let mut st = self.state.borrow_mut();
+            let Some(tab_id) = st.resolve_live_tab(webview.id()) else {
+                return;
+            };
             let mapped = match status {
-                LoadStatus::Started => TabLoadStatus::Started,
+                LoadStatus::Started => {
+                    st.tab_cosmetic_applied.remove(&tab_id);
+                    TabLoadStatus::Started
+                }
                 LoadStatus::HeadParsed => TabLoadStatus::HeadParsed,
                 LoadStatus::Complete | LoadStatus::Stopped => {
                     st.stop_requested.remove(&tab_id);
@@ -171,6 +188,45 @@ impl WebViewDelegate for HelixWebViewDelegate {
                 tab_id,
                 status: mapped,
             });
+            if matches!(status, LoadStatus::HeadParsed | LoadStatus::Complete) {
+                let doc_url = st.tab_urls.get(&tab_id).cloned();
+                Some((tab_id, doc_url, Arc::clone(&st.shields)))
+            } else {
+                None
+            }
+        };
+
+        if let Some((tab_id, cached_url, shields)) = cosmetic_check {
+            let Some(doc_url) = cached_url.or_else(|| webview.url().map(|u| u.to_string())) else {
+                return;
+            };
+            if !is_http_or_https_url(&doc_url) {
+                return;
+            }
+            let already_applied = self
+                .state
+                .borrow()
+                .tab_cosmetic_applied
+                .get(&tab_id)
+                .is_some_and(|u| u == &doc_url);
+            if already_applied {
+                return;
+            }
+            if !shields.is_shields_active_for_url(&doc_url)
+                || !shields.config().cosmetic_filtering_enabled
+            {
+                return;
+            }
+            let plan = shields.cosmetic_plan_for_url(&doc_url);
+            self.state
+                .borrow_mut()
+                .tab_cosmetic_applied
+                .insert(tab_id, doc_url);
+            if !plan.css_text.is_empty() {
+                let js = build_cosmetic_injection_js(&plan.css_text);
+                webview.evaluate_javascript(js, |_| {});
+                shields.record_cosmetic_injection();
+            }
         }
     }
 
@@ -274,7 +330,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
     }
 
     fn load_web_resource(&self, webview: WebView, load: WebResourceLoad) {
-        let (should_cancel, trace_info) = {
+        let (tab_opt, should_cancel, trace_info, tracked_tab_url, shields) = {
             let st = self.state.borrow();
             let tab_opt = st.resolve_live_tab(webview.id());
             let cancel = tab_opt.is_some_and(|tab_id| st.stop_requested.contains(&tab_id));
@@ -283,7 +339,8 @@ impl WebViewDelegate for HelixWebViewDelegate {
             } else {
                 None
             };
-            (cancel, trace)
+            let tab_url = tab_opt.and_then(|tab_id| st.tab_urls.get(&tab_id).cloned());
+            (tab_opt, cancel, trace, tab_url, Arc::clone(&st.shields))
         };
         if let Some((tab_id, ms)) = trace_info {
             let req = load.request();
@@ -291,6 +348,80 @@ impl WebViewDelegate for HelixWebViewDelegate {
             self.state.borrow_mut().resource_trace_count += 1;
         }
         if should_cancel {
+            let url = load.request().url.clone().into_url();
+            load.intercept(WebResourceResponse::new(url)).cancel();
+            return;
+        }
+        let Some(tab_id) = tab_opt else {
+            return;
+        };
+
+        let (req_url_str, resource_type, first_party_url, is_main_frame, is_redirect) = {
+            let req = load.request();
+            let url_str = req.url.as_str();
+            if !is_filterable_network_url(url_str) {
+                return;
+            }
+            let rtype = map_destination_to_resource_type(req);
+            let is_main = req.is_for_main_frame;
+            let is_redir = req.is_redirect;
+            let fp = if is_main {
+                req.referrer_url
+                    .as_ref()
+                    .map(|r| r.as_str().to_owned())
+                    .filter(|u| is_http_or_https_url(u))
+                    .unwrap_or_else(|| url_str.to_owned())
+            } else {
+                tracked_tab_url
+                    .as_deref()
+                    .filter(|u| is_http_or_https_url(u))
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        req.referrer_url
+                            .as_ref()
+                            .map(|r| r.as_str().to_owned())
+                            .filter(|u| is_http_or_https_url(u))
+                    })
+                    .unwrap_or_else(|| url_str.to_owned())
+            };
+            (url_str.to_owned(), rtype, fp, is_main, is_redir)
+        };
+
+        // Never block top-level document navigations indiscriminately.
+        if is_main_frame && !is_redirect {
+            return;
+        }
+
+        let decision = shields.evaluate_network_request(
+            &req_url_str,
+            &first_party_url,
+            resource_type,
+            is_main_frame,
+        );
+        if decision.blocked {
+            let trace_blocked = {
+                let mut st = self.state.borrow_mut();
+                *st.tab_blocked_counts.entry(tab_id).or_insert(0) += 1;
+                st.push_event(ServoTabEvent::ShieldsBlocked {
+                    tab_id,
+                    url: req_url_str.clone(),
+                    resource_type: resource_type.as_label().to_owned(),
+                    rule: decision.matched_rule.clone(),
+                });
+                if st.trace_resources && st.resource_trace_count < 300 {
+                    st.resource_trace_count += 1;
+                    Some(st.launch_start.elapsed().as_millis())
+                } else {
+                    None
+                }
+            };
+            if let Some(ms) = trace_blocked {
+                eprintln!(
+                    "[TRACE +{ms}ms] {tab_id} SHIELDS_BLOCK ({}) {}",
+                    resource_type.as_label(),
+                    req_url_str
+                );
+            }
             let url = load.request().url.clone().into_url();
             load.intercept(WebResourceResponse::new(url)).cancel();
         }
@@ -685,6 +816,7 @@ pub struct ServoShell {
     adapter_luid: Option<i64>,
     delegate_state: Rc<RefCell<DelegateState>>,
     delegate: Rc<HelixWebViewDelegate>,
+    shields: Arc<HelixShieldsService>,
     webviews: HashMap<ServoTabId, WebView>,
     tab_created_at: HashMap<ServoTabId, Instant>,
     /// Ordered Helix tab registry.
@@ -828,6 +960,27 @@ impl ServoShell {
             .event_loop_waker(Box::new(waker))
             .build();
 
+        let shields_service = if config.shields_enabled {
+            let shields_storage_dir = if config.private_browsing {
+                None
+            } else {
+                Some(crate::user_data::resolve_profile_dir(
+                    config.user_data_dir.as_deref(),
+                ))
+            };
+            HelixShieldsService::new(
+                shields_storage_dir,
+                config.private_browsing,
+                &config.shields_extra_lists,
+            )
+        } else {
+            HelixShieldsService::new_disabled(config.private_browsing)
+        };
+        for host in &config.shields_allow_hosts {
+            let _ = shields_service.set_site_allowlisted(host, true);
+        }
+        let shields = Arc::new(shields_service);
+
         let gate = HelixNavigationGate::new(config.security_policy.clone());
         let launch_start = Instant::now();
         let delegate_state = Rc::new(RefCell::new(DelegateState {
@@ -849,6 +1002,10 @@ impl ServoShell {
             launch_start,
             trace_resources: config.trace_resources,
             resource_trace_count: 0,
+            shields: Arc::clone(&shields),
+            tab_urls: HashMap::new(),
+            tab_blocked_counts: HashMap::new(),
+            tab_cosmetic_applied: HashMap::new(),
         }));
 
         let delegate = Rc::new(HelixWebViewDelegate {
@@ -864,6 +1021,7 @@ impl ServoShell {
             adapter_luid,
             delegate_state,
             delegate,
+            shields,
             webviews: HashMap::new(),
             tab_created_at: HashMap::new(),
             tabs: TabRegistry::new(),
@@ -888,6 +1046,27 @@ impl ServoShell {
     /// DXGI adapter LUID associated with the active GPU rendering context, if any.
     pub const fn adapter_luid(&self) -> Option<i64> {
         self.adapter_luid
+    }
+
+    /// Returns a shared handle to the single [`HelixShieldsService`] instance for this shell.
+    pub fn shields(&self) -> Arc<HelixShieldsService> {
+        Arc::clone(&self.shields)
+    }
+
+    /// Returns the number of subresource requests blocked by Helix Shields in `tab_id`
+    /// since its latest top-level navigation.
+    pub fn tab_blocked_count(&self, tab_id: ServoTabId) -> u64 {
+        self.delegate_state
+            .borrow()
+            .tab_blocked_counts
+            .get(&tab_id)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Formats the current Helix Shields telemetry snapshot as a single-line JSON object.
+    pub fn shields_stats_json(&self) -> String {
+        format_shields_stats_json(&self.shields.stats_snapshot())
     }
 
     /// Creates a new browser tab attached to the single shared `SoftwareRenderingContext`.
@@ -918,6 +1097,12 @@ impl ServoShell {
             self.tabs.begin_navigation(tab_id);
             if let Some(tab) = self.tabs.get_mut(tab_id) {
                 tab.nav.load_status = TabLoadStatus::Started;
+            }
+            {
+                let mut st = self.delegate_state.borrow_mut();
+                st.tab_urls.insert(tab_id, raw_url.to_owned());
+                st.tab_blocked_counts.insert(tab_id, 0);
+                st.tab_cosmetic_applied.remove(&tab_id);
             }
             self.ensure_webview_for_tab(tab_id, raw_url)?;
         }
@@ -992,6 +1177,12 @@ impl ServoShell {
                     tab.nav.load_status = TabLoadStatus::Idle;
                     tab.nav.last_error = None;
                 }
+                {
+                    let mut st = self.delegate_state.borrow_mut();
+                    st.tab_urls.insert(tab_id, raw_url.to_owned());
+                    st.tab_blocked_counts.insert(tab_id, 0);
+                    st.tab_cosmetic_applied.remove(&tab_id);
+                }
                 if let Some(wv) = self.webviews.get(&tab_id) {
                     wv.hide();
                     wv.set_focused(false);
@@ -1007,12 +1198,19 @@ impl ServoShell {
             NavigationDecision::Allow => {
                 let parsed = Url::parse(raw_url)
                     .map_err(|e| ServoShellError::InvalidUrl(format!("{raw_url}: {e}")))?;
+                let parsed_str = parsed.to_string();
                 self.tabs.begin_navigation(tab_id);
                 if let Some(tab) = self.tabs.get_mut(tab_id) {
-                    tab.nav.url = parsed.to_string();
+                    tab.nav.url.clone_from(&parsed_str);
                     tab.nav.is_internal_page = false;
                     tab.nav.load_status = TabLoadStatus::Started;
                     tab.nav.last_error = None;
+                }
+                {
+                    let mut st = self.delegate_state.borrow_mut();
+                    st.tab_urls.insert(tab_id, parsed_str);
+                    st.tab_blocked_counts.insert(tab_id, 0);
+                    st.tab_cosmetic_applied.remove(&tab_id);
                 }
                 if let Some(wv) = self.webviews.get(&tab_id) {
                     wv.load(parsed);
@@ -1063,6 +1261,9 @@ impl ServoShell {
             st.stop_requested.remove(&tab_id);
             st.frame_ready_tabs.remove(&tab_id);
             st.first_render_at.remove(&tab_id);
+            st.tab_urls.remove(&tab_id);
+            st.tab_blocked_counts.remove(&tab_id);
+            st.tab_cosmetic_applied.remove(&tab_id);
             if let Some(wv) = self.webviews.remove(&tab_id) {
                 st.webview_to_tab.remove(&wv.id());
                 drop(wv);
@@ -1102,6 +1303,11 @@ impl ServoShell {
     pub fn go_back(&mut self, tab_id: ServoTabId) {
         let should_go = self.webviews.get(&tab_id).is_some_and(WebView::can_go_back);
         if should_go {
+            {
+                let mut st = self.delegate_state.borrow_mut();
+                st.tab_blocked_counts.insert(tab_id, 0);
+                st.tab_cosmetic_applied.remove(&tab_id);
+            }
             self.tabs.begin_navigation(tab_id);
             if let Some(wv) = self.webviews.get(&tab_id) {
                 wv.go_back(1);
@@ -1116,6 +1322,11 @@ impl ServoShell {
             .get(&tab_id)
             .is_some_and(WebView::can_go_forward);
         if should_go {
+            {
+                let mut st = self.delegate_state.borrow_mut();
+                st.tab_blocked_counts.insert(tab_id, 0);
+                st.tab_cosmetic_applied.remove(&tab_id);
+            }
             self.tabs.begin_navigation(tab_id);
             if let Some(wv) = self.webviews.get(&tab_id) {
                 wv.go_forward(1);
@@ -1125,10 +1336,12 @@ impl ServoShell {
 
     /// Reloads `tab_id`.
     pub fn reload(&mut self, tab_id: ServoTabId) {
-        self.delegate_state
-            .borrow_mut()
-            .stop_requested
-            .remove(&tab_id);
+        {
+            let mut st = self.delegate_state.borrow_mut();
+            st.stop_requested.remove(&tab_id);
+            st.tab_blocked_counts.insert(tab_id, 0);
+            st.tab_cosmetic_applied.remove(&tab_id);
+        }
         if let Some(wv) = self.webviews.get(&tab_id) {
             self.tabs.begin_navigation(tab_id);
             wv.reload();
@@ -1202,10 +1415,12 @@ impl ServoShell {
             let new_id = self.tabs.create_tab(&init_url, true);
             self.tab_created_at.insert(new_id, Instant::now());
             wv.resize(self.content_size);
-            self.delegate_state
-                .borrow_mut()
-                .webview_to_tab
-                .insert(wv.id(), new_id);
+            {
+                let mut st = self.delegate_state.borrow_mut();
+                st.webview_to_tab.insert(wv.id(), new_id);
+                st.tab_urls.insert(new_id, init_url.clone());
+                st.tab_blocked_counts.insert(new_id, 0);
+            }
             self.webviews.insert(new_id, wv);
             self.delegate_state
                 .borrow_mut()
@@ -1758,6 +1973,9 @@ impl ServoShell {
                 drop(wv);
             }
             st.pending_popups.clear();
+            st.tab_urls.clear();
+            st.tab_blocked_counts.clear();
+            st.tab_cosmetic_applied.clear();
             st.self_delegate = None;
         }
         if let Some(ref servo) = self.servo {
@@ -1878,4 +2096,128 @@ fn map_winit_key(key: &WinitKey) -> Key {
         WinitKey::Named(WinitNamedKey::Super) => Key::Named(NamedKey::Meta),
         _ => Key::Named(NamedKey::Unidentified),
     }
+}
+
+fn is_http_or_https_url(raw: &str) -> bool {
+    raw.starts_with("http://")
+        || raw.starts_with("https://")
+        || raw
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+        || raw
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+}
+
+fn is_filterable_network_url(raw: &str) -> bool {
+    if is_http_or_https_url(raw) {
+        return true;
+    }
+    raw.get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("ws://"))
+        || raw
+            .get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case("wss://"))
+}
+
+fn map_destination_to_resource_type(req: &servo::WebResourceRequest) -> HelixResourceType {
+    match req.destination.as_str() {
+        "document" => HelixResourceType::Document,
+        "script" | "worker" | "sharedworker" | "serviceworker" | "audioworklet"
+        | "paintworklet" | "xslt" => HelixResourceType::Script,
+        "image" => HelixResourceType::Image,
+        "style" => HelixResourceType::Stylesheet,
+        "font" => HelixResourceType::Font,
+        "audio" | "video" | "track" => HelixResourceType::Media,
+        "iframe" | "frame" => HelixResourceType::Subdocument,
+        "object" | "embed" => HelixResourceType::Object,
+        "report" => HelixResourceType::Ping,
+        "json" => HelixResourceType::Fetch,
+        "" => {
+            let scheme = req.url.scheme();
+            if scheme.eq_ignore_ascii_case("ws")
+                || scheme.eq_ignore_ascii_case("wss")
+                || req
+                    .headers
+                    .get("upgrade")
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
+            {
+                HelixResourceType::WebSocket
+            } else if req
+                .headers
+                .get("x-requested-with")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.eq_ignore_ascii_case("xmlhttprequest"))
+            {
+                HelixResourceType::Xhr
+            } else {
+                HelixResourceType::Fetch
+            }
+        }
+        _ => HelixResourceType::Other,
+    }
+}
+
+fn json_quote_str(input: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(input.len() + 2);
+    out.push('"');
+    for ch in input.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{0008}' => out.push_str("\\b"),
+            '\u{000c}' => out.push_str("\\f"),
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn build_cosmetic_injection_js(css_text: &str) -> String {
+    let quoted = json_quote_str(css_text);
+    format!(
+        "(function(){{var css={quoted};var id=\"helix-shields-cosmetic\";var s=document.getElementById(id);if(!s){{s=document.createElement(\"style\");s.id=id;s.setAttribute(\"data-helix-shields\",\"1\");var p=document.head||document.documentElement;if(p){{p.appendChild(s);}}}}if(s&&s.textContent!==css){{s.textContent=css;}}}})();"
+    )
+}
+
+fn format_counts_json_array(items: &[(String, u64)]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from("{");
+    for (idx, (k, v)) in items.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str(&json_quote_str(k));
+        let _ = write!(out, ":{v}");
+    }
+    out.push('}');
+    out
+}
+
+fn format_shields_stats_json(snap: &ShieldsStatsSnapshot) -> String {
+    format!(
+        "{{\"evaluated_requests\":{},\"blocked_requests\":{},\"cosmetic_injections\":{},\"active_rule_count\":{},\"engine_load_ms\":{},\"median_match_us\":{:.2},\"p95_match_us\":{:.2},\"blocked_by_type\":{},\"blocked_by_site\":{}}}",
+        snap.evaluated_requests,
+        snap.blocked_requests,
+        snap.cosmetic_injections,
+        snap.active_rule_count,
+        snap.engine_load_ms,
+        snap.median_match_us,
+        snap.p95_match_us,
+        format_counts_json_array(&snap.blocked_by_type),
+        format_counts_json_array(&snap.blocked_by_site),
+    )
 }

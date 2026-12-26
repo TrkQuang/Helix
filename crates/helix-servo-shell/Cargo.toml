@@ -19,7 +19,7 @@ path = "src/main.rs"
 
 [features]
 default = []
-servo-engine = ["dep:dpi", "dep:euclid", "dep:gleam", "dep:helix-media", "dep:ipc-channel", "dep:malloc_size_of", "dep:media", "dep:raw-window-handle", "dep:rustls", "dep:servo", "dep:servo-base", "dep:servo-constellation", "dep:servo-media", "dep:servo-media-audio", "dep:servo-media-dummy", "dep:servo-media-player", "dep:servo-media-streams", "dep:servo-media-traits", "dep:servo-media-webrtc", "dep:servo-paint", "dep:servo-paint-api", "dep:softbuffer", "dep:surfman", "dep:winit"]
+servo-engine = ["dep:dpi", "dep:euclid", "dep:gleam", "dep:helix-adblock", "dep:helix-media", "dep:ipc-channel", "dep:malloc_size_of", "dep:media", "dep:raw-window-handle", "dep:rustls", "dep:servo", "dep:servo-base", "dep:servo-constellation", "dep:servo-media", "dep:servo-media-audio", "dep:servo-media-dummy", "dep:servo-media-player", "dep:servo-media-streams", "dep:servo-media-traits", "dep:servo-media-webrtc", "dep:servo-paint", "dep:servo-paint-api", "dep:softbuffer", "dep:surfman", "dep:winit"]
 
 [dependencies]
 helix-core = { path = "../helix-core" }
@@ -32,6 +32,7 @@ url = "2"
 dpi = { version = "0.1", optional = true }
 euclid = { version = "0.22", optional = true }
 gleam = { version = "0.15", optional = true }
+helix-adblock = { path = "../helix-adblock", optional = true }
 helix-media = { path = "../helix-media", optional = true }
 ipc-channel = { version = "0.23.2", optional = true }
 malloc_size_of = { version = "=0.9.0", package = "servo-malloc-size-of", optional = true }

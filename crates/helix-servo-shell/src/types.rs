@@ -81,6 +81,12 @@ pub struct ServoShellConfig {
     pub user_data_dir: Option<PathBuf>,
     /// Start a clean new browser window session without restoring prior tabs (`--new-window`).
     pub new_window: bool,
+    /// Enable native Helix Shields ad/tracker blocking and cosmetic filtering (default `true`).
+    pub shields_enabled: bool,
+    /// Extra local EasyList/hosts-format filter list files loaded into Helix Shields.
+    pub shields_extra_lists: Vec<PathBuf>,
+    /// Hosts initially allowlisted in Helix Shields (in-memory in `--private` mode).
+    pub shields_allow_hosts: Vec<String>,
     /// Browser-level navigation security policy.
     pub security_policy: SchemePolicy,
 }
@@ -107,6 +113,9 @@ impl Default for ServoShellConfig {
             private_browsing: false,
             user_data_dir: None,
             new_window: false,
+            shields_enabled: true,
+            shields_extra_lists: Vec::new(),
+            shields_allow_hosts: Vec::new(),
             security_policy: SchemePolicy::browser_default(),
         }
     }
@@ -411,6 +420,17 @@ pub enum ServoTabEvent {
         /// Message body.
         message: String,
     },
+    /// Subresource request blocked by Helix Shields.
+    ShieldsBlocked {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Blocked resource URL.
+        url: String,
+        /// Normalized resource type label (`script`, `image`, `fetch`, etc.).
+        resource_type: String,
+        /// Matching filter rule text, when provided by the engine.
+        rule: Option<String>,
+    },
     /// File download requested (not yet implemented in Phase 13.1).
     DownloadUnsupported {
         /// Originating tab.
@@ -508,6 +528,8 @@ pub struct ShellRunReport {
     pub console_lines: Vec<String>,
     /// Denied navigation messages.
     pub denied_navigations: Vec<String>,
+    /// JSON-serialized Helix Shields telemetry snapshot emitted on exit when `servo-engine` is enabled.
+    pub shields_stats_json: Option<String>,
 }
 
 /// Parsed command-line action for the `helix-servo` executable.
@@ -554,6 +576,7 @@ pub fn format_help_text() -> String {
          \x20      [--auto-close-ms MS] [--timeout-ms MS] [--screenshot|-o <file.png>]\n\
          \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]\n\
          \x20      [--lifecycle-test] [--trace-resources] [--probe-js <expr>]\n\
+         \x20      [--disable-shields] [--shields-list <path>] [--shields-allow <host>]\n\
          \x20      [--probe-media] [--version|-V] [--help|-h]\n\
          Internal process entry points:\n\
          \x20      --media-process <pipe> <token_hex>\n\
@@ -626,6 +649,22 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
             i += 1;
             continue;
         }
+        if let Some(path) = arg.strip_prefix("--shields-list=") {
+            if path.trim().is_empty() {
+                return Err(String::from("Empty value for --shields-list"));
+            }
+            cfg.shields_extra_lists.push(PathBuf::from(path));
+            i += 1;
+            continue;
+        }
+        if let Some(host) = arg.strip_prefix("--shields-allow=") {
+            if host.trim().is_empty() {
+                return Err(String::from("Empty value for --shields-allow"));
+            }
+            cfg.shields_allow_hosts.push(host.to_owned());
+            i += 1;
+            continue;
+        }
         match arg {
             "--help" | "-h" => return Ok(CliAction::Help),
             "--version" | "-V" => return Ok(CliAction::Version),
@@ -654,6 +693,21 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
             }
             "--cpu-render" => cfg.rendering_mode = RenderingMode::CpuSoftware,
             "--private" => cfg.private_browsing = true,
+            "--disable-shields" => cfg.shields_enabled = false,
+            "--shields-list" => {
+                let v = next_flag_value(args, &mut i, "--shields-list")?;
+                if v.trim().is_empty() {
+                    return Err(String::from("Empty value for --shields-list"));
+                }
+                cfg.shields_extra_lists.push(PathBuf::from(v));
+            }
+            "--shields-allow" => {
+                let v = next_flag_value(args, &mut i, "--shields-allow")?;
+                if v.trim().is_empty() {
+                    return Err(String::from("Empty value for --shields-allow"));
+                }
+                cfg.shields_allow_hosts.push(v.to_owned());
+            }
             "--lifecycle-test" => cfg.lifecycle_test = true,
             "--trace-resources" => cfg.trace_resources = true,
             "--probe-js" => {

@@ -170,6 +170,10 @@ fn main() -> ExitCode {
             if let Some(p) = rep.metrics_json_saved {
                 println!("metrics_json={}", p.display());
             }
+            #[cfg(feature = "servo-engine")]
+            if let Some(stats_json) = rep.shields_stats_json {
+                println!("SHIELDS_STATS={stats_json}");
+            }
             for d in rep.denied_navigations {
                 println!("denied: {d}");
             }
