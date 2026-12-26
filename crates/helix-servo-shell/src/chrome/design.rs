@@ -1,0 +1,1067 @@
+//! Helix chrome typography, palette and vector icon family.
+//!
+//! Geometry is in DIPs. Text metrics are linear, while glyph outlines are
+//! hinted at the monitor's actual scale. Only the browser's RGBA layer uses
+//! this module. No fonts are bundled or registered with Servo.
+
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::OnceLock};
+
+use helix_core::Color;
+use skrifa::{DrawMemory, Font, GlyphId, HintOptions, PathSink, RasterTarget, ScalerFont};
+use tiny_skia::{
+    FillRule, LineCap, LineJoin, Mask, Paint, PathBuilder, PixmapMut, Rect, Stroke, Transform,
+};
+
+use super::UiRect;
+
+pub(crate) const REGULAR: u16 = 400;
+pub(crate) const MEDIUM: u16 = 500;
+pub(crate) const SEMIBOLD: u16 = 600;
+pub(crate) const TAB_TEXT: f32 = 13.0;
+pub(crate) const MENU_TEXT: f32 = 13.0;
+pub(crate) const BODY_TEXT: f32 = 14.0;
+pub(crate) const TITLE_TEXT: f32 = 22.0;
+pub(crate) const TOOLTIP_TEXT: f32 = 12.0;
+pub(crate) const SPACE_4: f32 = 4.0;
+pub(crate) const SPACE_8: f32 = 8.0;
+pub(crate) const SPACE_12: f32 = 12.0;
+pub(crate) const SPACE_16: f32 = 16.0;
+pub(crate) const SPACE_20: f32 = 20.0;
+pub(crate) const SPACE_24: f32 = 24.0;
+pub(crate) const SPACE_32: f32 = 32.0;
+pub(crate) const CONTROL_SIZE: f32 = SPACE_32;
+pub(crate) const ROW_HEIGHT: f32 = SPACE_32;
+pub(crate) const RADIUS_SM: f32 = 6.0;
+pub(crate) const RADIUS_MD: f32 = 9.0;
+pub(crate) const RADIUS_LG: f32 = SPACE_12;
+pub(crate) const TOOLTIP_DELAY_MS: u64 = 550;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Palette {
+    pub bg: Color,
+    pub surface: Color,
+    pub elevated: Color,
+    pub bar: Color,
+    pub field: Color,
+    pub border: Color,
+    pub text: Color,
+    pub secondary: Color,
+    pub muted: Color,
+    pub accent: Color,
+    pub hover: Color,
+    pub selected: Color,
+    pub error: Color,
+    pub success: Color,
+    pub warning: Color,
+}
+
+const fn rgb(value: u32) -> Color {
+    Color::rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
+}
+
+pub(crate) const DARK: Palette = Palette {
+    bg: rgb(0x15141b),
+    surface: rgb(0x1e1d26),
+    elevated: rgb(0x2c2b36),
+    bar: rgb(0x25242d),
+    field: rgb(0x17161e),
+    border: rgb(0x413f50),
+    text: rgb(0xf6f5fb),
+    secondary: rgb(0xc1bfce),
+    muted: rgb(0x908da1),
+    accent: rgb(0xb194ff),
+    hover: rgb(0x383643),
+    selected: rgb(0x40315f),
+    error: rgb(0xff8b92),
+    success: rgb(0x73d9ac),
+    warning: rgb(0xf7c378),
+};
+
+pub(crate) const LIGHT: Palette = Palette {
+    bg: rgb(0xebeaf2),
+    surface: rgb(0xf8f8fb),
+    elevated: Color::WHITE,
+    bar: Color::WHITE,
+    field: rgb(0xf2f1f7),
+    border: rgb(0xdcdbe6),
+    text: rgb(0x211e30),
+    secondary: rgb(0x534f64),
+    muted: rgb(0x656275),
+    accent: rgb(0x6535cd),
+    hover: rgb(0xe6e4ee),
+    selected: rgb(0xe9e0ff),
+    error: rgb(0xb22c42),
+    success: rgb(0x096d4a),
+    warning: rgb(0x905309),
+};
+
+fn load_font(file: &str) -> Option<Font> {
+    let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into()));
+    Font::new(std::fs::read(dir.join("Fonts").join(file)).ok()?, 0)
+}
+
+fn choose_face(weight: u16, mut load: impl FnMut(&str) -> Option<Font>) -> Option<Font> {
+    // Stay within the preferred family when a weight-specific face is missing.
+    let candidates: &[&str] = match weight {
+        SEMIBOLD.. => &[
+            "SegUIVar.ttf",
+            "seguisb.ttf",
+            "segoeui.ttf",
+            "arialbd.ttf",
+            "arial.ttf",
+        ],
+        _ => &["SegUIVar.ttf", "segoeui.ttf", "arial.ttf"],
+    };
+    candidates.iter().copied().find_map(&mut load)
+}
+
+fn primary_face(weight: u16) -> Option<&'static Font> {
+    static NORMAL: OnceLock<Option<Font>> = OnceLock::new();
+    static STRONG: OnceLock<Option<Font>> = OnceLock::new();
+    static VARIABLE: OnceLock<Option<Font>> = OnceLock::new();
+    let cache = if weight >= SEMIBOLD { &STRONG } else { &NORMAL };
+    cache
+        .get_or_init(|| {
+            let face = choose_face(weight, |name| {
+                if name == "SegUIVar.ttf" {
+                    VARIABLE.get_or_init(|| load_font(name)).clone()
+                } else {
+                    load_font(name)
+                }
+            });
+            #[cfg(not(windows))]
+            let face = face.or_else(|| {
+                Font::new(
+                    std::fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf").ok()?,
+                    0,
+                )
+            });
+            face
+        })
+        .as_ref()
+}
+
+fn fallback_face(ch: char) -> Option<&'static Font> {
+    // Load additional script coverage only for text that needs it.
+    static SYMBOLS: OnceLock<Option<Font>> = OnceLock::new();
+    static CJK: OnceLock<Option<Font>> = OnceLock::new();
+    static KOREAN: OnceLock<Option<Font>> = OnceLock::new();
+    match ch {
+        '\u{3040}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' => {
+            CJK.get_or_init(|| load_font("msyh.ttc").or_else(|| load_font("YuGothR.ttc")))
+        }
+        '\u{ac00}'..='\u{d7af}' => KOREAN.get_or_init(|| load_font("malgun.ttf")),
+        _ => SYMBOLS.get_or_init(|| load_font("seguisym.ttf").or_else(|| load_font("arial.ttf"))),
+    }
+    .as_ref()
+}
+
+struct Pen(PathBuilder);
+impl PathSink for Pen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to(x, -y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to(x, -y);
+    }
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.0.quad_to(cx, -cy, x, -y);
+    }
+    fn curve_to(&mut self, cx: f32, cy: f32, dx: f32, dy: f32, x: f32, y: f32) {
+        self.0.cubic_to(cx, -cy, dx, -dy, x, -y);
+    }
+    fn close(&mut self) {
+        self.0.close();
+    }
+}
+
+struct Stamp {
+    x: i32,
+    y: i32,
+    alpha: Mask,
+}
+
+impl Stamp {
+    fn render(face: &ScalerFont, id: GlyphId, fraction: f32) -> Option<Self> {
+        let mut pen = Pen(PathBuilder::new());
+        face.outline(id)?.draw(DrawMemory::Scratch, &mut pen).ok()?;
+        let path = pen.0.finish()?;
+        let bounds = path.bounds();
+        let x = (bounds.left() + fraction).floor();
+        let y = bounds.top().floor();
+        let w = (bounds.right() + fraction).ceil() - x;
+        let h = bounds.bottom().ceil() - y;
+        if w > 256.0 || h > 256.0 {
+            return None;
+        }
+        let mut alpha = Mask::new(w as u32, h as u32)?;
+        alpha.fill_path(
+            &path,
+            FillRule::Winding,
+            true,
+            Transform::from_translate(fraction - x, -y),
+        );
+        Some(Self {
+            x: x as i32,
+            y: y as i32,
+            alpha,
+        })
+    }
+}
+
+// Character advances are cheap to query when editing. Masks are created only
+// for visible glyphs, at quarter-pixel horizontal positions. The cache holds
+// no text runs, URLs, or page titles.
+#[derive(Clone, Copy)]
+struct Advance {
+    width: f32,
+    glyph: GlyphId,
+    face: usize,
+}
+
+struct TextStyle {
+    faces: Vec<ScalerFont>,
+    fallback: HashMap<usize, usize>,
+    advances: HashMap<char, Advance>,
+    ppem: f32,
+    baseline: f32,
+}
+
+fn scaler(font: Font, ppem: f32) -> ScalerFont {
+    let options = HintOptions::interpreter()
+        .with_target(RasterTarget::Normal)
+        .with_symmetric_rendering(false)
+        .with_preserve_linear_metrics(true);
+    ScalerFont::hinted(font, ppem, options)
+}
+
+impl TextStyle {
+    fn new(size: f32, weight: u16, scale: f32) -> Option<Self> {
+        let font = primary_face(weight)?
+            .instance_builder()
+            .variations([("wght", f32::from(weight)), ("opsz", size)])
+            .build();
+        let ppem = size * scale;
+        let primary = scaler(font, ppem);
+        let baseline = primary.metrics().cap_height().unwrap_or(ppem * 0.7) * 0.5;
+        Some(Self {
+            faces: vec![primary],
+            fallback: HashMap::new(),
+            advances: HashMap::new(),
+            ppem,
+            baseline,
+        })
+    }
+
+    fn advance(&mut self, ch: char) -> Advance {
+        if self.advances.len() >= 2048 {
+            self.advances.clear();
+        }
+        *self.advances.entry(ch).or_insert_with(|| {
+            let mut face = 0;
+            let glyph = self.faces[0]
+                .font()
+                .charmap()
+                .map_unicode(ch)
+                .or_else(|| {
+                    let font = fallback_face(ch)?;
+                    let id = font.charmap().map_unicode(ch)?;
+                    face = *self
+                        .fallback
+                        .entry(std::ptr::from_ref(font) as usize)
+                        .or_insert_with(|| {
+                            let index = self.faces.len();
+                            self.faces.push(scaler(font.clone(), self.ppem));
+                            index
+                        });
+                    Some(id)
+                })
+                .unwrap_or_default();
+            Advance {
+                width: self.faces[face].linear_glyph_metrics().h_advance(glyph),
+                glyph,
+                face,
+            }
+        })
+    }
+
+    fn fit(&mut self, text: &str, max: f32) -> (usize, bool, f32) {
+        let ellipsis = self.advance('…').width;
+        let mut width = 0.0;
+        let mut end = (0, false, 0.0);
+        for (offset, ch) in text.char_indices() {
+            if width + ellipsis <= max {
+                end = (offset, true, width + ellipsis);
+            }
+            width += self.advance(ch).width;
+            if width > max + 0.001 {
+                return end;
+            }
+        }
+        (text.len(), false, width)
+    }
+}
+
+#[derive(Default)]
+struct TypeCache {
+    styles: HashMap<(u32, u16), Option<TextStyle>>,
+    glyphs: HashMap<(u32, u16, char, u8), Option<Stamp>>,
+    bytes: usize,
+    scale: f32,
+}
+
+impl TypeCache {
+    fn style(&mut self, size: f32, weight: u16, scale: f32) -> Option<&mut TextStyle> {
+        if self.scale.to_bits() != scale.to_bits() || self.styles.len() >= 32 {
+            self.styles.clear();
+            self.glyphs.clear();
+            self.bytes = 0;
+            self.scale = scale;
+        }
+        self.styles
+            .entry((size.to_bits(), weight))
+            .or_insert_with(|| TextStyle::new(size, weight, scale))
+            .as_mut()
+    }
+}
+
+thread_local! {
+    static TYPE: RefCell<TypeCache> = RefCell::new(TypeCache {scale:1.0,..TypeCache::default()});
+    static ICONS: RefCell<HashMap<(Icon,u32),Mask>> = RefCell::new(HashMap::new());
+}
+
+pub(crate) fn measure(text: &str, size: f32, weight: u16) -> f32 {
+    TYPE.with_borrow_mut(|cache| {
+        let scale = cache.scale;
+        let Some(style) = cache.style(size, weight, scale) else {
+            return 0.0;
+        };
+        text.chars().map(|ch| style.advance(ch).width).sum::<f32>() / scale
+    })
+}
+
+pub(crate) struct Canvas<'a> {
+    buf: &'a mut [u8],
+    width: u32,
+    height: u32,
+    scale: f32,
+    pub p: Palette,
+}
+
+fn paint(c: Color) -> Paint<'static> {
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(c.r, c.g, c.b, c.a);
+    paint
+}
+
+impl<'a> Canvas<'a> {
+    pub(crate) fn new(buf: &'a mut [u8], width: u32, height: u32, scale: f32, light: bool) -> Self {
+        Self {
+            buf,
+            width,
+            height,
+            scale: scale.max(0.1),
+            p: if light { LIGHT } else { DARK },
+        }
+    }
+
+    fn pixmap(&mut self) -> Option<PixmapMut<'_>> {
+        PixmapMut::from_bytes(self.buf, self.width, self.height)
+    }
+
+    pub(crate) fn rect(&mut self, r: UiRect, c: Color) {
+        let s = self.scale;
+        // Snap both edges so adjacent surfaces always share a device pixel boundary.
+        let Some(bounds) = Rect::from_ltrb(
+            (r.x * s).round(),
+            (r.y * s).round(),
+            ((r.x + r.w) * s).round(),
+            ((r.y + r.h) * s).round(),
+        ) else {
+            return;
+        };
+        if let Some(mut canvas) = self.pixmap() {
+            canvas.fill_rect(bounds, &paint(c), Transform::identity(), None);
+        }
+    }
+
+    pub(crate) fn round(&mut self, r: UiRect, radius: f32, c: Color) {
+        if r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        if radius <= 0.0 {
+            self.rect(r, c);
+            return;
+        }
+        let s = self.scale;
+        let mut builder = PathBuilder::new();
+        rounded(&mut builder, r.x, r.y, r.w, r.h, radius);
+        if let (Some(path), Some(mut canvas)) = (builder.finish(), self.pixmap()) {
+            canvas.fill_path(
+                &path,
+                &paint(c),
+                FillRule::Winding,
+                Transform::from_scale(s, s),
+                None,
+            );
+        }
+    }
+
+    fn blit(
+        &mut self,
+        alpha: &Mask,
+        left: i32,
+        top: i32,
+        color: Color,
+        clip: (i32, i32, i32, i32),
+    ) {
+        let (x0, y0, x1, y1) = clip;
+        let start = left.max(0).max(x0);
+        let end = (left + alpha.width() as i32).min(self.width as i32).min(x1);
+        if end <= start {
+            return;
+        }
+        let len = (end - start) as usize;
+        for y in top.max(0).max(y0)
+            ..(top + alpha.height() as i32)
+                .min(y1)
+                .min(self.height as i32)
+        {
+            let dst = (y as usize * self.width as usize + start as usize) * 4;
+            let src = (y - top) as usize * alpha.width() as usize + (start - left) as usize;
+            let Some(row) = self.buf.get_mut(dst..dst + len * 4) else {
+                return;
+            };
+            for (px, &coverage) in row.chunks_exact_mut(4).zip(&alpha.data()[src..src + len]) {
+                if coverage == 0 {
+                    continue;
+                }
+                let a = (u32::from(coverage) * u32::from(color.a) + 127) / 255;
+                for (channel, fg) in px.iter_mut().zip([color.r, color.g, color.b, 255]) {
+                    *channel =
+                        ((u32::from(fg) * a + u32::from(*channel) * (255 - a) + 127) / 255) as u8;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn text(&mut self, text: &str, r: UiRect, size: f32, weight: u16, c: Color) {
+        self.label(text, r, size, weight, c, false);
+    }
+
+    pub(crate) fn center(&mut self, text: &str, r: UiRect, size: f32, weight: u16, c: Color) {
+        self.label(text, r, size, weight, c, true);
+    }
+
+    pub(crate) fn measure(&self, text: &str, size: f32, weight: u16) -> f32 {
+        measure(text, size, weight)
+    }
+
+    fn label(&mut self, text: &str, r: UiRect, size: f32, weight: u16, c: Color, center: bool) {
+        if text.is_empty() || r.w <= 0.0 || r.h <= 0.0 || size <= 0.0 {
+            return;
+        }
+        let s = self.scale;
+        let clip = (
+            (r.x * s).floor() as i32,
+            (r.y * s).floor() as i32,
+            ((r.x + r.w) * s).ceil() as i32,
+            ((r.y + r.h) * s).ceil() as i32,
+        );
+        TYPE.with_borrow_mut(|cache| {
+            let key = (size.to_bits(), weight);
+            if cache.style(size, weight, s).is_none() {
+                return;
+            }
+            let Some(Some(style)) = cache.styles.get_mut(&key) else {
+                return;
+            };
+            let (len, elide, width) = style.fit(text, r.w * s);
+            let mut x = r.x * s + if center { (r.w * s - width) * 0.5 } else { 0.0 };
+            let baseline = ((r.y + r.h * 0.5) * s + style.baseline).round() as i32;
+            for ch in text[..len].chars().chain(elide.then_some('…')) {
+                let advance = style.advance(ch);
+                let q = (x * 4.0).round() as i32;
+                let fraction = q.rem_euclid(4) as u8;
+                if cache.bytes >= 1_048_576 || cache.glyphs.len() >= 4096 {
+                    cache.glyphs.clear();
+                    cache.bytes = 0;
+                }
+                let stamp = cache
+                    .glyphs
+                    .entry((key.0, weight, ch, fraction))
+                    .or_insert_with(|| {
+                        let stamp = Stamp::render(
+                            &style.faces[advance.face],
+                            advance.glyph,
+                            f32::from(fraction) * 0.25,
+                        )?;
+                        cache.bytes += stamp.alpha.data().len();
+                        Some(stamp)
+                    });
+                if let Some(stamp) = stamp {
+                    self.blit(
+                        &stamp.alpha,
+                        q.div_euclid(4) + stamp.x,
+                        baseline + stamp.y,
+                        c,
+                        clip,
+                    );
+                }
+                x += advance.width;
+            }
+        });
+    }
+
+    pub(crate) fn icon(&mut self, icon: Icon, r: UiRect, c: Color) {
+        let size = r.w.min(r.h).min(18.0);
+        let n = (size * self.scale).round().clamp(0.0, 256.0) as u32;
+        if n == 0 {
+            return;
+        }
+        let left = ((r.x + r.w * 0.5) * self.scale - n as f32 * 0.5).round() as i32;
+        let top = ((r.y + r.h * 0.5) * self.scale - n as f32 * 0.5).round() as i32;
+        ICONS.with_borrow_mut(|icons| {
+            if icons.len() >= 128 {
+                icons.clear();
+            }
+            if let std::collections::hash_map::Entry::Vacant(entry) = icons.entry((icon, n)) {
+                let Some(alpha) = icon_mask(icon, n) else {
+                    return;
+                };
+                entry.insert(alpha);
+            }
+            self.blit(
+                &icons[&(icon, n)],
+                left,
+                top,
+                c,
+                (0, 0, self.width as i32, self.height as i32),
+            );
+        });
+    }
+
+    /// A pair of folded violet ribbons, following the existing application icon.
+    pub(crate) fn mark(&mut self, r: UiRect) {
+        let p = self.p;
+        let size = r.w.min(r.h);
+        let x = r.x + (r.w - size) * 0.5;
+        let y = r.y + (r.h - size) * 0.5;
+        let s = size * self.scale / 20.0;
+        let transform = Transform::from_row(s, 0.0, 0.0, s, x * self.scale, y * self.scale);
+        if let Some(mut canvas) = self.pixmap() {
+            for (path, color) in [
+                (helix_stems(), rgb(0x8343f7)),
+                (
+                    helix_ribbon(),
+                    if p.bg == DARK.bg {
+                        p.accent
+                    } else {
+                        rgb(0x5022bd)
+                    },
+                ),
+            ] {
+                if let Some(path) = path.finish() {
+                    canvas.fill_path(&path, &paint(color), FillRule::Winding, transform, None);
+                }
+            }
+        }
+    }
+}
+
+fn rounded(b: &mut PathBuilder, x: f32, y: f32, w: f32, h: f32, radius: f32) {
+    let r = radius.min(w.min(h) * 0.5);
+    let k = r * 0.552_284_8;
+    let right = x + w;
+    let bottom = y + h;
+    b.move_to(x + r, y);
+    b.line_to(right - r, y);
+    b.cubic_to(right - r + k, y, right, y + r - k, right, y + r);
+    b.line_to(right, bottom - r);
+    b.cubic_to(
+        right,
+        bottom - r + k,
+        right - r + k,
+        bottom,
+        right - r,
+        bottom,
+    );
+    b.line_to(x + r, bottom);
+    b.cubic_to(x + r - k, bottom, x, bottom - r + k, x, bottom - r);
+    b.line_to(x, y + r);
+    b.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
+    b.close();
+}
+
+impl Canvas<'_> {
+    /// Browser-owned straight-alpha RGBA image, clipped and resampled for a tab slot.
+    pub(crate) fn image(&mut self, r: UiRect, width: u32, height: u32, rgba: &[u8]) {
+        let Some(count) = width.checked_mul(height).and_then(|n| n.checked_mul(4)) else {
+            return;
+        };
+        if count == 0 || count as usize > rgba.len() {
+            return;
+        }
+        let x = (r.x * self.scale).round() as i32;
+        let y = (r.y * self.scale).round() as i32;
+        let w = (r.w * self.scale).round() as i32;
+        let h = (r.h * self.scale).round() as i32;
+        for py in y.max(0)..(y + h).min(self.height as i32) {
+            for px in x.max(0)..(x + w).min(self.width as i32) {
+                let u = (((px - x) as f32 + 0.5) * width as f32 / w as f32 - 0.5)
+                    .clamp(0., (width - 1) as f32);
+                let v = (((py - y) as f32 + 0.5) * height as f32 / h as f32 - 0.5)
+                    .clamp(0., (height - 1) as f32);
+                let mut accum = [0.; 4];
+                for (iy, fy) in [
+                    (v.floor() as u32, 1. - v.fract()),
+                    (v.ceil() as u32, v.fract()),
+                ] {
+                    for (ix, fx) in [
+                        (u.floor() as u32, 1. - u.fract()),
+                        (u.ceil() as u32, u.fract()),
+                    ] {
+                        let j = ((iy * width + ix) * 4) as usize;
+                        let k = fx * fy * f32::from(rgba[j + 3]) / 255.;
+                        for i in 0..3 {
+                            accum[i] += k * f32::from(rgba[j + i]);
+                        }
+                        accum[3] += k * 255.;
+                    }
+                }
+                let i = (py as usize * self.width as usize + px as usize) * 4;
+                let remaining = 1. - accum[3] / 255.;
+                if let Some(pixel) = self.buf.get_mut(i..i + 4) {
+                    for (dst, a) in pixel.iter_mut().zip(accum) {
+                        *dst = (a + f32::from(*dst) * remaining).round() as u8;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Icon {
+    Back,
+    Forward,
+    Reload,
+    Stop,
+    Plus,
+    Close,
+    Minimize,
+    Maximize,
+    Restore,
+    Bookmark,
+    StarFilled,
+    Shield,
+    Menu,
+    Lock,
+    Info,
+    Private,
+    Search,
+    ZoomIn,
+    ZoomOut,
+    Download,
+    History,
+    Settings,
+    Globe,
+    ChevronRight,
+    ChevronLeft,
+    ChevronDown,
+    Check,
+    Window,
+    Pin,
+    Copy,
+    Trash,
+    Folder,
+    Tab,
+    More,
+    Alert,
+    Helix,
+}
+
+fn line(b: &mut PathBuilder, pts: &[(f32, f32)]) {
+    let Some((&(x, y), rest)) = pts.split_first() else {
+        return;
+    };
+    b.move_to(x, y);
+    for &(x, y) in rest {
+        b.line_to(x, y);
+    }
+}
+
+fn helix_stems() -> PathBuilder {
+    let mut b = PathBuilder::new();
+    for x in [2., 13.] {
+        line(&mut b, &[(x, 19.), (x, 5.)]);
+        b.quad_to(x, 4., x + 1., 3.4);
+        b.line_to(x + 5., 1.);
+        b.line_to(x + 5., 15.);
+        b.quad_to(x + 5., 16., x + 4., 16.6);
+        b.close();
+    }
+    b
+}
+
+fn helix_ribbon() -> PathBuilder {
+    let mut b = PathBuilder::new();
+    b.move_to(2., 15.5);
+    b.cubic_to(2., 3., 18., 12., 18., 3.5);
+    b.line_to(18., 5.);
+    b.cubic_to(18., 17., 2., 8., 2., 16.5);
+    b.close();
+    b
+}
+
+// Icons share a 20-unit view box, rounded terminals and joins. Cache coverage
+// independently of tint so hover/selection never rebuilds vector outlines.
+fn icon_mask(icon: Icon, n: u32) -> Option<Mask> {
+    let mut b = PathBuilder::new();
+    let s = n as f32 / 20.;
+    let mut alpha = Mask::new(n, n)?;
+    let transform = Transform::from_scale(s, s);
+    match icon {
+        Icon::Back | Icon::Forward => {
+            let (a, z) = if icon == Icon::Back {
+                (2., 18.)
+            } else {
+                (18., 2.)
+            };
+            line(&mut b, &[(10., 2.5), (a, 10.), (10., 17.5)]);
+            line(&mut b, &[(a, 10.), (z, 10.)]);
+        }
+        Icon::Reload => {
+            b.move_to(17.5, 7.);
+            b.cubic_to(14., -1.4, 2., 1., 2., 10.);
+            b.cubic_to(2., 19.3, 14.8, 20.8, 17.6, 12.);
+            line(&mut b, &[(17.5, 2.), (17.5, 7.), (12.5, 7.)]);
+        }
+        Icon::Close | Icon::Stop => {
+            line(&mut b, &[(4., 4.), (16., 16.)]);
+            line(&mut b, &[(4., 16.), (16., 4.)]);
+        }
+        Icon::Plus => {
+            line(&mut b, &[(10., 2.5), (10., 17.5)]);
+            line(&mut b, &[(2.5, 10.), (17.5, 10.)]);
+        }
+        Icon::Minimize => line(&mut b, &[(4., 10.), (16., 10.)]),
+        Icon::Maximize => rounded(&mut b, 4., 4., 12., 12., 1.),
+        Icon::Restore | Icon::Copy => {
+            rounded(&mut b, 3., 6.5, 10.5, 10.5, 1.5);
+            line(
+                &mut b,
+                &[(6.5, 6.), (6.5, 3.), (17., 3.), (17., 13.5), (14., 13.5)],
+            );
+        }
+        Icon::Bookmark | Icon::StarFilled => {
+            line(
+                &mut b,
+                &[
+                    (10., 1.6),
+                    (12.65, 7.2),
+                    (18.7, 8.),
+                    (14.2, 12.3),
+                    (15.4, 18.4),
+                    (10., 15.4),
+                    (4.6, 18.4),
+                    (5.8, 12.3),
+                    (1.3, 8.),
+                    (7.35, 7.2),
+                ],
+            );
+            b.close();
+        }
+        Icon::Shield => {
+            line(&mut b, &[(10., 1.5), (17.5, 4.), (17.5, 8.5)]);
+            b.cubic_to(17.5, 13., 14.8, 16.6, 10., 18.8);
+            b.cubic_to(5.2, 16.6, 2.5, 13., 2.5, 8.5);
+            b.line_to(2.5, 4.);
+            b.close();
+            line(&mut b, &[(6.7, 9.5), (9.1, 12.), (13.6, 7.4)]);
+        }
+        Icon::Menu => {
+            for y in [4.5, 10., 15.5] {
+                line(&mut b, &[(2.5, y), (17.5, y)]);
+            }
+        }
+        Icon::Lock => {
+            rounded(&mut b, 3.5, 8., 13., 10., 2.4);
+            line(&mut b, &[(6., 8.), (6., 6.)]);
+            b.cubic_to(6., 0., 14., 0., 14., 6.);
+            b.line_to(14., 8.);
+            line(&mut b, &[(10., 12.), (10., 14.)]);
+        }
+        Icon::Info | Icon::Alert => {
+            b.push_circle(10., 10., 8.);
+            let (a, z) = if icon == Icon::Info {
+                (6., 14.)
+            } else {
+                (14., 6.)
+            };
+            line(&mut b, &[(10., a), (10., a + 0.2)]);
+            line(&mut b, &[(10., 9.5), (10., z)]);
+        }
+        Icon::Private => {
+            line(&mut b, &[(1.5, 9.), (18.5, 9.)]);
+            line(
+                &mut b,
+                &[(4.5, 9.), (6.5, 3.), (10., 4.), (13.5, 3.), (15.5, 9.)],
+            );
+            b.push_circle(5.5, 14.5, 3.);
+            b.push_circle(14.5, 14.5, 3.);
+            line(&mut b, &[(8.5, 14.), (11.5, 14.)]);
+        }
+        Icon::Search | Icon::ZoomIn | Icon::ZoomOut => {
+            b.push_circle(8.5, 8.5, 6.5);
+            line(&mut b, &[(13.5, 13.5), (18., 18.)]);
+            if icon != Icon::Search {
+                line(&mut b, &[(5.5, 8.5), (11.5, 8.5)]);
+            }
+            if icon == Icon::ZoomIn {
+                line(&mut b, &[(8.5, 5.5), (8.5, 11.5)]);
+            }
+        }
+        Icon::Download => {
+            line(&mut b, &[(10., 2.), (10., 13.)]);
+            line(&mut b, &[(5.5, 8.5), (10., 13.), (14.5, 8.5)]);
+            line(&mut b, &[(2., 13.), (2., 17.5), (18., 17.5), (18., 13.)]);
+        }
+        Icon::History => {
+            b.move_to(2., 7.);
+            b.cubic_to(5.3, -1.5, 18., 1., 18., 10.);
+            b.cubic_to(18., 19., 5., 21., 2.2, 12.5);
+            line(&mut b, &[(2., 2.), (2., 7.), (7., 7.)]);
+            line(&mut b, &[(10., 5.5), (10., 10.), (13.5, 12.5)]);
+        }
+        Icon::Settings => {
+            b.push_circle(10., 10., 3.);
+            for i in 0..8 {
+                let a = std::f32::consts::FRAC_PI_4 * i as f32;
+                for (d, r) in [(-0.27, 6.8), (-0.14, 8.75), (0.14, 8.75), (0.27, 6.8)] {
+                    let x = 10. + (a + d).cos() * r;
+                    let y = 10. + (a + d).sin() * r;
+                    if i == 0 && d < -0.2 {
+                        b.move_to(x, y);
+                    } else {
+                        b.line_to(x, y);
+                    }
+                }
+            }
+            b.close();
+        }
+        Icon::Globe => {
+            b.push_circle(10., 10., 8.4);
+            b.push_oval(Rect::from_xywh(6.4, 1.6, 7.2, 16.8)?);
+            line(&mut b, &[(1.6, 10.), (18.4, 10.)]);
+        }
+        Icon::ChevronLeft => line(&mut b, &[(13., 4.), (7., 10.), (13., 16.)]),
+        Icon::ChevronRight => line(&mut b, &[(7., 4.), (13., 10.), (7., 16.)]),
+        Icon::ChevronDown => line(&mut b, &[(4., 7.), (10., 13.), (16., 7.)]),
+        Icon::Check => line(&mut b, &[(2.5, 10.), (7.9, 15.4), (17.5, 5.5)]),
+        Icon::Window | Icon::Tab => {
+            rounded(&mut b, 1.5, 3., 17., 14., 2.);
+            if icon == Icon::Window {
+                line(&mut b, &[(2., 7.), (18., 7.)]);
+            } else {
+                line(&mut b, &[(6.5, 10.), (13.5, 10.)]);
+                line(&mut b, &[(10., 6.5), (10., 13.5)]);
+            }
+        }
+        Icon::Pin => {
+            line(
+                &mut b,
+                &[
+                    (7., 6.),
+                    (14., 13.),
+                    (14., 10.),
+                    (18., 6.),
+                    (14., 2.),
+                    (10., 6.),
+                ],
+            );
+            b.close();
+            line(&mut b, &[(10.5, 9.5), (2.5, 17.5)]);
+        }
+        Icon::Trash => {
+            line(&mut b, &[(2., 5.), (18., 5.)]);
+            line(&mut b, &[(7., 5.), (7., 2.), (13., 2.), (13., 5.)]);
+            line(&mut b, &[(4., 5.), (5., 18.), (15., 18.), (16., 5.)]);
+            for x in [8., 12.] {
+                line(&mut b, &[(x, 8.), (x, 15.)]);
+            }
+        }
+        Icon::Folder => {
+            line(
+                &mut b,
+                &[
+                    (1.5, 4.),
+                    (7.5, 4.),
+                    (10., 6.5),
+                    (18.5, 6.5),
+                    (18.5, 17.),
+                    (1.5, 17.),
+                ],
+            );
+            b.close();
+        }
+        Icon::More => {
+            for x in [3.5, 10., 16.5] {
+                b.push_circle(x, 10., 1.5);
+            }
+        }
+        Icon::Helix => {
+            b = helix_stems();
+            alpha.fill_path(
+                &helix_ribbon().finish()?,
+                FillRule::Winding,
+                true,
+                transform,
+            );
+        }
+    }
+    let mut path = b.finish()?;
+    if !matches!(icon, Icon::More | Icon::StarFilled | Icon::Helix) {
+        let stroke = Stroke {
+            width: if matches!(icon, Icon::Minimize | Icon::Maximize | Icon::Restore) {
+                1.45
+            } else {
+                1.8
+            },
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Stroke::default()
+        };
+        path = path.stroke(&stroke, s)?;
+    }
+    alpha.fill_path(&path, FillRule::Winding, true, transform);
+    Some(alpha)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chrome_foreground_contrast() {
+        fn luminance(c: Color) -> f32 {
+            let linear = |n: u8| {
+                let v = f32::from(n) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            linear(c.r) * 0.2126 + linear(c.g) * 0.7152 + linear(c.b) * 0.0722
+        }
+        for p in [DARK, LIGHT] {
+            for (fg, bg) in [
+                (p.text, p.bar),
+                (p.secondary, p.bar),
+                (p.muted, p.bar),
+                (p.accent, p.bar),
+                (p.accent, p.selected),
+                (p.text, p.elevated),
+                (p.secondary, p.field),
+                (p.text, p.hover),
+            ] {
+                let a = luminance(fg) + 0.05;
+                let b = luminance(bg) + 0.05;
+                assert!(a.max(b) / a.min(b) >= 4.5, "{fg:?} over {bg:?}");
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_ui_font_order_and_advances() {
+        let normal = primary_face(REGULAR).expect("Windows UI fonts required");
+        let first = choose_face(REGULAR, load_font).expect("primary typeface");
+        assert_eq!(normal.num_glyphs(), first.num_glyphs());
+        let mut attempts = Vec::new();
+        let found = choose_face(REGULAR, |name| {
+            attempts.push(name.to_owned());
+            (name == "arial.ttf").then(|| load_font(name)).flatten()
+        });
+        assert!(found.is_some());
+        assert_eq!(attempts, ["SegUIVar.ttf", "segoeui.ttf", "arial.ttf"]);
+        assert!(measure("WWW", TAB_TEXT, REGULAR) > 2. * measure("iii", TAB_TEXT, REGULAR));
+        for ch in "Tiếng Việt…".chars() {
+            assert!(normal.charmap().map_unicode(ch).is_some());
+        }
+    }
+
+    #[test]
+    fn labels_are_clipped_and_proportional_at_monitor_scales() {
+        for scale in [1., 1.25, 1.5] {
+            let mut data = vec![0; 180 * 48 * 4];
+            let mut canvas = Canvas::new(&mut data, 180, 48, scale, false);
+            let before = canvas.measure("Helix", TAB_TEXT, SEMIBOLD);
+            canvas.text(
+                "Helix – Trình duyệt — A long title",
+                UiRect::new(4., 2., 77., 24.),
+                TAB_TEXT,
+                SEMIBOLD,
+                DARK.text,
+            );
+            let after = canvas.measure("Helix", TAB_TEXT, SEMIBOLD);
+            assert!((before - after).abs() < 0.05);
+            assert!(data.iter().filter(|&&v| v > 0).count() > 120);
+            let max = (81. * scale).ceil() as usize;
+            assert!(data
+                .chunks_exact(180 * 4)
+                .all(|row| row[max * 4..].iter().all(|&n| n == 0)));
+        }
+    }
+
+    #[test]
+    fn icon_masks_have_coverage() {
+        for icon in [
+            Icon::Back,
+            Icon::Forward,
+            Icon::Reload,
+            Icon::Stop,
+            Icon::Plus,
+            Icon::Close,
+            Icon::Minimize,
+            Icon::Maximize,
+            Icon::Restore,
+            Icon::Bookmark,
+            Icon::StarFilled,
+            Icon::Shield,
+            Icon::Menu,
+            Icon::Lock,
+            Icon::Info,
+            Icon::Private,
+            Icon::Search,
+            Icon::ZoomIn,
+            Icon::ZoomOut,
+            Icon::Download,
+            Icon::History,
+            Icon::Settings,
+            Icon::Globe,
+            Icon::ChevronRight,
+            Icon::ChevronLeft,
+            Icon::ChevronDown,
+            Icon::Check,
+            Icon::Window,
+            Icon::Pin,
+            Icon::Copy,
+            Icon::Trash,
+            Icon::Folder,
+            Icon::Tab,
+            Icon::More,
+            Icon::Alert,
+            Icon::Helix,
+        ] {
+            for n in [18, 23, 27] {
+                let mask = icon_mask(icon, n).expect("valid vector path");
+                assert!(
+                    mask.data().iter().filter(|&&a| a > 128).count() > 8,
+                    "{icon:?} at {n}"
+                );
+            }
+        }
+    }
+}

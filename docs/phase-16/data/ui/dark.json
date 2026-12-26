@@ -1,0 +1,26 @@
+{
+  "case": "dark",
+  "private_mode": false,
+  "tab_count": 1,
+  "window_ms": 583.2,
+  "dpi": 120,
+  "private_B": 253628416,
+  "working_set_B": 136343552,
+  "sampled_s": 0.701,
+  "messages": 1,
+  "cpu_single_core_pct": 0.0,
+  "title": "Tools for teams \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 3.59,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "8dc888eecc3c744f6f646c7e0c4f6acb58bd85c7ad8c2e38e4ab2e000b022a90",
+  "viewport_sub_scanlines_sha256": "9fcc99429bf0c7091a9dcd0003e1c89305098ba1af1e4a031a3b359ad0cf5fc6",
+  "tabs_at_exit": [
+    "tab-1"
+  ],
+  "checks": {},
+  "exe_sha256": "e0339832c6976bb1dff45c1895d103984555f0c79a69d68ce70bd567df1f7a78"
+}

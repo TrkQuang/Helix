@@ -1,0 +1,37 @@
+{
+  "case": "switch",
+  "private_mode": false,
+  "tab_count": 5,
+  "window_ms": 609.4,
+  "dpi": 120,
+  "tab_to_title_ms": [
+    2.98,
+    13.39,
+    2.35
+  ],
+  "private_B": 275824640,
+  "working_set_B": 137588736,
+  "sampled_s": 0.72,
+  "messages": 10,
+  "cpu_single_core_pct": 6.51,
+  "title": "Field notes \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 3.57,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "d71b06b52891dd7802337f2bf7262bd4248fca738602df628b92cce28a35846b",
+  "viewport_sub_scanlines_sha256": "570e47ba6c2b1225509ecf8793542c48d23f8bcc721bdd8bbeab9a62626e112f",
+  "tabs_at_exit": [
+    "tab-1",
+    "tab-2",
+    "tab-3",
+    "tab-4",
+    "tab-5"
+  ],
+  "checks": {
+    "switch": true
+  },
+  "exe_sha256": "e0339832c6976bb1dff45c1895d103984555f0c79a69d68ce70bd567df1f7a78"
+}

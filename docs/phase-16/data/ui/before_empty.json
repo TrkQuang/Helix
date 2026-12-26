@@ -1,0 +1,21 @@
+{
+  "case": "empty",
+  "private_mode": false,
+  "tab_count": 1,
+  "window_ms": 2114.5,
+  "dpi": 120,
+  "private_B": 190513152,
+  "working_set_B": 134692864,
+  "sampled_s": 0.7,
+  "messages": 0,
+  "cpu_single_core_pct": 64.69,
+  "title": "Th\u1ebb m\u1edbi \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 5.1,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "fc6fa112c3ba5686349c2cb77c137d51fbc083a13159e463b6a1d69cac81ccf7",
+  "viewport_sub_scanlines_sha256": "16ccccb167458037a24411951c981beec11c781a7ca33b7b440de1c783e05c06"
+}

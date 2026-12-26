@@ -1,5 +1,43 @@
 # Kết quả Kiểm thử Toàn diện Phase 16 (`PHASE-16-TEST-RESULTS`) — Helix Browser
 
+## Gói bổ sung giao diện Windows · 26/12/2026
+
+**84/84 PASS**, không bỏ qua bài nào trong bộ hồi quy đã chọn. [Nhật ký lệnh và kết quả](data/ui/tests.txt) ghi từng tên bài. [Build Release](data/ui/build.txt) dùng MSVC 1.99.1, vcvars64 của VS 2022 Build Tools, LLVM và hai job trong workspace riêng của shell. Cargo chạy tuần tự, các bài kiểm thử dùng `--test-threads=1`. Cả `cargo fmt --check` và kiểm tra riêng `src/window_ui.rs` đạt. Bảy cảnh báo hiện có từ bản vá servo-net vẫn còn.
+
+| Nhóm | Đạt | Phạm vi |
+|---|---:|---|
+| Thư viện shell | 24 | Tương phản, hình học, phông Windows, cắt chữ, biểu tượng, thanh địa chỉ và tab mới. |
+| phase15_browser_runtime | 13 | Hành vi trình duyệt và lưu dữ liệu. |
+| phase16_cli_profile | 11 | CLI, hồ sơ, riêng tư và phiên. |
+| [phase16_native_ui](../../crates/helix-servo-shell/tests/phase16_native_ui.rs) | 8 | Lưu chủ đề, cấu hình cũ, hồ sơ riêng tư, Ctrl+L/K, tràn tab và khôi phục, hit test, giao diện ở ba hệ số DPI, trạng thái tải và sự cố. |
+| phase16_shields_ui và phase16_shields_integration | 6 + 4 | Alt+S, trạng thái bảo vệ, bật tắt và bộ lọc. |
+| phase16_security_regression | 8 | Hồi quy các ràng buộc bảo mật hiện có. |
+| phase16_memory_perf và phase16_media_mse | 5 + 4 | Bộ nhớ, mã hóa, vòng đời media và khôi phục. |
+| phase16_web_compat | 1 | Chạy thử API và hồ sơ tạm trên AppContainer. Các API được ghi nhận là chưa hỗ trợ vẫn giữ phân loại riêng. |
+
+Lần đầu chạy thư viện có 23/24 bài đạt. Bài `ntp_renders_helix_hero_logo` đếm được 2.389 điểm ảnh so với ngưỡng 3.000. Sau khi bổ sung nền biểu tượng trên trang tab mới, bài cũ đạt mà không hạ ngưỡng. Bộ Rust chạy với cấu hình test. Kiểm tra giao diện và ba soak chạy trên bản Release.
+
+### Kiểm tra trực tiếp
+
+- [Bộ ảnh](screenshots/ui/index.html) gồm 45 ảnh mới và 11 ảnh nền. Đã đối chiếu hash của 56 PNG với bản ghi JSON. 39 điều kiện tự động trên các ca Release đạt. Một số ảnh chỉ được đối chiếu bằng mắt và trạng thái thoát, không có điều kiện riêng trong JSON. [Bảng 16 tiêu chí](PHASE-16-UI-UX-REPORT.md) phân biệt kiểm tra vật lý với kiểm tra lớp vẽ.
+- [Idle](data/ui/soak_idle_180s.txt), [1080p](data/ui/soak_media_1080p_180s.txt) và [mixed](data/ui/soak_mixed_180s.txt) đều đặt **180 giây**, kết thúc mã 0, không timeout. Loại lượt idle bị tương tác ngoài kịch bản và chạy lại đủ 180 giây. Chất lượng phát còn hạn chế như [báo cáo đo](PHASE-16-MEMORY-BENCHMARK.md).
+- **NOT_TESTED** cho bộ hồi quy toàn repository, đóng gói, độc lập trên máy sạch, trình đọc màn hình và hệ điều hành thực ở DPI 100% và 150% trong lần bổ sung này.
+
+### Chạy lại
+
+Lưu bản cũ làm `crates/helix-servo-shell/target/ui-baseline.exe` trước khi build nếu cần so sánh. Dùng môi trường MSVC ghi trong [build.txt](data/ui/build.txt). Chạy build và lệnh test trong [tests.txt](data/ui/tests.txt) tại workspace shell. Từ thư mục gốc, chạy từng lệnh dưới đây riêng rẽ. Các lệnh ghi lại bằng chứng trong thư mục UI.
+
+```powershell
+python tools/phase16_ui_qa.py --baseline --only empty website focused autocomplete shields dpi switch resize viewport timings
+python tools/phase16_ui_qa.py
+python tools/phase16_ui_qa.py --only timings
+python tools/phase16_ui_qa.py --baseline --only https
+python tools/phase16_ui_qa.py --only https
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/phase16_bench_soak.ps1 -UiSoaksOnly -SoakSecs 180
+```
+
+Hai lệnh HTTPS dùng example.org và cần mạng. Soak sử dụng thêm `media_benchmark.exe` Release có sẵn với hash trong build.txt. Các bảng bên dưới phản ánh lần kiểm thử trước gói UI.
+
 - **Nhánh:** `feature/phase-16-compatibility-release` (gốc `279c9b2`)
 - **Ngày tổng hợp:** `2026-12-26`
 - **Nguồn dữ liệu gốc:**

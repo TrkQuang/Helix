@@ -1,5 +1,18 @@
 # Kiến trúc Phase 16 & Đánh giá Nâng cấp Động cơ Servo (`PHASE-16-ARCHITECTURE`) — Helix Browser
 
+## Bổ sung UI/UX trên nền `88f7506`
+
+`chrome.rs` giữ trạng thái giao diện và hợp đồng `ChromeHitTarget` / `ChromeAction`. Các mô-đun trong [chrome/](../../crates/helix-servo-shell/src/chrome/) dùng chung hình học logic cho vẽ và nhấp. `window_ui.rs` chuyển lệnh sang `ServoShell`, `TabRegistry`, `UserProfileStore` và dịch vụ Shields. Các lệnh menu ngữ cảnh dùng ID tab ổn định. Thứ tự tab và ranh giới nhóm ghim do registry quản lý. Trạng thái ghim có hiệu lực trong phiên.
+
+- `design.rs` dùng phông Windows qua `skrifa` và mặt nạ khử răng cưa qua `tiny-skia`. Cả hai phiên bản đã có trong lockfile. Thao tác clipboard trên Windows dùng `clipboard-win` và `error-code`.
+- `surface.rs` vẽ dải giao diện cao 82 px logic khi không có thanh tùy chọn. Phần nội dung bắt đầu ở cùng tọa độ làm tròn với bộ định tuyến chuột. Bảng nổi dùng cùng một kết cấu GL với thanh điều hướng. Nhánh CPU chép lại vùng bảng sau khi ghép nội dung. Tab mới xử lý hoàn toàn bởi Helix.
+- Khi thay đổi kích thước, presenter chỉ đổi bề mặt cửa sổ. `ServoShell::resize_content` gọi `WebView::resize` trên một view dùng chung ngữ cảnh. [Painter](../../crates/helix-servo-shell/patches/servo-paint-0.9.0/painter.rs) cập nhật mọi viewport gắn vào ngữ cảnh, gửi thông báo và yêu cầu vẽ lại. Đổi kích thước bề mặt trước sẽ làm phép so sánh kích thước trong Painter trả về sớm. Khi chưa có view, shell tự cập nhật bề mặt.
+- Ô địa chỉ chỉ dùng dữ liệu cục bộ trước Enter. Chức năng tìm trong trang gửi truy vấn đã mã hóa tới [find.js](../../crates/helix-servo-shell/src/find.js) theo thao tác người dùng, dùng Selection và Range, không chèn kiểu hay nút DOM. Kết quả bất đồng bộ thay thế yêu cầu cũ.
+- Cửa sổ thường thứ hai chạy trong tiến trình con với hồ sơ riêng để tránh ghi đè phiên. Cửa sổ riêng tư khởi tạo cấu hình riêng trong bộ nhớ. Menu tải xuống hiển thị bản ghi hiện có. Backend tải tệp của Servo vẫn chưa được nối.
+
+Xem [hệ thống thiết kế](PHASE-16-DESIGN-SYSTEM.md) và [kiểm thử ứng dụng](PHASE-16-UI-UX-REPORT.md). Nội dung kiến trúc bên dưới giữ lại mốc Phase 16 trước gói UI.
+
+
 - **Gói công việc:** WP A (`servo-research`) — Phase 16
 - **Nhánh:** `feature/phase-16-compatibility-release` (gốc `279c9b2`)
 - **Ngày đánh giá:** `2026-12-26`

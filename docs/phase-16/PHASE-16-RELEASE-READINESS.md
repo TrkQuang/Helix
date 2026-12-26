@@ -1,5 +1,12 @@
 # Đánh giá Sẵn sàng Phát hành Phase 16 (`PHASE-16-RELEASE-READINESS`) — Helix Browser
 
+## Gói bổ sung giao diện Windows
+
+**Chỉ dùng đánh giá nội bộ.** Bản dựng giao diện nằm ở `crates/helix-servo-shell/target/release/helix-servo.exe`. Các số đo, ảnh và giới hạn kiểm thử có trong [báo cáo UI/UX](PHASE-16-UI-UX-REPORT.md). Kho lưu trữ portable trong `dist/` và bảng hash đóng gói bên dưới thuộc lần phát hành thử trước, không đại diện cho giao diện mới. Chưa đóng gói lại, ký số hoặc xác minh trên máy sạch.
+
+Cần kiểm tra trình đọc màn hình, chuyển màn hình khác DPI và các hệ chữ phức tạp trước khi mở rộng phạm vi sử dụng. Phải rà lại thông báo bên thứ ba cho hai gói mới trong lockfile là `clipboard-win` và `error-code` khi đóng gói. Năm mục MEDIUM của phần lõi và Shields vẫn thuộc danh sách tồn đọng. Kết luận Public Beta/GA vẫn là **NO-GO**.
+
+
 - **Nhánh:** `feature/phase-16-compatibility-release` (gốc `279c9b2`, 5 commit cục bộ Wave 1: `997c3bf`, `e588da9`, `02c3f6e`, `e1ef184`, `364143f`)
 - **Ngày tổng hợp:** `2026-12-26`
 - **Kết luận phát hành:** **SẴN SÀNG PHÁT HÀNH THỬ NGHIỆM PORTABLE (`PREVIEW / ALPHA PORTABLE`) — CHƯA SẴN SÀNG `GA` / NGƯỜI DÙNG PHỔ THÔNG**

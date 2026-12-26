@@ -1,5 +1,55 @@
 # Benchmark Bộ nhớ Phase 16 & So sánh Công bằng với Brave (`PHASE-16-MEMORY-BENCHMARK`) — Helix Browser
 
+## Gói bổ sung UI/UX Windows · 26/12/2026
+
+**CONDITIONAL PASS**. [Bản dựng](data/ui/build.txt) tăng từ 118.417.408 B lên 119.005.696 B, thêm 574,5 KiB. Phép đo dưới đây so sánh hai tệp thực thi Helix trên cùng máy, giữ nguyên số liệu Brave lịch sử ở phần sau. Các cột bộ nhớ dùng MiB (1.048.576 B).
+
+### Chi phí trong tiến trình trình duyệt
+
+[Chương trình đo](../../tools/phase16_ui_qa.py) dùng GetProcessMemoryInfo và GetProcessTimes trên tiến trình cửa sổ, loại các tiến trình con khỏi bảng này. Mỗi hàng dùng hồ sơ tạm, cửa sổ 1.400 × 850 ở DPI 125%. Bộ nhớ gồm cả Servo trong tiến trình trình duyệt. Chênh lệch giữa các lần mở cho biết chi phí quan sát được, không tách được riêng heap của giao diện.
+
+| Trạng thái | Private trước | Private sau | Working set trước | Working set sau |
+|---|---:|---:|---:|---:|
+| [Tab mới trước](data/ui/before_empty.json) và [sau](data/ui/empty.json) | 181,69 | 169,22 | 128,45 | 122,50 |
+| [Một trang trước](data/ui/before_website.json) và [sau](data/ui/website.json) | 249,77 | 245,09 | 125,97 | 127,76 |
+| [Chọn URL trước](data/ui/before_focused.json) và [sau](data/ui/focused.json) | 250,08 | 246,83 | 124,75 | 133,54 |
+| [Mở Shields trước](data/ui/before_shields.json) và [sau](data/ui/shields.json) | 263,15 | 259,39 | 105,54 | 141,90 |
+| [Menu chính](data/ui/menu.json) | — | 261,62 | — | 142,79 |
+| [Mười tab](data/ui/ten.json) | — | 256,93 | — | 132,51 |
+
+Tab mới [trước](data/ui/before_empty.txt) vẽ 400 khung trong 3,43 s. Bản [sau](data/ui/empty.txt) vẽ 2 khung trong 3,41 s nhờ tiêu thụ cờ yêu cầu vẽ lại. Mẫu CPU 0,70 s tương ứng 64,69% và 0% của một lõi. Trên trang tĩnh, cùng kiểu lấy mẫu cho 0% và 2,23%. Độ phân giải thời gian CPU và việc Windows thu hồi các trang bộ nhớ làm các mẫu ngắn dao động. Working set tăng ở một số trạng thái, rõ nhất khi mở Shields. Chưa thể kết luận mọi trạng thái đều giảm bộ nhớ hay CPU.
+
+### Độ trễ và tải khi rảnh
+
+Trong lần đo năm tab có 4,001 s nghỉ, CPU một lõi giảm từ 0,78% xuống 0,39%, Private từ 257,21 xuống 251,32 MiB và working set từ 125,19 lên 126,85 MiB. Xem JSON [trước](data/ui/before_timings.json), [sau](data/ui/timings.json) và [nhật ký từng lần trình bày](data/ui/timings.txt).
+
+| Phép đo, đơn vị ms | n | Trung vị | P95 | Lớn nhất |
+|---|---:|---:|---:|---:|
+| Bản nền, nhấp tab → đổi tiêu đề cửa sổ | 20 | 2,805 | 5,220 | 5,370 |
+| Bản mới, nhấp tab → đổi tiêu đề cửa sổ | 20 | 4,095 | 5,520 | 12,650 |
+| Chuyển tab → trình bày | 20 | 10,204 | 16,603 | 22,865 |
+| Mở menu → trình bày | 10 | 5,662 | 7,167 | 7,167 |
+| Sự kiện phím ở ô địa chỉ → trình bày | 20 | 2,760 | 5,140 | 8,584 |
+| Đổi kích thước → trình bày | 10 | 10,907 | 13,777 | 13,777 |
+
+Hai dòng đầu đo từ lúc gửi sự kiện chuột đến lúc thấy tiêu đề mới qua Win32. Trung vị tăng 1,29 ms. Các dòng còn lại dùng `HELIX_UI_TIMINGS=1` trên bản mới, đo từ lúc shell xử lý sự kiện đến sau khi gọi hàm trình bày khung, loại sự kiện resize khởi động. Lấy P95 theo hạng làm tròn lên. Các số này không đo thời điểm màn hình phát sáng hay lúc trang web hoàn tất tải. Trường địa chỉ đo phản hồi phím, thời gian chờ gộp gợi ý 85 ms tính riêng. Số mẫu còn nhỏ, chưa đủ đánh giá độ trễ dài hạn.
+
+### Ba phép đo 180 giây
+
+[Script](../../tools/phase16_bench_soak.ps1) chạy với `-UiSoaksOnly -SoakSecs 180`. Năm trang cục bộ dùng nhiều origin. Dữ liệu browser và mixed cộng toàn cây tiến trình, dữ liệu 1080p lấy từ tiến trình media. Cả ba giữ nguyên mốc 180 giây. Thời gian lấy mẫu thực có sai số do bộ hẹn giờ và thời gian khởi động, dừng nằm ngoài khoảng đo.
+
+| Kịch bản | Private đầu → cuối | Đỉnh Private | Working set đầu → cuối | Kết quả |
+|---|---:|---:|---:|---|
+| [Nhàn rỗi](data/ui/soak_idle_180s.txt) | 359,27 → 287,77 | 359,27 | 340,62 → 259,88 | 5 tab, 6 tiến trình. CPU tại mốc 60, 120, 180 s lần lượt 1,1%, 0,6% và 0,7%. |
+| [1080p](data/ui/soak_media_1080p_180s.txt) | 4,03 → 223,85 | 231,02 | 63,74 → 139,98 | 36 vòng, PID ổn định, 0 lỗi. |
+| [Hỗn hợp](data/ui/soak_mixed_180s.txt) | 415,24 → 354,76 | 415,24 | 445,01 → 353,97 | 6 tab, 33 thông điệp, 95 khung media trình bày qua GPU. |
+
+Lượt idle đầu đã bị loại do phát sinh một tab ngoài kịch bản và hoạt động media. Lượt đo lại đặt cửa sổ thử ở mép màn hình và chạy đủ thời lượng với cùng năm URL thử. Số liệu mixed phản ánh tình huống video 480p của script, không chứng minh video được phát liên tục trong cả ba phút.
+
+[Trước gói UI](data/soak_media_1080p_180s.txt), vòng 1080p ghi nhận 3.369 khung bỏ, 8 lần thiếu dữ liệu và P95 độ lệch 956,1 ms. Bản mới ghi nhận 5.250 khung giải mã, 3.048 khung bỏ, 7 lần thiếu dữ liệu, P95 942,5 ms và cực đại 1.412,7 ms. Tiến trình ổn định, chất lượng phát vẫn chưa đạt. Private 1080p ban đầu đo trước khi cấp phát bộ giải mã nên cần đối chiếu thêm mốc 60 s (230,50 MiB) với 180 s (223,85 MiB).
+
+Các phần dưới đây ghi nhận đợt benchmark Phase 16 trước khi thay đổi giao diện.
+
 - **Nhánh:** `feature/phase-16-compatibility-release` (gốc `279c9b2`)
 - **Ngày tổng hợp:** `2026-12-26`
 - **Cấu hình máy đo:** Windows 11 Pro x64, Core i5-12500H, `8 GB DDR4-3200`, NVIDIA GeForce RTX 3050 Laptop `4 GB` (`luid=0xfee3`).

@@ -1,5 +1,14 @@
 # Báo cáo Tổng kết Phase 16 (`PHASE-16-REPORT`) — Helix Browser
 
+## Gói bổ sung giao diện Helix Purple
+
+Bản Release Windows mới dùng phông Segoe, biểu tượng vector và menu điều khiển trực tiếp trên Winit/Surfman. Thay đổi nằm trong Phase 16 trên nền `88f7506`. [Báo cáo UI/UX](PHASE-16-UI-UX-REPORT.md) ghi kết quả từng tiêu chí, phạm vi đo và các phần còn thiếu. [Hệ thống thiết kế](PHASE-16-DESIGN-SYSTEM.md) mô tả thành phần và bảng màu. Có thể mở [bộ ảnh so sánh cục bộ](screenshots/ui/index.html) trong trình duyệt hoặc xem trực tiếp [trước](screenshots/ui/before_empty.png) và [sau](screenshots/ui/empty.png).
+
+**CONDITIONAL PASS** với 11 tiêu chí đạt và 5 tiêu chí đạt có điều kiện. [84 bài hồi quy đã đạt](PHASE-16-TEST-RESULTS.md). Rà soát độc lập xác nhận 15 trạng thái bắt buộc trên Windows 125%. [Ba lượt đo 180 giây](PHASE-16-MEMORY-BENCHMARK.md) kết thúc sạch, chất lượng phát 1080p còn hạn chế.
+
+Các bảng Wave 1 và Shields bên dưới phản ánh những bản dựng trước khi thiết kế lại. Gói UI không thay đổi quyết định giữ Servo 0.9.0 hay kết luận chưa phát hành Beta/GA.
+
+
 - **Nhánh làm việc:** `feature/phase-16-compatibility-release` (gốc `279c9b2`; `main @ 36a9fd0` & 19 crate gốc giữ nguyên)
 - **Các commit cục bộ Wave 1:** `997c3bf`, `e588da9`, `02c3f6e`, `e1ef184`, `364143f` *(chưa push/merge/tạo PR)*
 - **Ngày tổng hợp:** `2026-12-26`

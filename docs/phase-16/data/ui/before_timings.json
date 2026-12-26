@@ -1,0 +1,57 @@
+{
+  "case": "timings",
+  "private_mode": false,
+  "tab_count": 5,
+  "window_ms": 1106.7,
+  "dpi": 120,
+  "idle": {
+    "seconds": 4.001,
+    "private_B": 269705216,
+    "working_set_B": 131272704,
+    "cpu_single_core_pct": 0.78
+  },
+  "tab_to_title_ms": [
+    4.15,
+    5.22,
+    4.01,
+    2.79,
+    2.57,
+    2.5,
+    2.27,
+    2.27,
+    3.4,
+    2.67,
+    2.82,
+    5.37,
+    2.46,
+    2.98,
+    2.51,
+    3.83,
+    2.76,
+    2.6,
+    3.21,
+    4.77
+  ],
+  "private_B": 295321600,
+  "working_set_B": 143073280,
+  "sampled_s": 2.78,
+  "messages": 61,
+  "cpu_single_core_pct": 10.68,
+  "title": "Architecture \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 20.33,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "0aa5bfaaf6a4cc787112cdd771759e067ba4454aa3a2095d3333f8830f970e61",
+  "viewport_sub_scanlines_sha256": "6b7a2be5f58d1e48adac4603fae339282048e8314a32fb9d7142505b91234086",
+  "tabs_at_exit": [
+    "tab-1",
+    "tab-2",
+    "tab-3",
+    "tab-4",
+    "tab-5"
+  ],
+  "exe_sha256": "850c6e39b87d8b2e14c5a622ba89d39ab6071f60d769951f234c99078e4df62a"
+}

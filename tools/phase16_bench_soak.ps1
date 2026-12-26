@@ -8,6 +8,7 @@
 #   - Windows PowerShell 5.1 compatible.
 param(
     [int]$SoakSecs = 180,
+    [switch]$UiSoaksOnly,
     [switch]$SkipMediaBench,
     [switch]$SkipMemBench,
     [switch]$SkipGuiComparison,
@@ -29,14 +30,21 @@ $helixExe = Join-Path $relDir "helix-servo.exe"
 $mediaBenchExe = Join-Path $relDir "media_benchmark.exe"
 $memBenchExe = Join-Path $relDir "memory_benchmark.exe"
 $outDir = Join-Path $repo "docs\phase-16\data"
+if ($UiSoaksOnly) {
+    # Preserve the original Phase 16 evidence and run only the three 180s cases.
+    $outDir = Join-Path $outDir "ui"
+    $SkipMediaBench = $SkipMemBench = $SkipGuiComparison = $SkipBrave = $true
+}
 $memOutDir = Join-Path $outDir "mem_bench"
 $shotDir = Join-Path $repo "docs\phase-16\screenshots"
 
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-New-Item -ItemType Directory -Force -Path $memOutDir | Out-Null
+if (-not $SkipMemBench) { New-Item -ItemType Directory -Force -Path $memOutDir | Out-Null }
 New-Item -ItemType Directory -Force -Path $shotDir | Out-Null
 
-foreach ($req in @($helixExe, $mediaBenchExe, $memBenchExe)) {
+$requiredBinaries = @($helixExe, $mediaBenchExe)
+if (-not $SkipMemBench) { $requiredBinaries += $memBenchExe }
+foreach ($req in $requiredBinaries) {
     if (-not (Test-Path $req)) {
         Write-Error "Missing Release binary: $req"
         exit 1
@@ -45,6 +53,10 @@ foreach ($req in @($helixExe, $mediaBenchExe, $memBenchExe)) {
 
 $script:SpawnedPids = New-Object System.Collections.Generic.List[int]
 $httpDir = Join-Path $env:TEMP ("helix-p16-http-" + $PID)
+if ($UiSoaksOnly) {
+    $httpDir = Join-Path $env:TEMP ("helix-p16-ui-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $httpDir -ErrorAction Stop | Out-Null
+}
 $httpProcs = New-Object System.Collections.Generic.List[System.Diagnostics.Process]
 
 # Add safe Win32 PostMessage helper strictly for posting messages to our OWN spawned HWND.
@@ -55,6 +67,10 @@ using System.Runtime.InteropServices;
 public static class HelixWin32Post {
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    public static extern int GetSystemMetrics(int metric);
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
 }
 "@ -ErrorAction SilentlyContinue
 }
@@ -98,6 +114,7 @@ function Start-TrackedProcess {
     )
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $FilePath
+    if ($UiSoaksOnly) { $psi.WorkingDirectory = $httpDir }
     $psi.Arguments = Join-ProcessArgs $ArgList
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = [bool]$CreateNoWindow
@@ -444,6 +461,7 @@ function Run-HelixSoak180s {
     $argsList = @()
     foreach ($u in $Urls) { $argsList += @("--tab", $u) }
     $argsList += @("-M", "--private", "--width", "1280", "--height", "760", "--auto-close-ms", "$autoCloseMs")
+    if ($UiSoaksOnly) { $argsList += @("--user-data-dir", (Join-Path $httpDir "profile-$Title")) }
 
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.AppendLine("=== PHASE 16 SOAK: $Title (strict ${SoakSecs}s, checkpoints T=0/60/120/180s) ===")
@@ -457,7 +475,22 @@ function Run-HelixSoak180s {
     $hwndFound = $false
     try {
         $handle = Start-TrackedProcess -FilePath $helixExe -ArgList $argsList -CaptureStdio
-        Start-Sleep -Seconds 4 # settle initial render/process tree before T=0s baseline
+        # Keep the test HWND away from user input, retaining the original 4 s warm-up.
+        $warmup = [System.Diagnostics.Stopwatch]::StartNew()
+        if ($UiSoaksOnly) {
+            while ($warmup.Elapsed.TotalSeconds -lt 4 -and -not $handle.Proc.HasExited) {
+                $handle.Proc.Refresh()
+                $hwnd = $handle.Proc.MainWindowHandle
+                if ($hwnd -ne [IntPtr]::Zero) {
+                    $positioned = [HelixWin32Post]::SetWindowPos($hwnd, [IntPtr]::Zero,
+                        ([HelixWin32Post]::GetSystemMetrics(0) - 2), ([HelixWin32Post]::GetSystemMetrics(1) - 2), 0, 0, 0x15)
+                    [void]$sb.AppendLine("QA_WINDOW_POSITIONED=$positioned")
+                    break
+                }
+                Start-Sleep -Milliseconds 50
+            }
+        }
+        Start-Sleep -Milliseconds ([Math]::Max(0, 4000 - [int]$warmup.ElapsedMilliseconds))
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $prevCpu = $null
         $prevSec = 0.0
@@ -550,10 +583,16 @@ try {
     $mp4_480  = Join-Path $httpDir "sample_480p.mp4"
     $mp4_1080 = Join-Path $httpDir "sample_1080p.mp4"
     Write-Host "=== GENERATING REUSABLE SYNTHETIC MP4 FIXTURES (ONCE) ==="
-    $g480 = Invoke-ExternalCaptured $mediaBenchExe @($helixExe, "--save-mp4", $mp4_480, "854", "480", "3") 60
-    Write-Host "480p fixture exit=$($g480.ExitCode): $($g480.StdOut.Trim())"
-    $g1080 = Invoke-ExternalCaptured $mediaBenchExe @($helixExe, "--save-mp4", $mp4_1080, "1920", "1080", "5") 90
-    Write-Host "1080p fixture exit=$($g1080.ExitCode): $($g1080.StdOut.Trim())"
+    if (-not $UiSoaksOnly -or -not $SkipMixedSoak) {
+        $g480 = Invoke-ExternalCaptured $mediaBenchExe @($helixExe, "--save-mp4", $mp4_480, "854", "480", "3") 60
+        Write-Host "480p fixture exit=$($g480.ExitCode): $($g480.StdOut.Trim())"
+        if ($UiSoaksOnly -and $g480.ExitCode -ne 0) { throw "480p fixture failed" }
+    }
+    if (-not $UiSoaksOnly -or -not $SkipMediaSoak) {
+        $g1080 = Invoke-ExternalCaptured $mediaBenchExe @($helixExe, "--save-mp4", $mp4_1080, "1920", "1080", "5") 180
+        Write-Host "1080p fixture exit=$($g1080.ExitCode): $($g1080.StdOut.Trim())"
+        if ($UiSoaksOnly -and $g1080.ExitCode -ne 0) { throw "1080p fixture failed" }
+    }
 
     # Section 2: Multi-process memory_benchmark.exe (A-L)
     if (-not $SkipMemBench) {
@@ -722,11 +761,19 @@ document.getElementById('out').textContent = 'done:' + sum + ':mb=' + (chunks.le
             Stop-SpawnedPidTree $hp.Id
         }
     }
-    foreach ($sp in $script:SpawnedPids) {
-        $p = Get-Process -Id $sp -ErrorAction SilentlyContinue
-        if ($p -and -not $p.HasExited) {
-            Stop-SpawnedPidTree $sp
+    # The soak runners already wait on their own process handles. Avoid PID reuse.
+    if (-not $UiSoaksOnly) {
+        foreach ($sp in $script:SpawnedPids) {
+            $p = Get-Process -Id $sp -ErrorAction SilentlyContinue
+            if ($p -and -not $p.HasExited) {
+                Stop-SpawnedPidTree $sp
+            }
         }
     }
-    Remove-Item -Recurse -Force $httpDir -ErrorAction SilentlyContinue
+    $tempParent = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
+    $absoluteHttp = [IO.Path]::GetFullPath($httpDir)
+    if ([IO.Path]::GetDirectoryName($absoluteHttp) -eq $tempParent -and
+        [IO.Path]::GetFileName($absoluteHttp) -match '^helix-p16-(http-[0-9]+|ui-[a-f0-9]{32})$') {
+        Remove-Item -LiteralPath $absoluteHttp -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

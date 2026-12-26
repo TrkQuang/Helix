@@ -1,0 +1,49 @@
+{
+  "case": "overflow",
+  "private_mode": false,
+  "tab_count": 22,
+  "window_ms": 598.7,
+  "dpi": 120,
+  "private_B": 273272832,
+  "working_set_B": 142299136,
+  "sampled_s": 0.7,
+  "messages": 1,
+  "cpu_single_core_pct": 2.23,
+  "title": "Notes on the anatomy of a very long and deliberately truncated tab title \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 3.6,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "adf189dff5a41639165badb189de32fd191b2bb92464d60585f2cce8c61f322d",
+  "viewport_sub_scanlines_sha256": "51b36e1065436d4ab00ac62cdc51e95dbd706ebddc4aa80484de47d17f28b717",
+  "tabs_at_exit": [
+    "tab-1",
+    "tab-2",
+    "tab-3",
+    "tab-4",
+    "tab-5",
+    "tab-6",
+    "tab-7",
+    "tab-8",
+    "tab-9",
+    "tab-10",
+    "tab-11",
+    "tab-12",
+    "tab-13",
+    "tab-14",
+    "tab-15",
+    "tab-16",
+    "tab-17",
+    "tab-18",
+    "tab-19",
+    "tab-20",
+    "tab-21",
+    "tab-22"
+  ],
+  "checks": {
+    "tab_count": true
+  },
+  "exe_sha256": "e0339832c6976bb1dff45c1895d103984555f0c79a69d68ce70bd567df1f7a78"
+}

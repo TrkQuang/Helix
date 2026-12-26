@@ -1,0 +1,26 @@
+{
+  "case": "empty",
+  "private_mode": false,
+  "tab_count": 1,
+  "window_ms": 1881.1,
+  "dpi": 120,
+  "private_B": 177442816,
+  "working_set_B": 128446464,
+  "sampled_s": 0.7,
+  "messages": 0,
+  "cpu_single_core_pct": 0.0,
+  "title": "New Tab \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 4.91,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "f6915c058ebdbacfaebaf4cdee01330c9764b64eaa02e2194a69ccaa3e88cf1d",
+  "viewport_sub_scanlines_sha256": "c5ee913415bca48bbd01ec1b9304af1fe141c11a6a8de3a11afef928276e0783",
+  "tabs_at_exit": [
+    "tab-1"
+  ],
+  "checks": {},
+  "exe_sha256": "e0339832c6976bb1dff45c1895d103984555f0c79a69d68ce70bd567df1f7a78"
+}

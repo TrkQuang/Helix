@@ -811,6 +811,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "clipboard-win"
+version = "5.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6972a9d60fcd316c19fb3fd476a164a844692b6941f705552e4787a66217f44c"
+dependencies = [
+ "error-code",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1543,6 +1552,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "error-code"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
+
+[[package]]
 name = "etagere"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2214,6 +2229,7 @@ dependencies = [
 name = "helix-servo-shell"
 version = "0.1.0"
 dependencies = [
+ "clipboard-win",
  "dpi",
  "euclid",
  "gleam",
@@ -2241,8 +2257,10 @@ dependencies = [
  "servo-media-webrtc",
  "servo-paint",
  "servo-paint-api",
+ "skrifa 0.49.0",
  "softbuffer",
  "surfman",
+ "tiny-skia 0.12.0",
  "url",
  "winit",
 ]

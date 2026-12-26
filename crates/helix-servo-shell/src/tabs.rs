@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use crate::chrome::{BrowserChromeState, TabUiInfo, NEW_TAB_TITLE, NEW_TAB_URL};
+use crate::chrome::{BrowserChromeState, TabIcon, TabUiInfo, NEW_TAB_TITLE, NEW_TAB_URL};
 
 use crate::types::{
     FrameLifecycleState, ServoTab, ServoTabEvent, ServoTabId, TabLoadStatus, TabRunSummary,
@@ -29,6 +29,9 @@ pub struct ClosedTabEntry {
 pub struct TabRegistry {
     next_id: u64,
     tabs: Vec<ServoTab>,
+    // All pinned tabs form a contiguous prefix. Identifiers survive reorders.
+    pinned: usize,
+    favicons: HashMap<ServoTabId, TabIcon>,
     active_index: usize,
     destroyed_ids: HashSet<ServoTabId>,
     destroyed_order: VecDeque<ServoTabId>,
@@ -50,6 +53,8 @@ impl TabRegistry {
         Self {
             next_id: 1,
             tabs: Vec::new(),
+            pinned: 0,
+            favicons: HashMap::new(),
             active_index: 0,
             destroyed_ids: HashSet::new(),
             destroyed_order: VecDeque::new(),
@@ -109,7 +114,7 @@ impl TabRegistry {
         dup.nav.can_go_back = src.nav.can_go_back;
         dup.nav.can_go_forward = src.nav.can_go_forward;
         dup.nav.is_internal_page = src.nav.is_internal_page;
-        let insert_idx = pos + 1;
+        let insert_idx = (pos + 1).max(self.pinned);
         self.tabs.insert(insert_idx, dup);
         self.total_created += 1;
         if activate {
@@ -120,11 +125,36 @@ impl TabRegistry {
         Some(new_id)
     }
 
-    /// Reorders the tab at `from_idx` to `to_idx`, keeping the same active tab selected.
+    /// Number of leading tabs pinned for the current window session.
+    pub const fn pinned_count(&self) -> usize {
+        self.pinned
+    }
+
+    /// Toggle a live tab's pin while preserving the selected tab and web views.
+    pub fn toggle_pin(&mut self, id: ServoTabId) -> bool {
+        let Some(index) = self.tabs.iter().position(|t| t.id == id) else {
+            return false;
+        };
+        if index < self.pinned {
+            self.reorder_tab(index, self.pinned - 1);
+            self.pinned -= 1;
+        } else {
+            self.reorder_tab(index, self.pinned);
+            self.pinned += 1;
+        }
+        true
+    }
+
+    /// Reorders within the source tab's group, keeping the same active tab selected.
     pub fn reorder_tab(&mut self, from_idx: usize, to_idx: usize) -> bool {
         if from_idx >= self.tabs.len() || to_idx >= self.tabs.len() {
             return false;
         }
+        let to_idx = if from_idx < self.pinned {
+            to_idx.min(self.pinned - 1)
+        } else {
+            to_idx.max(self.pinned)
+        };
         if from_idx == to_idx {
             return true;
         }
@@ -148,6 +178,10 @@ impl TabRegistry {
             return (false, self.active_tab_id());
         };
         let mut removed = self.tabs.remove(pos);
+        if pos < self.pinned {
+            self.pinned -= 1;
+        }
+        self.favicons.remove(&id);
         if !removed.is_private
             && !removed.nav.url.trim().is_empty()
             && !removed.nav.url.eq_ignore_ascii_case(NEW_TAB_URL)
@@ -201,7 +235,7 @@ impl TabRegistry {
         if !entry.title.is_empty() {
             tab.nav.title = entry.title;
         }
-        let insert_idx = entry.index.min(self.tabs.len());
+        let insert_idx = entry.index.clamp(self.pinned, self.tabs.len());
         self.tabs.insert(insert_idx, tab);
         self.total_created += 1;
         self.set_active_index(insert_idx);
@@ -357,6 +391,7 @@ impl TabRegistry {
             return None;
         }
         self.blocked_counts.remove(&id);
+        self.favicons.remove(&id);
         let tab = self.get_mut(id)?;
         tab.navigation_generation = tab.navigation_generation.saturating_add(1);
         tab.frame_state = FrameLifecycleState::Navigating;
@@ -510,48 +545,41 @@ impl TabRegistry {
         true
     }
 
+    #[cfg(feature = "servo-engine")]
+    pub(crate) fn set_favicon(&mut self, id: ServoTabId, image: Option<TabIcon>) {
+        if let Some(image) = image.filter(|_| self.get(id).is_some()) {
+            self.favicons.insert(id, image);
+        } else {
+            self.favicons.remove(&id);
+        }
+    }
+
     /// Synchronizes all live tab metadata into Helix's [`BrowserChromeState`].
     pub fn sync_chrome(&self, chrome: &mut BrowserChromeState) {
-        chrome.tabs = self
-            .tabs
-            .iter()
-            .map(|t| {
-                let is_new_tab = t.nav.is_internal_page;
-                let title = if t.nav.title.is_empty() {
-                    if is_new_tab {
-                        String::from(NEW_TAB_TITLE)
-                    } else {
-                        t.nav.url.clone()
-                    }
-                } else {
-                    t.nav.title.clone()
-                };
-                let badge = if is_new_tab {
-                    String::from("H")
-                } else {
-                    t.nav
-                        .url
-                        .strip_prefix("https://")
-                        .or_else(|| t.nav.url.strip_prefix("http://"))
-                        .and_then(|s| s.chars().next())
-                        .map_or_else(|| String::from("?"), |c| c.to_ascii_uppercase().to_string())
-                };
-                let accent = if t.nav.url.starts_with("https://") {
-                    helix_core::Color::rgb(0x38, 0xbd, 0x7e)
-                } else {
-                    helix_core::Color::rgb(0xe8, 0x5d, 0x3f)
-                };
-                TabUiInfo {
-                    id: t.id.0,
-                    title,
-                    url: t.nav.url.clone(),
-                    is_loading: t.nav.load_status.is_loading(),
-                    is_new_tab,
-                    accent,
-                    badge,
-                }
-            })
-            .collect();
+        // Reuse title and URL storage across event-loop polls, especially during media playback.
+        chrome.tabs.resize_with(self.tabs.len(), TabUiInfo::default);
+        for (index, (ui, tab)) in chrome.tabs.iter_mut().zip(&self.tabs).enumerate() {
+            ui.id = tab.id.0;
+            ui.is_new_tab = tab.nav.is_internal_page;
+            let title = if ui.is_new_tab {
+                NEW_TAB_TITLE
+            } else if tab.nav.title.is_empty() {
+                &tab.nav.url
+            } else {
+                &tab.nav.title
+            };
+            if ui.title != title {
+                title.clone_into(&mut ui.title);
+            }
+            if ui.url != tab.nav.url {
+                ui.url.clone_from(&tab.nav.url);
+            }
+            ui.is_loading = tab.nav.load_status.is_loading();
+            ui.pinned = index < self.pinned;
+            ui.is_private = tab.is_private;
+            ui.crashed = tab.frame_state == FrameLifecycleState::Crashed;
+            ui.favicon = self.favicons.get(&tab.id).cloned();
+        }
 
         chrome.active_tab = self.active_index.min(chrome.tabs.len().saturating_sub(1));
         if let Some(active) = self.active_tab() {
@@ -562,23 +590,34 @@ impl TabRegistry {
             chrome.is_https = active.nav.url.starts_with("https://");
             chrome.active_tab_is_private = active.is_private;
             chrome.active_tab_crashed = active.frame_state == FrameLifecycleState::Crashed;
-            chrome.active_url.clone_from(&active.nav.url);
-            chrome.active_title.clone_from(&active.nav.title);
-            chrome.shields_panel.site_host = if active.nav.is_internal_page {
-                String::new()
-            } else {
-                extract_url_host(&active.nav.url)
-            };
+            chrome.navigation_error = active.nav.last_error.is_some();
+            let url_changed = chrome.active_url != active.nav.url;
+            if url_changed {
+                chrome.active_url.clone_from(&active.nav.url);
+                chrome.shields_panel.site_host = url::Url::parse(&active.nav.url)
+                    .ok()
+                    .filter(|url| matches!(url.scheme(), "http" | "https"))
+                    .and_then(|url| url.host_str().map(str::to_owned))
+                    .unwrap_or_default();
+            }
             chrome.shields_panel.site_blocked_count = self.tab_blocked_count(active.id);
-            if !chrome.address_focused {
+            if !chrome.address_focused && (url_changed || chrome.address_text != active.nav.url) {
                 chrome.set_url(&active.nav.url, true);
             }
-            let display_title = if active.nav.title.is_empty() {
-                "Helix Browser"
-            } else {
-                active.nav.title.as_str()
-            };
-            chrome.window_title = format!("{display_title} — Helix");
+            if url_changed
+                || chrome.active_title != active.nav.title
+                || chrome.window_title.is_empty()
+            {
+                chrome.active_title.clone_from(&active.nav.title);
+                let display_title = if chrome.is_new_tab {
+                    NEW_TAB_TITLE
+                } else if active.nav.title.is_empty() {
+                    "Helix Browser"
+                } else {
+                    active.nav.title.as_str()
+                };
+                chrome.window_title = format!("{display_title} — Helix");
+            }
         }
     }
 
@@ -633,6 +672,36 @@ fn extract_url_host(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pin_drag_restore_and_close_do_not_change_tab_identity() {
+        let mut tabs = TabRegistry::new();
+        let first = tabs.create_tab("https://first.example/", true);
+        let second = tabs.create_tab("https://second.example/", false);
+        let third = tabs.create_tab("https://third.example/", false);
+        assert!(tabs.toggle_pin(third));
+        assert!(tabs.toggle_pin(second));
+        assert_eq!(tabs.active_tab_id(), Some(first));
+        assert_eq!(tabs.active_index(), 2);
+        assert!(tabs.reorder_tab(0, 2));
+        assert_eq!(tabs.tabs()[1].id, third);
+        assert_eq!(tabs.pinned_count(), 2);
+        assert!(tabs.reorder_tab(2, 0));
+        assert_eq!(tabs.active_index(), 2);
+        tabs.close_tab(third);
+        assert_eq!(tabs.pinned_count(), 1);
+        assert!(!tabs.toggle_pin(third));
+        let restored = tabs.restore_last_closed_tab().expect("closed tab restored");
+        assert_ne!(restored, third);
+        let mut state = BrowserChromeState::default();
+        tabs.sync_chrome(&mut state);
+        assert!(state.tabs[0].pinned);
+        assert!(!state.tabs[1].pinned);
+        assert_eq!(state.active_tab, 1);
+        assert!(tabs.toggle_pin(second));
+        assert_eq!(tabs.pinned_count(), 0);
+        assert_eq!(tabs.active_tab_id(), Some(restored));
+    }
 
     #[test]
     fn manages_1_2_5_10_tabs_independently() {

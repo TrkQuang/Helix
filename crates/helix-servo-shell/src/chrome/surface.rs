@@ -1,0 +1,414 @@
+//! Native composition, focus order and labels. All layout is in logical pixels.
+use super::{design::*, *};
+use ChromeHitTarget as Hit;
+
+impl BrowserChromeState {
+    pub(super) fn shelf_rects(&self, w: f32) -> impl Iterator<Item = UiRect> + '_ {
+        self.shelf
+            .iter()
+            .enumerate()
+            .map(|(i, _)| {
+                UiRect::new(
+                    SPACE_8 + i as f32 * 156.,
+                    DEFAULT_CHROME_HEIGHT,
+                    152.,
+                    BOOKMARKS_BAR_HEIGHT,
+                )
+            })
+            .take_while(move |r| r.x + r.w < w)
+    }
+    pub(super) fn find_next_rect(l: &ChromeLayout) -> UiRect {
+        UiRect::new(l.find_close.x - 34., l.find_close.y, 30., 30.)
+    }
+    fn hero_top(&self, h: f32) -> f32 {
+        self.height + ((h - self.height - 290.) * 0.4).max(16.)
+    }
+    pub(super) fn search_rect(&self, w: f32, h: f32) -> UiRect {
+        let sw = (w - 48.).min(580.);
+        UiRect::new((w - sw) * 0.5, self.hero_top(h) + 104., sw, 48.)
+    }
+    pub(super) fn tile_rects(&self, w: f32, h: f32) -> impl Iterator<Item = (usize, UiRect)> {
+        let s = self.search_rect(w, h);
+        let n = DEFAULT_NTP_SHORTCUTS.len();
+        let cols = (((w - SPACE_24) / 84.) as usize).clamp(1, n);
+        (0..n)
+            .map(move |i| {
+                let count = cols.min(n - i / cols * cols);
+                (
+                    i,
+                    UiRect::new(
+                        (w - count as f32 * 84.) * 0.5 + 2. + (i % cols) as f32 * 84.,
+                        s.y + 76. + (i / cols) as f32 * 84.,
+                        80.,
+                        80.,
+                    ),
+                )
+            })
+            .take_while(move |(_, r)| r.y + r.h <= h)
+    }
+    fn paint_home(&self, c: &mut Canvas<'_>, w: f32, h: f32) {
+        let p = c.p;
+        c.rect(UiRect::new(0., self.height, w, h - self.height), p.bg);
+        let y = self.hero_top(h);
+        c.round(
+            UiRect::new(w / 2. - 40., y - 4., 80., 80.),
+            SPACE_20,
+            p.surface,
+        );
+        c.mark(UiRect::new(w / 2. - 32., y + SPACE_4, 64., 64.));
+        let r = self.search_rect(w, h);
+        c.round(r, RADIUS_LG, p.border);
+        c.round(
+            UiRect::new(r.x + 1., r.y + 1., r.w - 2., r.h - 2.),
+            RADIUS_LG - 1.,
+            if self.hovered == Some(Hit::Search) {
+                p.hover
+            } else {
+                p.surface
+            },
+        );
+        c.icon(
+            Icon::Search,
+            UiRect::new(r.x + 10., r.y, 32., r.h),
+            p.secondary,
+        );
+        c.text(
+            "Search or enter address",
+            UiRect::new(r.x + 50., r.y, r.w - 125., r.h),
+            15.,
+            REGULAR,
+            p.secondary,
+        );
+        c.center(
+            "Ctrl+L",
+            UiRect::new(r.x + r.w - 70., r.y, 64., r.h),
+            MENU_TEXT,
+            REGULAR,
+            p.muted,
+        );
+        for (i, tile) in self.tile_rects(w, h) {
+            let s = &DEFAULT_NTP_SHORTCUTS[i];
+            if self.hovered == Some(Hit::NtpShortcut(i)) {
+                c.round(tile, RADIUS_MD, p.hover);
+            }
+            let badge = UiRect::new(tile.x + 20., tile.y + 5., 40., 40.);
+            c.round(badge, RADIUS_LG, p.selected);
+            c.center(s.badge, badge, 18., SEMIBOLD, p.accent);
+            c.center(
+                s.label,
+                UiRect::new(tile.x, tile.y + 46., tile.w, 26.),
+                MENU_TEXT,
+                REGULAR,
+                p.secondary,
+            );
+        }
+    }
+    fn controls(&self, w: f32, h: f32) -> Vec<(Hit, UiRect)> {
+        let l = self.layout_for_viewport(w, h);
+        let sp = l.shields_panel;
+        if self.shields_panel.open {
+            let mut items = vec![
+                (Hit::ShieldsAdblockToggle, sp.adblock_toggle),
+                (Hit::ShieldsTrackingToggle, sp.tracking_toggle),
+                (Hit::ShieldsCosmeticToggle, sp.cosmetic_toggle),
+                (Hit::ShieldsRefreshLists, sp.refresh_button),
+            ];
+            if !self.shields_panel.site_host.is_empty() {
+                items.insert(0, (Hit::ShieldsSiteToggle, sp.site_toggle));
+            }
+            return items;
+        }
+        let mut items = Vec::new();
+        for (i, (r, x)) in l.tabs.iter().copied().enumerate() {
+            if r.w > 0. {
+                items.push((Hit::Tab(i), r));
+                if i == self.active_tab && x.w > 0. {
+                    items.push((Hit::TabClose(i), x));
+                }
+            }
+        }
+        items.push((Hit::NewTab, l.new_tab));
+        if l.tab_prev.w > 0. && self.active_tab > 0 {
+            items.push((Hit::TabPrev, l.tab_prev));
+        }
+        if l.tab_next.w > 0. && self.active_tab + 1 < self.tabs.len() {
+            items.push((Hit::TabNext, l.tab_next));
+        }
+        if self.can_go_back {
+            items.push((Hit::Back, l.back));
+        }
+        if self.can_go_forward {
+            items.push((Hit::Forward, l.forward));
+        }
+        if !self.is_new_tab {
+            items.push((Hit::ReloadOrStop, l.reload));
+        }
+        items.push((Hit::AddressBar, l.address_bar));
+        if l.zoom_badge.w > 0. {
+            items.push((Hit::ZoomBadge, l.zoom_badge));
+        }
+        if !self.is_new_tab {
+            items.push((Hit::BookmarkToggle, l.bookmark));
+        }
+        items.extend([
+            (Hit::ShieldButton, l.shield_button),
+            (Hit::MenuButton, l.menu_button),
+        ]);
+        if self.find_bar_open {
+            items.extend([
+                (Hit::FindNext, Self::find_next_rect(&l)),
+                (Hit::FindClose, l.find_close),
+            ]);
+        }
+        if self.show_bookmarks_bar {
+            items.extend(
+                self.shelf_rects(w)
+                    .enumerate()
+                    .map(|(i, r)| (Hit::Saved(i), r)),
+            );
+        }
+        if self.is_new_tab {
+            items.push((Hit::Search, self.search_rect(w, h)));
+            items.extend(self.tile_rects(w, h).map(|(i, r)| (Hit::NtpShortcut(i), r)));
+        }
+        items
+    }
+    pub(crate) fn move_focus(&mut self, forward: bool, w: f32, h: f32) {
+        let items = self.controls(w, h);
+        let n = items.len();
+        let active = if self.address_focused {
+            Some(Hit::AddressBar)
+        } else {
+            self.keyboard_focus
+        };
+        let idx = items.iter().position(|(hit, _)| Some(*hit) == active);
+        self.address_focused = false;
+        self.dismiss_suggestions();
+        let next = if forward {
+            idx.map_or(0, |i| (i + 1) % n)
+        } else {
+            (idx.unwrap_or(0) + n - 1) % n
+        };
+        self.keyboard_focus = Some(items[next].0);
+    }
+    fn focused_rect(&self, w: f32, h: f32) -> Option<UiRect> {
+        let focus = self.keyboard_focus?;
+        self.controls(w, h)
+            .into_iter()
+            .find_map(|(hit, r)| (hit == focus).then_some(r))
+    }
+    pub(crate) fn activate_focus(&mut self, w: f32, h: f32) -> Option<ChromeAction> {
+        let r = self.focused_rect(w, h)?;
+        self.handle_click(w, h, r.x + r.w / 2., r.y + r.h / 2.)
+    }
+    /// Human-readable labels shared by hover help and keyboard navigation.
+    pub fn control_name(&self, hit: Hit) -> &str {
+        match hit {
+            Hit::Tab(i) => self.tabs.get(i).map_or("Tab", |t| &t.title),
+            Hit::TabClose(_) => "Close tab",
+            Hit::NewTab => "New tab  Ctrl+T",
+            Hit::TabPrev => "Previous tab",
+            Hit::TabNext => "Next tab",
+            Hit::WinMinimize => "Minimize",
+            Hit::WinMaximize => {
+                if self.is_maximized {
+                    "Restore"
+                } else {
+                    "Maximize"
+                }
+            }
+            Hit::WinClose => "Close window",
+            Hit::Back => "Back  Alt+Left",
+            Hit::Forward => "Forward  Alt+Right",
+            Hit::ReloadOrStop => {
+                if self.is_loading {
+                    "Stop  Esc"
+                } else {
+                    "Reload  Ctrl+R"
+                }
+            }
+            Hit::MenuButton => "Helix menu  F10",
+            Hit::ShieldButton => "Helix Shields  Alt+S",
+            Hit::BookmarkToggle => {
+                if self.is_bookmarked {
+                    "Remove bookmark  Ctrl+D"
+                } else {
+                    "Bookmark page  Ctrl+D"
+                }
+            }
+            Hit::ZoomBadge => "Reset zoom  Ctrl+0",
+            Hit::FindClose => "Close find",
+            Hit::FindNext => "Find next",
+            Hit::ShieldsSiteToggle => "Protection for this site",
+            Hit::ShieldsCosmeticToggle => "Cosmetic filters",
+            Hit::ShieldsAdblockToggle => "Block ads",
+            Hit::ShieldsTrackingToggle => "Block trackers",
+            Hit::ShieldsRefreshLists => "Refresh lists",
+            Hit::AddressBar | Hit::Search => "Search or enter address",
+            Hit::NtpShortcut(i) => DEFAULT_NTP_SHORTCUTS.get(i).map_or("", |t| t.label),
+            Hit::Saved(i) => self.shelf.get(i).map_or("", |(_, u)| u),
+            _ => "",
+        }
+    }
+    fn tip(&self, w: f32, h: f32) -> Option<(UiRect, &str)> {
+        if !self.tooltip || self.overlay != ActiveOverlay::None || self.address_focused {
+            return None;
+        }
+        let hit = self.hovered?;
+        if matches!(hit, Hit::AddressBar | Hit::Search | Hit::NtpShortcut(_)) {
+            return None;
+        }
+        let name = self.control_name(hit);
+        if name.is_empty() {
+            return None;
+        }
+        let width = (measure(name, TOOLTIP_TEXT, MEDIUM) + 24.)
+            .min(320.)
+            .min(w - 8.);
+        let x = self
+            .controls(w, h)
+            .into_iter()
+            .find_map(|(k, r)| (k == hit).then_some(r.x))
+            .unwrap_or(w - width - 8.);
+        Some((
+            UiRect::new(
+                x.min(w - width - 4.).max(4.),
+                (self.height + 3.).min(h - 30.),
+                width,
+                28.,
+            ),
+            name,
+        ))
+    }
+    pub(crate) fn popup(&self, w: f32, h: f32) -> Option<UiRect> {
+        match self.overlay {
+            ActiveOverlay::MainMenu => Some(self.panel.rect(w, h)),
+            ActiveOverlay::Suggestions => Some(self.suggestion_rect(w, h)),
+            ActiveOverlay::ShieldsPanel => Some(self.shields_panel_rect(w, h)),
+            _ => self.tip(w, h).map(|(r, _)| r),
+        }
+    }
+    fn extras(&self, c: &mut Canvas<'_>, l: &ChromeLayout, w: f32) {
+        let p = c.p;
+        if self.height > DEFAULT_CHROME_HEIGHT {
+            c.rect(
+                UiRect::new(
+                    0.,
+                    DEFAULT_CHROME_HEIGHT,
+                    w,
+                    self.height - DEFAULT_CHROME_HEIGHT,
+                ),
+                p.bar,
+            );
+        }
+        if self.show_bookmarks_bar {
+            if self.shelf.is_empty() {
+                c.text(
+                    "Press Ctrl+D to save a page",
+                    UiRect::new(16., DEFAULT_CHROME_HEIGHT, w - 32., BOOKMARKS_BAR_HEIGHT),
+                    MENU_TEXT,
+                    REGULAR,
+                    p.secondary,
+                );
+            }
+            for (i, r) in self.shelf_rects(w).enumerate() {
+                if self.hovered == Some(Hit::Saved(i)) {
+                    c.round(r, RADIUS_SM, p.hover);
+                }
+                c.icon(Icon::Bookmark, UiRect::new(r.x, r.y, 26., r.h), p.accent);
+                c.text(
+                    &self.shelf[i].0,
+                    UiRect::new(r.x + 28., r.y, r.w - 30., r.h),
+                    MENU_TEXT,
+                    REGULAR,
+                    p.text,
+                );
+            }
+        }
+        if self.find_bar_open {
+            let y = self.height - FIND_BAR_HEIGHT;
+            let r = UiRect::new(10., y, w - 20., FIND_BAR_HEIGHT);
+            c.icon(Icon::Search, UiRect::new(8., y, 32., r.h), p.accent);
+            let empty = self.find_query.is_empty();
+            c.text(
+                if empty {
+                    "Find in page"
+                } else {
+                    &self.find_query
+                },
+                UiRect::new(46., y, w - 232., r.h),
+                BODY_TEXT,
+                REGULAR,
+                if empty { p.secondary } else { p.text },
+            );
+            c.text(
+                &self.find_status,
+                UiRect::new(w - 176., y, 104., r.h),
+                MENU_TEXT,
+                REGULAR,
+                p.secondary,
+            );
+            c.icon(Icon::ChevronDown, Self::find_next_rect(l), p.text);
+            c.icon(Icon::Close, l.find_close, p.text);
+        }
+    }
+}
+
+/// Render a complete RGBA8 frame for software presentation and screenshot tests.
+pub fn rasterize_chrome_rgba(s: &BrowserChromeState, pw: u32, ph: u32, scale: f32) -> Vec<u8> {
+    let mut pixels = vec![];
+    s.render_into(&mut pixels, pw, ph, scale, false);
+    pixels
+}
+impl BrowserChromeState {
+    pub(crate) fn render_into(
+        &self,
+        out: &mut Vec<u8>,
+        pw: u32,
+        ph: u32,
+        scale: f32,
+        strip_only: bool,
+    ) {
+        let scale = scale.max(0.5);
+        let (w, h) = (pw as f32 / scale, ph as f32 / scale);
+        let bh = if strip_only {
+            ph.min((self.height * scale).round() as u32)
+        } else {
+            ph
+        };
+        out.resize(pw as usize * bh as usize * 4, 0);
+        if pw == 0 || bh == 0 {
+            return;
+        }
+        let l = self.layout_for_viewport(w, h);
+        let mut c = Canvas::new(out, pw, bh, scale, self.light);
+        let p = c.p;
+        if self.is_new_tab {
+            self.paint_home(&mut c, w, h);
+        }
+        strip::paint(&mut c, self, &l);
+        nav::paint(&mut c, self, &l);
+        self.extras(&mut c, &l, w);
+        shields::paint(&mut c, self, &l);
+        if self.overlay == ActiveOverlay::MainMenu {
+            self.panel.paint(&mut c, w, h, self.hovered);
+        }
+        nav::paint_suggestions(&mut c, self, w, h);
+        if let Some(r) = self.focused_rect(w, h) {
+            for edge in [
+                UiRect::new(r.x, r.y, r.w, 2.),
+                UiRect::new(r.x, r.y + r.h - 2., r.w, 2.),
+                UiRect::new(r.x, r.y, 2., r.h),
+                UiRect::new(r.x + r.w - 2., r.y, 2., r.h),
+            ] {
+                c.rect(edge, p.accent);
+            }
+        }
+        if let Some((r, name)) = self.tip(w, h) {
+            c.rect(r, p.border);
+            let box_rect = UiRect::new(r.x + 1., r.y + 1., r.w - 2., r.h - 2.);
+            c.rect(box_rect, p.elevated);
+            c.center(name, box_rect, TOOLTIP_TEXT, MEDIUM, p.text);
+        }
+    }
+}

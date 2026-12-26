@@ -1,0 +1,402 @@
+// Event-loop adapter for native controls.
+use super::*;
+use crate::chrome::{ChromeHitTarget as Hit, Command, Page};
+use crate::user_data::Appearance;
+use winit::event::MouseButton;
+
+impl HelixServoWindowApp {
+    pub(super) fn dimensions(&self) -> (f32, f32) {
+        let scale = self.scale() as f32;
+        self.window.as_ref().map_or((1280., 760.), |win| {
+            let size = win.inner_size();
+            (size.width as f32 / scale, size.height as f32 / scale)
+        })
+    }
+    pub(super) fn timing(&mut self, kind: &'static str) {
+        if self.timing_enabled {
+            self.pending_timing = Some((kind, Instant::now()));
+        }
+    }
+    pub(super) fn redraw(&self) {
+        if let Some(win) = &self.window {
+            win.request_redraw();
+        }
+    }
+    pub(super) fn appearance(&mut self) {
+        self.chrome.light = match self.profile.settings.theme {
+            Appearance::Light => true,
+            Appearance::Dark => false,
+            Appearance::System => self.system_light,
+        };
+        self.chrome.show_bookmarks_bar = self.profile.settings.bookmarks_bar;
+        self.chrome.recompute_height();
+        self.chrome.shelf = self
+            .profile
+            .bookmarks
+            .list()
+            .iter()
+            .rev()
+            .take(32)
+            .map(|b| {
+                (
+                    if b.title.is_empty() {
+                        b.url.clone()
+                    } else {
+                        b.title.clone()
+                    },
+                    b.url.clone(),
+                )
+            })
+            .collect();
+    }
+    pub(super) fn reset_focus(&mut self) {
+        self.chrome.dismiss_suggestions();
+        self.chrome.close_shields_panel();
+        self.chrome.overlay = ActiveOverlay::None;
+        self.chrome.address_focused = false;
+        self.chrome.address_selected_all = false;
+        self.chrome.keyboard_focus = None;
+        self.chrome.tooltip = false;
+        self.chrome.hovered = None;
+        self.focus = FocusTarget::WebContent;
+        if let Some(sh) = &self.shell {
+            sh.set_content_focused(true);
+            sh.tabs.sync_chrome(&mut self.chrome);
+        }
+        self.redraw();
+    }
+    pub(super) fn show_page(&mut self, page: Page) {
+        if self.chrome.find_bar_open {
+            self.chrome.close_find_bar();
+            self.sync_resize();
+        }
+        self.timing("menu");
+        self.reset_focus();
+        self.focus = FocusTarget::BrowserChrome;
+        self.chrome.overlay = ActiveOverlay::MainMenu;
+        if let Some(sh) = &self.shell {
+            sh.set_content_focused(false);
+            self.chrome.panel.build(
+                page,
+                &self.profile,
+                &self.chrome.tabs,
+                self.chrome.active_tab,
+                sh.tabs.closed_tab_count() > 0,
+            );
+        }
+    }
+    pub(super) fn command(&mut self, ev: &ActiveEventLoop, cmd: Command) {
+        use Command::*;
+        if let Open(page) = cmd {
+            self.show_page(page);
+            return;
+        }
+        let previous = self.chrome.panel.page;
+        self.reset_focus();
+        let Some(sh) = &mut self.shell else { return };
+        match cmd {
+            Dismiss | Open(_) => {}
+            Shortcut(key) => self.apply_shortcut(ev, key),
+            Visit(url) => self.apply_chrome_action(ev, ChromeAction::NavigateUrl(url)),
+            Window(private) => {
+                // A second process uses a separate profile so its session file cannot
+                // overwrite the original window's state on shutdown.
+                if let Ok(exe) = std::env::current_exe() {
+                    let mut child = std::process::Command::new(exe);
+                    child.arg("--new-window");
+                    if private {
+                        child.arg("--private");
+                    } else {
+                        let name = format!(
+                            "Window-{}-{}",
+                            std::process::id(),
+                            self.launch_start.elapsed().as_nanos()
+                        );
+                        child
+                            .arg("--user-data-dir")
+                            .arg(self.profile.profile_dir.join(name));
+                    }
+                    if let Err(e) = child.spawn() {
+                        eprintln!("Window launch failed: {e}");
+                    }
+                }
+            }
+            Pin(id) | Duplicate(id) | Close(id) | CloseOthers(id) | CloseRight(id) => {
+                let Some(i) = self.chrome.tabs.iter().position(|t| t.id == id) else {
+                    return;
+                };
+                let tab = crate::ServoTabId(id);
+                match cmd {
+                    Pin(_) => {
+                        sh.tabs.toggle_pin(tab);
+                    }
+                    Duplicate(_) => {
+                        let _ = sh.open_tab(&self.chrome.tabs[i].url, true);
+                    }
+                    Close(_) => {
+                        if sh.close_tab(tab).is_none() {
+                            let _ = sh.open_tab(NEW_TAB_URL, true);
+                        }
+                    }
+                    _ => {
+                        sh.select_tab(tab, true);
+                        for (j, t) in self.chrome.tabs.iter().enumerate().rev() {
+                            if !t.pinned && j != i && (j > i || matches!(cmd, CloseOthers(_))) {
+                                sh.close_tab(crate::ServoTabId(t.id));
+                            }
+                        }
+                    }
+                }
+                sh.tabs.sync_chrome(&mut self.chrome);
+                sh.set_active_zoom(self.profile.settings.zoom_factor());
+                self.last_rgba = None;
+                self.shields_dirty = true;
+            }
+            ForgetHistory => {
+                self.profile.history.clear();
+                let _ = self.profile.save_history();
+                self.show_page(Page::History);
+            }
+            ClearDownloads => {
+                let done: Vec<_> = self
+                    .profile
+                    .downloads
+                    .list()
+                    .iter()
+                    .filter(|d| d.state != crate::DownloadState::Active)
+                    .map(|d| d.id)
+                    .collect();
+                for id in done {
+                    self.profile.downloads.remove(id);
+                }
+                let _ = self.profile.save_downloads();
+                self.show_page(Page::Downloads);
+            }
+            Reclaim => sh.reclaim_memory(),
+            _ => {
+                let settings = &mut self.profile.settings;
+                match cmd {
+                    SetTheme(choice) => settings.theme = choice,
+                    Search(engine) => settings.search_engine = engine,
+                    Restore => settings.restore_session = !settings.restore_session,
+                    Home(current) => {
+                        let url = &self.chrome.active_url;
+                        if current && !crate::user_data::valid_homepage(url) {
+                            return;
+                        }
+                        settings.homepage = if current {
+                            url.clone()
+                        } else {
+                            NEW_TAB_URL.into()
+                        };
+                        settings.restore_session = false;
+                    }
+                    _ => return,
+                }
+                self.appearance();
+                self.show_page(previous);
+                if let Err(err) = self.profile.save_settings() {
+                    eprintln!("Settings write failed: {err}");
+                }
+            }
+        }
+    }
+    pub(super) fn chrome_key(
+        &mut self,
+        ev: &ActiveEventLoop,
+        key: &KeyCode,
+        logical: &Key,
+        mods: Modifiers,
+    ) -> bool {
+        let (w, h) = self.dimensions();
+        if mods.ctrl && !mods.alt {
+            if let KeyCode::Character(s) = key {
+                match s.to_ascii_lowercase().as_str() {
+                    "h" => self.show_page(Page::History),
+                    "j" => self.show_page(Page::Downloads),
+                    "o" if mods.shift => self.show_page(Page::Bookmarks),
+                    "n" => self.command(ev, Command::Window(mods.shift)),
+                    "," => self.show_page(Page::Settings),
+                    _ => return false,
+                }
+                return true;
+            }
+        }
+        if matches!(logical, Key::Named(NamedKey::F10)) {
+            if self.chrome.overlay == ActiveOverlay::MainMenu {
+                self.reset_focus()
+            } else {
+                self.show_page(Page::Menu)
+            }
+            return true;
+        }
+        if matches!(logical, Key::Named(NamedKey::F6)) {
+            self.apply_shortcut(ev, BrowserShortcut::FocusAddressBar);
+            return true;
+        }
+        if self.chrome.overlay == ActiveOverlay::MainMenu {
+            match key {
+                KeyCode::Escape => self.reset_focus(),
+                KeyCode::ArrowLeft => {
+                    if let Some(page) = self.chrome.panel.back() {
+                        self.show_page(page)
+                    } else {
+                        self.reset_focus()
+                    }
+                }
+                KeyCode::Enter | KeyCode::Space | KeyCode::ArrowRight => {
+                    if let Some(act) = self.chrome.panel.selected() {
+                        self.apply_chrome_action(ev, act);
+                    }
+                }
+                KeyCode::ArrowDown | KeyCode::ArrowUp | KeyCode::Tab => {
+                    self.chrome.hovered = None;
+                    self.chrome
+                        .panel
+                        .step_focus(!mods.shift && *key != KeyCode::ArrowUp, w, h);
+                }
+                _ => {}
+            }
+            self.redraw();
+            return true;
+        }
+        if *key == KeyCode::Tab
+            && !mods.ctrl
+            && !mods.alt
+            && (self.focus == FocusTarget::BrowserChrome || self.chrome.is_new_tab)
+        {
+            self.chrome.move_focus(!mods.shift, w, h);
+            self.focus = FocusTarget::BrowserChrome;
+            self.redraw();
+            return true;
+        }
+        if self.chrome.keyboard_focus.is_some() && matches!(key, KeyCode::Enter | KeyCode::Space) {
+            if let Some(act) = self.chrome.activate_focus(w, h) {
+                self.apply_chrome_action(ev, act);
+            }
+            return true;
+        }
+        if *key == KeyCode::Escape && self.chrome.keyboard_focus.is_some() {
+            self.reset_focus();
+            return true;
+        }
+        if matches!(key, KeyCode::Enter)
+            && self.chrome.find_bar_open
+            && !self.chrome.address_focused
+        {
+            self.find_index = self.find_index.wrapping_add(1);
+            self.start_find();
+            return true;
+        }
+        if self.chrome.is_new_tab
+            && !self.chrome.address_focused
+            && !self.chrome.find_bar_open
+            && self.chrome.overlay == ActiveOverlay::None
+            && !mods.ctrl
+            && !mods.alt
+            && matches!(key, KeyCode::Character(_))
+        {
+            self.chrome.focus_address_bar();
+        }
+        if self.chrome.address_focused {
+            self.timing("address");
+        }
+        false
+    }
+    pub(super) fn start_find(&mut self) {
+        self.find_rx = self
+            .shell
+            .as_ref()
+            .and_then(|sh| sh.find_text(&self.chrome.find_query, self.find_index));
+        self.chrome.find_status = if self.find_rx.is_some() {
+            "Searching…"
+        } else {
+            "No page"
+        }
+        .into();
+        self.redraw();
+    }
+    pub(super) fn chrome_click(&mut self, ev: &ActiveEventLoop, button: MouseButton) {
+        let (w, h) = self.dimensions();
+        let (x, y) = (
+            (self.cursor_phys.0 / self.scale()) as f32,
+            (self.cursor_phys.1 / self.scale()) as f32,
+        );
+        let hit = self.chrome.hit_test(w, h, x, y);
+        self.chrome.tooltip = false;
+        self.hover_start = Instant::now();
+        if let Some(Hit::Tab(i) | Hit::TabClose(i)) = hit {
+            if button == MouseButton::Right {
+                self.chrome.panel.anchor = x;
+                self.show_page(Page::Context(self.chrome.tabs[i].id));
+                return;
+            }
+            if button == MouseButton::Middle {
+                self.apply_chrome_action(ev, ChromeAction::CloseTab(i));
+                return;
+            }
+        }
+        if button != MouseButton::Left {
+            return;
+        }
+        if self.chrome.find_bar_open && y < DEFAULT_CHROME_HEIGHT {
+            self.chrome.close_find_bar();
+            self.sync_resize();
+        }
+        self.chrome.pressed = hit;
+        self.press_x = x;
+        self.focus = FocusTarget::BrowserChrome;
+        if let Some(sh) = &self.shell {
+            sh.set_content_focused(false);
+        }
+        let before = self.chrome.overlay;
+        if let Some(act) = self.chrome.handle_click(w, h, x, y) {
+            let bookmark = act == ChromeAction::ToggleBookmark;
+            if matches!(act, ChromeAction::SelectTab(_)) {
+                self.timing("switch");
+            }
+            if matches!(act, ChromeAction::FindQueryChanged(_)) {
+                self.find_index = self.find_index.wrapping_add(1);
+                self.start_find();
+                return;
+            }
+            self.apply_chrome_action(ev, act);
+            if bookmark && !self.chrome.is_new_tab {
+                self.show_page(Page::Bookmark);
+            }
+        }
+        if self.chrome.overlay == ActiveOverlay::None && !self.chrome.address_focused {
+            if before != ActiveOverlay::None {
+                self.reset_focus();
+            } else {
+                self.focus = FocusTarget::WebContent;
+                if let Some(sh) = &self.shell {
+                    sh.set_content_focused(true);
+                }
+            }
+        }
+        self.redraw();
+    }
+    pub(super) fn drag(&mut self, x: f32, hit: Option<Hit>, w: f32) {
+        if (self.press_x - x).abs() < 4. {
+            return;
+        }
+        match (self.chrome.pressed, hit) {
+            (Some(Hit::AddressBar), _) if self.chrome.address_focused => {
+                self.chrome.drag_address(w, x);
+                self.redraw();
+            }
+            (Some(Hit::Tab(from)), Some(Hit::Tab(to) | Hit::TabClose(to))) if from != to => {
+                if let Some(sh) = &mut self.shell {
+                    if sh.tabs.reorder_tab(from, to) {
+                        sh.tabs.sync_chrome(&mut self.chrome);
+                        self.chrome.pressed = Some(Hit::Tab(self.chrome.active_tab));
+                        self.press_x = x;
+                        self.redraw();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}

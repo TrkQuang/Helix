@@ -96,7 +96,9 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
             KeyCode::Character(c) if c.eq_ignore_ascii_case("d") && !mods.shift => {
                 return Some(BrowserShortcut::ToggleBookmark);
             }
-            KeyCode::Character(c) if c.eq_ignore_ascii_case("l") && !mods.shift => {
+            KeyCode::Character(c)
+                if (c.eq_ignore_ascii_case("l") || c.eq_ignore_ascii_case("k")) && !mods.shift =>
+            {
                 return Some(BrowserShortcut::FocusAddressBar);
             }
             KeyCode::Character(c) if c.eq_ignore_ascii_case("r") && !mods.shift => {
@@ -167,7 +169,7 @@ pub fn route_pointer(
     overlay: ActiveOverlay,
     is_internal_page: bool,
 ) -> PointerRoute {
-    if overlay != ActiveOverlay::None || is_internal_page {
+    if !matches!(overlay, ActiveOverlay::None | ActiveOverlay::FindInPage) || is_internal_page {
         return PointerRoute::Chrome;
     }
     if y < f64::from(chrome_phys_h) {

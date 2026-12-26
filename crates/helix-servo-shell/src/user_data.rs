@@ -767,9 +767,25 @@ impl DownloadsStore {
     }
 }
 
+/// Chrome appearance preference. System follows the current window theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Appearance {
+    /// Follow Windows.
+    #[default]
+    System,
+    /// Always dark.
+    Dark,
+    /// Always light.
+    Light,
+}
+
 /// User-configurable browser settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BrowserSettings {
+    /// Preferred browser chrome palette.
+    pub theme: Appearance,
+    /// Show the bookmarks shelf at startup.
+    pub bookmarks_bar: bool,
     /// Active omnibox search engine.
     pub search_engine: SearchEngine,
     /// Page zoom percentage clamped to `50..=300`.
@@ -785,6 +801,8 @@ pub struct BrowserSettings {
 impl Default for BrowserSettings {
     fn default() -> Self {
         Self {
+            theme: Appearance::System,
+            bookmarks_bar: false,
             search_engine: SearchEngine::DuckDuckGo,
             zoom_pct: DEFAULT_ZOOM_PCT,
             homepage: String::from(NEW_TAB_URL),
@@ -845,8 +863,8 @@ impl BrowserSettings {
             "false"
         };
         format!(
-            "HELIX_SETTINGS_V1\nsearch_engine={}\nzoom_pct={}\nhomepage={}\nrestore_session={restore}\ndownload_dir={}\n",
-            escape_field(self.search_engine.label()),
+            "HELIX_SETTINGS_V1\ntheme={:?}\nbookmarks_bar={}\nsearch_engine={}\nzoom_pct={}\nhomepage={}\nrestore_session={restore}\ndownload_dir={}\n",
+            self.theme, self.bookmarks_bar, escape_field(self.search_engine.label()),
             self.zoom_pct.clamp(MIN_ZOOM_PCT, MAX_ZOOM_PCT),
             escape_field(&self.homepage),
             escape_field(&self.download_dir.to_string_lossy()),
@@ -865,6 +883,14 @@ impl BrowserSettings {
             };
             let val = unescape_field(val_raw);
             match key.trim() {
+                "theme" => {
+                    settings.theme = match val.as_str() {
+                        "Dark" => Appearance::Dark,
+                        "Light" => Appearance::Light,
+                        _ => Appearance::System,
+                    }
+                }
+                "bookmarks_bar" => settings.bookmarks_bar = val == "true",
                 "search_engine" => settings.search_engine = SearchEngine::from_label(&val),
                 "zoom_pct" => {
                     if let Ok(pct) = val.trim().parse::<u16>() {
@@ -1185,7 +1211,21 @@ pub fn resolve_startup_tabs(
             .min(urls.len().saturating_sub(1));
         return (urls, active);
     }
+    if !config.new_window && !config.private_browsing && valid_homepage(&profile.settings.homepage)
+    {
+        return (vec![profile.settings.homepage.clone()], 0);
+    }
     (vec![String::from(NEW_TAB_URL)], 0)
+}
+
+pub(crate) fn valid_homepage(raw: &str) -> bool {
+    raw.len() <= 2048
+        && url::Url::parse(raw).is_ok_and(|u| {
+            matches!(u.scheme(), "https" | "http")
+                && u.has_host()
+                && u.username().is_empty()
+                && u.password().is_none()
+        })
 }
 
 /// Returns the platform-appropriate default download directory.

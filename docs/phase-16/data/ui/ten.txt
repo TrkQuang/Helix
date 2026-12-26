@@ -1,0 +1,28 @@
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+UI_PRESENT kind=resize elapsed_us=13632
+[2026-12-26T15:17:24Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:17:24Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:17:24Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:17:24Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:17:24Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:17:24Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:17:24Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:17:24Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:17:24Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:17:24Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+GUI_SCREENSHOT_META={"backend":"gpu-wgl-d3d11","width":1400,"height":850,"path":"C:/Users/shuut/AppData/Local/Temp/helix-ui-cquh7jbe/ten.png"}
+Closed Helix Servo shell: tabs=10 webviews=10 contexts=1 frames=15 init_ms=550.94 elapsed_ms=3363.72 private_B=269426688 ws_B=139567104
+  tab-1 status=complete url=http://127.0.0.1:63513/0 title="Field notes" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://127.0.0.1:63513/1 title="Architecture" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:63513/2 title="Tools for teams" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://127.0.0.1:63513/3 title="Lab journal" hist=1 back=false fwd=false
+  tab-5 status=complete url=http://127.0.0.1:63513/4 title="A quieter workspace" hist=1 back=false fwd=false
+  tab-6 status=complete url=http://127.0.0.1:63513/5 title="The weekly review" hist=1 back=false fwd=false
+  tab-7 status=complete url=http://127.0.0.1:63513/6 title="Reading list" hist=1 back=false fwd=false
+  tab-8 status=complete url=http://127.0.0.1:63513/7 title="Getting started" hist=1 back=false fwd=false
+  tab-9 status=complete url=http://127.0.0.1:63513/8 title="System design" hist=1 back=false fwd=false
+  tab-10 status=complete url=http://127.0.0.1:63513/9 title="Shortcuts" hist=1 back=false fwd=false
+screenshot=C:\Users\shuut\AppData\Local\Temp\helix-ui-cquh7jbe\ten.png
+SHIELDS_STATS={"evaluated_requests":10,"blocked_requests":0,"cosmetic_injections":10,"active_rule_count":112,"engine_load_ms":1,"median_match_us":4.60,"p95_match_us":88.90,"blocked_by_type":{},"blocked_by_site":{}}

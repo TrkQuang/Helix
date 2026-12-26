@@ -1,0 +1,17 @@
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+[2026-12-26T15:34:39Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:34:39Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:34:39Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:34:39Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:34:39Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+GUI_SCREENSHOT_META={"backend":"gpu-wgl-d3d11","width":1400,"height":850,"path":"C:/Users/shuut/AppData/Local/Temp/helix-ui-qoe4a56d/before_timings.png"}
+Closed Helix Servo shell: tabs=5 webviews=5 contexts=1 frames=45 init_ms=1012.58 elapsed_ms=20039.47 private_B=286380032 ws_B=142663680
+  tab-1 status=complete url=http://127.0.0.1:64626/0 title="Field notes" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://127.0.0.1:64626/1 title="Architecture" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:64626/2 title="Tools for teams" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://127.0.0.1:64626/3 title="Lab journal" hist=1 back=false fwd=false
+  tab-5 status=complete url=http://127.0.0.1:64626/4 title="A quieter workspace" hist=1 back=false fwd=false
+screenshot=C:\Users\shuut\AppData\Local\Temp\helix-ui-qoe4a56d\before_timings.png
+SHIELDS_STATS={"evaluated_requests":5,"blocked_requests":0,"cosmetic_injections":5,"active_rule_count":112,"engine_load_ms":1,"median_match_us":4.00,"p95_match_us":42.80,"blocked_by_type":{},"blocked_by_site":{}}

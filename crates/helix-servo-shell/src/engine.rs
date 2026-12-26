@@ -82,6 +82,8 @@ struct DelegateState {
     destroyed_order: VecDeque<ServoTabId>,
     stop_requested: HashSet<ServoTabId>,
     pending_events: VecDeque<ServoTabEvent>,
+    // Collapse rapid favicon updates to one snapshot per live tab per poll.
+    favicon_changes: HashSet<ServoTabId>,
     pending_popups: Vec<(ServoTabId, WebView, Option<String>)>,
     gate: HelixNavigationGate,
     dirty_frame: bool,
@@ -144,6 +146,14 @@ struct HelixWebViewDelegate {
 }
 
 impl WebViewDelegate for HelixWebViewDelegate {
+    fn notify_favicon_changed(&self, webview: WebView) {
+        let mut state = self.state.borrow_mut();
+        if let Some(id) = state.resolve_live_tab(webview.id()) {
+            state.favicon_changes.insert(id);
+            state.dirty_frame = true;
+        }
+    }
+
     fn notify_url_changed(&self, webview: WebView, url: Url) {
         let mut st = self.state.borrow_mut();
         if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
@@ -833,6 +843,47 @@ pub struct ServoShell {
     shut_down: bool,
 }
 
+/// Keep at most 4 KiB of pixels per tab. Only sample Servo's decoded first frame;
+/// never load or decode site-provided assets again in the browser process.
+fn tab_icon(webview: &WebView) -> Option<crate::chrome::TabIcon> {
+    use servo::PixelFormat::{BGRA8, K8, KA8, RGB8, RGBA8};
+    let image = webview.favicon()?;
+    let (w, h) = (image.width, image.height);
+    if !(1..=1024).contains(&w) || !(1..=1024).contains(&h) {
+        return None;
+    }
+    let channels = match image.format {
+        K8 => 1,
+        KA8 => 2,
+        RGB8 => 3,
+        RGBA8 | BGRA8 => 4,
+    };
+    let bytes = image.data();
+    if bytes.len() != (w * h * channels) as usize {
+        return None;
+    }
+    let (width, height) = (w.min(32), h.min(32));
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let start = ((y * h / height * w + x * w / width) * channels) as usize;
+            let pixel = &bytes[start..start + channels as usize];
+            rgba.extend_from_slice(&match image.format {
+                K8 => [pixel[0], pixel[0], pixel[0], 255],
+                KA8 => [pixel[0], pixel[0], pixel[0], pixel[1]],
+                RGB8 => [pixel[0], pixel[1], pixel[2], 255],
+                RGBA8 => [pixel[0], pixel[1], pixel[2], pixel[3]],
+                BGRA8 => [pixel[2], pixel[1], pixel[0], pixel[3]],
+            });
+        }
+    }
+    Some(crate::chrome::TabIcon {
+        width,
+        height,
+        rgba: rgba.into(),
+    })
+}
+
 impl ServoShell {
     /// Initializes one `Servo` instance and one shared `SoftwareRenderingContext`.
     ///
@@ -989,6 +1040,7 @@ impl ServoShell {
             destroyed_order: VecDeque::new(),
             stop_requested: HashSet::new(),
             pending_events: VecDeque::new(),
+            favicon_changes: HashSet::new(),
             pending_popups: Vec::new(),
             gate: gate.clone(),
             dirty_frame: false,
@@ -1081,7 +1133,11 @@ impl ServoShell {
         activate: bool,
     ) -> Result<ServoTabId, ServoShellError> {
         let decision = self.gate.evaluate(raw_url);
-        let tab_id = self.tabs.create_tab(raw_url, activate);
+        let tab_id = if self.ephemeral_config_dir.is_some() {
+            self.tabs.create_private_tab(raw_url, activate)
+        } else {
+            self.tabs.create_tab(raw_url, activate)
+        };
         self.tab_created_at.insert(tab_id, Instant::now());
 
         if let NavigationDecision::Deny(reason) = decision {
@@ -1258,6 +1314,7 @@ impl ServoShell {
         {
             let mut st = self.delegate_state.borrow_mut();
             st.mark_destroyed(tab_id);
+            st.favicon_changes.remove(&tab_id);
             st.stop_requested.remove(&tab_id);
             st.frame_ready_tabs.remove(&tab_id);
             st.first_render_at.remove(&tab_id);
@@ -1382,11 +1439,13 @@ impl ServoShell {
             return;
         }
         self.content_size = safe;
-        if let Some(ref rc) = self.rendering_context {
+        // Servo's Painter::resize_rendering_context compares the shared surface
+        // size before updating all attached viewports. Pre-sizing that surface
+        // here or in the window presenter would suppress reflow entirely.
+        if let Some(view) = self.webviews.values().next() {
+            view.resize(safe);
+        } else if let Some(rc) = &self.rendering_context {
             rc.resize(safe);
-        }
-        for wv in self.webviews.values() {
-            wv.resize(safe);
         }
         self.delegate_state.borrow_mut().dirty_frame = true;
     }
@@ -1412,7 +1471,11 @@ impl ServoShell {
         let popups = std::mem::take(&mut self.delegate_state.borrow_mut().pending_popups);
         for (parent_id, wv, url_opt) in popups {
             let init_url = url_opt.unwrap_or_else(|| String::from("about:blank"));
-            let new_id = self.tabs.create_tab(&init_url, true);
+            let new_id = if self.ephemeral_config_dir.is_some() {
+                self.tabs.create_private_tab(&init_url, true)
+            } else {
+                self.tabs.create_tab(&init_url, true)
+            };
             self.tab_created_at.insert(new_id, Instant::now());
             wv.resize(self.content_size);
             {
@@ -1434,6 +1497,10 @@ impl ServoShell {
         let (mut events, ready_times) = {
             let mut st = self.delegate_state.borrow_mut();
             let evs: Vec<ServoTabEvent> = st.pending_events.drain(..).collect();
+            for id in st.favicon_changes.drain() {
+                self.tabs
+                    .set_favicon(id, self.webviews.get(&id).and_then(tab_icon));
+            }
             let times: Vec<(ServoTabId, Instant)> = st.first_render_at.drain().collect();
             (evs, times)
         };
@@ -1856,6 +1923,28 @@ impl ServoShell {
         if let Some(wv) = self.active_webview() {
             wv.notify_input_event(InputEvent::Ime(servo::ImeEvent::Commit(text)));
         }
+    }
+
+    /// Search visible text without adding DOM nodes, style rules or page globals.
+    /// Delivery is asynchronous. A superseded search drops its receiver.
+    pub(crate) fn find_text(
+        &self,
+        query: &str,
+        index: usize,
+    ) -> Option<std::sync::mpsc::Receiver<String>> {
+        let wv = self.active_webview()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let script = include_str!("find.js")
+            .replace("__INDEX__", &index.to_string())
+            .replace("__QUERY__", &json_quote_str(query));
+        wv.evaluate_javascript(script, move |result| {
+            let label = match result {
+                Ok(servo::JSValue::String(s)) if s.len() < 32 => s,
+                _ => String::from("Unavailable"),
+            };
+            let _ = tx.send(label);
+        });
+        Some(rx)
     }
 
     /// Evaluates JavaScript on the active tab and waits up to `timeout` for the result.

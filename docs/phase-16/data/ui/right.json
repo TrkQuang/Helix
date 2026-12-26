@@ -1,0 +1,29 @@
+{
+  "case": "right",
+  "private_mode": false,
+  "tab_count": 5,
+  "window_ms": 1104.6,
+  "dpi": 120,
+  "private_B": 282374144,
+  "working_set_B": 146984960,
+  "sampled_s": 0.881,
+  "messages": 7,
+  "cpu_single_core_pct": 1.77,
+  "title": "Architecture \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 4.13,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "144bf4bd5e7476116f01341698daf46afa0b59a8d6416233944f78538ac26a9b",
+  "viewport_sub_scanlines_sha256": "6b7a2be5f58d1e48adac4603fae339282048e8314a32fb9d7142505b91234086",
+  "tabs_at_exit": [
+    "tab-1",
+    "tab-2"
+  ],
+  "checks": {
+    "tab_count": true
+  },
+  "exe_sha256": "e0339832c6976bb1dff45c1895d103984555f0c79a69d68ce70bd567df1f7a78"
+}
