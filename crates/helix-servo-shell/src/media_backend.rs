@@ -321,7 +321,7 @@ struct HelixServoPlayer {
     muted: AtomicBool,
     volume_bits: AtomicU64,
     rate_bits: AtomicU64,
-    duration_ms: AtomicU64,
+    duration_ms: Arc<AtomicU64>,
     alive: Arc<AtomicBool>,
 }
 
@@ -350,7 +350,7 @@ impl HelixServoPlayer {
             muted: AtomicBool::new(false),
             volume_bits: AtomicU64::new(1.0_f64.to_bits()),
             rate_bits: AtomicU64::new(1.0_f64.to_bits()),
-            duration_ms: AtomicU64::new(0),
+            duration_ms: Arc::new(AtomicU64::new(0)),
             alive: Arc::new(AtomicBool::new(true)),
         }
     }
@@ -412,7 +412,7 @@ impl HelixServoPlayer {
         let sender = self.sender.clone();
         let vr = self.video_renderer.clone();
         let alive = Arc::clone(&self.alive);
-        let dur_slot_is_zero = Arc::new(AtomicU64::new(self.duration_ms.load(Ordering::Relaxed)));
+        let dur_slot = Arc::clone(&self.duration_ms);
         let _ = thread::Builder::new()
             .name(format!("helix-media-pump-{}", session.id()))
             .spawn(move || {
@@ -425,7 +425,7 @@ impl HelixServoPlayer {
                         break;
                     };
                     if let Some(ev) = ev_opt {
-                        dispatch_event(ev, &sender, vr.as_ref(), &dur_slot_is_zero);
+                        dispatch_event(ev, &sender, vr.as_ref(), &dur_slot);
                     }
                 }
             });

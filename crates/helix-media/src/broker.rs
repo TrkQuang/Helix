@@ -31,6 +31,7 @@ use crate::wmf::shared_texture::{
 };
 
 const PLAYER_EVENT_QUEUE_BOUND: usize = 16;
+const MAX_RENDERER_BRIDGE_PLAYERS: usize = 16;
 
 /// Snapshot thống kê pipeline GPU frame trong Browser Process.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -332,9 +333,9 @@ impl GpuFrameRegistry {
 
     /// Snapshot số liệu thực tế phục vụ log & kiểm thử.
     pub fn snapshot(&self) -> GpuFrameRegistrySnapshot {
-        self.inner
-            .lock()
-            .map_or_else(|_| GpuFrameRegistrySnapshot::default(), |g| {
+        self.inner.lock().map_or_else(
+            |_| GpuFrameRegistrySnapshot::default(),
+            |g| {
                 let in_use = g
                     .pools
                     .values()
@@ -356,7 +357,8 @@ impl GpuFrameRegistry {
                     cpu_fallback_frames: g.cpu_fallback_frames,
                     cpu_readback_frames: g.cpu_readback_frames,
                 }
-            })
+            },
+        )
     }
 }
 
@@ -582,9 +584,7 @@ impl MediaBroker {
 
     /// Trả về `idle_ttl` hiện hành.
     pub fn idle_ttl(&self) -> Duration {
-        self.inner
-            .lock()
-            .map_or(DEFAULT_IDLE_TTL, |st| st.idle_ttl)
+        self.inner.lock().map_or(DEFAULT_IDLE_TTL, |st| st.idle_ttl)
     }
 
     /// Returns live process health and RAM metrics without spawning a process.
@@ -642,7 +642,9 @@ impl MediaBroker {
             .map(PathBuf::from)
             .map(|d| d.join(format!(".helix_read_probe_{pid}.tmp")));
         let _guard = ProbeFileGuard(probe_path.as_ref().and_then(|p| {
-            std::fs::write(p, b"helix-read-probe").ok().map(|()| p.clone())
+            std::fs::write(p, b"helix-read-probe")
+                .ok()
+                .map(|()| p.clone())
         }));
         let (tx, rx) = mpsc::channel();
         {
@@ -1319,6 +1321,25 @@ fn run_renderer_bridge_session(
                 seekable,
                 enable_audio,
             } => {
+                if forwarders.len() >= MAX_RENDERER_BRIDGE_PLAYERS
+                    || forwarders.contains_key(&player_id)
+                {
+                    let msg = if forwarders.contains_key(&player_id) {
+                        "duplicate player_id on renderer bridge session"
+                    } else {
+                        "renderer bridge player limit reached"
+                    };
+                    if let Ok(mut w) = writer.lock() {
+                        let _ = write_event(
+                            &mut *w,
+                            &MediaEvent::Error {
+                                player_id,
+                                message: String::from(msg),
+                            },
+                        );
+                    }
+                    continue;
+                }
                 let res = broker.ensure_started().and_then(|()| {
                     let st = broker
                         .inner
@@ -1383,8 +1404,18 @@ fn run_renderer_bridge_session(
             MediaCommand::DestroyPlayer { player_id } => {
                 if let Some(a) = forwarders.remove(&player_id) {
                     a.store(0, Ordering::Release);
+                    let _ = broker.destroy_player(player_id);
+                } else if let Ok(mut w) = writer.lock() {
+                    let _ = write_event(
+                        &mut *w,
+                        &MediaEvent::Error {
+                            player_id,
+                            message: String::from(
+                                "unauthorized DestroyPlayer for unowned player_id",
+                            ),
+                        },
+                    );
                 }
-                let _ = broker.destroy_player(player_id);
             }
             MediaCommand::ExportSharedTestFrame { .. }
             | MediaCommand::SelfSecurityCheck { .. }
@@ -1403,6 +1434,34 @@ fn run_renderer_bridge_session(
                 }
             }
             other => {
+                let owner_id = match &other {
+                    MediaCommand::SetInputSize { player_id, .. }
+                    | MediaCommand::PushData { player_id, .. }
+                    | MediaCommand::EndOfStream { player_id }
+                    | MediaCommand::Play { player_id }
+                    | MediaCommand::Pause { player_id }
+                    | MediaCommand::Seek { player_id, .. }
+                    | MediaCommand::Stop { player_id }
+                    | MediaCommand::SetVolume { player_id, .. }
+                    | MediaCommand::SetMute { player_id, .. } => Some(*player_id),
+                    _ => None,
+                };
+                if let Some(pid) = owner_id {
+                    if !forwarders.contains_key(&pid) {
+                        if let Ok(mut w) = writer.lock() {
+                            let _ = write_event(
+                                &mut *w,
+                                &MediaEvent::Error {
+                                    player_id: pid,
+                                    message: String::from(
+                                        "unauthorized media command for unowned player_id",
+                                    ),
+                                },
+                            );
+                        }
+                        continue;
+                    }
+                }
                 let _ = broker.send_raw(other);
             }
         }
@@ -1472,14 +1531,10 @@ fn broker_reader_loop(
                 // Nhân bản NT handle chỉ trong Browser Process và kiểm tra khớp adapter_luid.
                 if let Some((ref reg, ref proc_h_arc, target_cfg)) = gpu_ctx {
                     let expected_luid = target_cfg.map_or(metadata.adapter_luid, |(l, _)| l);
-                    let raw_proc_opt = proc_h_arc
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.map(|(_pid, h)| h));
+                    let raw_proc_opt = proc_h_arc.lock().ok().and_then(|g| g.map(|(_pid, h)| h));
                     if let Some(raw_proc) = raw_proc_opt {
-                        let src_proc = windows::Win32::Foundation::HANDLE(
-                            raw_proc as *mut std::ffi::c_void,
-                        );
+                        let src_proc =
+                            windows::Win32::Foundation::HANDLE(raw_proc as *mut std::ffi::c_void);
                         let mut duped = Vec::with_capacity(handles_in_utility.len());
                         let mut ok = !handles_in_utility.is_empty();
                         for rh in handles_in_utility {
@@ -1491,9 +1546,7 @@ fn broker_reader_loop(
                             ) {
                                 Ok(owned) => duped.push(owned),
                                 Err(err) => {
-                                    eprintln!(
-                                        "HELIX_GPU_POOL_REJECT player={player_id}: {err}"
-                                    );
+                                    eprintln!("HELIX_GPU_POOL_REJECT player={player_id}: {err}");
                                     ok = false;
                                     break;
                                 }

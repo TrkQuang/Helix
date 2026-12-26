@@ -205,13 +205,30 @@ fn verify_server_pid(file: &File, expected_pid: u32, name: &str) -> Result<(), M
     Ok(())
 }
 
-/// Checks that `sid` is a strictly numeric Windows SID string safe to interpolate into SDDL.
+/// Checks that `sid` is a strictly numeric Windows SID string safe to interpolate into SDDL
+/// (`S-1-<authority>(<subauthority>)+`).
 pub fn is_valid_sddl_sid(sid: &str) -> bool {
-    sid.starts_with("S-1-")
-        && sid.len() <= 184
-        && sid
-            .bytes()
-            .all(|b| b == b'S' || b == b'-' || b.is_ascii_digit())
+    if sid.len() > 184 {
+        return false;
+    }
+    let Some(rest) = sid.strip_prefix("S-1-") else {
+        return false;
+    };
+    let mut parts = rest.split('-');
+    let Some(authority) = parts.next() else {
+        return false;
+    };
+    if authority.is_empty() || !authority.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let mut sub_count = 0_usize;
+    for sub in parts {
+        if sub.is_empty() || !sub.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        sub_count += 1;
+    }
+    sub_count >= 1
 }
 
 fn create_one_pipe(

@@ -8,9 +8,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use dpi::PhysicalSize;
 use helix_core::OriginGenerator;
@@ -542,10 +542,94 @@ fn configure_windows_appcontainer_spawner() -> Result<(), ServoShellError> {
     Ok(())
 }
 
+static PRIVATE_DIR_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn resolve_default_servo_profile_dir() -> PathBuf {
+    #[cfg(windows)]
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let trimmed = local.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed)
+                .join("HelixBrowser")
+                .join("Default")
+                .join("servo-profile");
+        }
+    }
+    if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+        let trimmed = xdg.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed)
+                .join("helix-browser")
+                .join("Default")
+                .join("servo-profile");
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let trimmed = home.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed)
+                .join(".local")
+                .join("share")
+                .join("helix-browser")
+                .join("Default")
+                .join("servo-profile");
+        }
+    }
+    std::env::temp_dir()
+        .join("HelixBrowser")
+        .join("Default")
+        .join("servo-profile")
+}
+
+fn create_ephemeral_private_dir() -> Result<PathBuf, ServoShellError> {
+    let seq = PRIVATE_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+    let epoch_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let dir = std::env::temp_dir().join(format!(
+        "helix-private-{}-{seq}-{epoch_ms}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        ServoShellError::WindowInit(format!(
+            "failed to create ephemeral private config_dir {}: {e}",
+            dir.display()
+        ))
+    })?;
+    Ok(dir)
+}
+
+fn cleanup_ephemeral_dir(dir: &PathBuf) {
+    // Allow Servo storage/SQLite background threads a short window on Windows to close handles.
+    for attempt in 0..5 {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) if attempt == 4 => {
+                eprintln!("HELIX_PRIVATE_DIR_CLEANUP_WARN {}: {e}", dir.display());
+            }
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+}
+
 fn build_servo_preferences(gpu_media_enabled: bool) -> servo::Preferences {
-    // Phase 13.3 Opt-B + Phase 13.4 Milestones 13.4.4-13.4.5 + Phase 14.3 GPU video:
-    // 8GB-host tuned prefs with mature upstream Servo 0.9.0 Web APIs & CSS enabled.
+    // Phase 13.3 Opt-B + Phase 13.4 Milestones 13.4.4-13.4.5 + Phase 14.3 GPU video
+    // + Phase 16 web-compat audit:
+    // 8GB-host tuned prefs with genuinely implemented upstream Servo 0.9.0 Web APIs & CSS enabled.
     // Keeps `js_mem_gc_compacting_enabled = false` per Servo upstream #47577.
+    //
+    // Audited upstream Servo 0.9.0 APIs intentionally NOT shimmed here:
+    // - CSS `:has()`: gated by `stylo` static pref `layout.css.has-selector.enabled`
+    //   (`stylo-0.25.0/servo/selector_parser.rs:601-602`), not exposed in `servo-config-0.9.0/prefs.rs`.
+    // - CSS `@container`: `layout_css_container_queries_enabled` is enabled below and mapped in
+    //   `prefs.rs:60-61`, but `servo-layout-0.9.0` lacks container-size query evaluation.
+    // - `crypto.subtle`: `dom_crypto_subtle_enabled` defaults `true`, but Cargo feature
+    //   `servo/subtlecrypto` (~40 extra crypto deps) is disabled in `helix-servo-shell/Cargo.toml`.
+    // - `requestIdleCallback`: absent in `servo-script-0.9.0`.
+    // - WebGL/WebGL2: Cargo feature `servo/webgl` is disabled in `helix-servo-shell/Cargo.toml`.
+    // - MSE (`MediaSource`/`SourceBuffer`): absent in `servo-script-0.9.0` (only a TODO comment
+    //   in `htmlmediaelement.rs:1869`).
     servo::Preferences {
         media_glvideo_enabled: gpu_media_enabled,
         layout_threads: 2,
@@ -572,9 +656,17 @@ fn build_servo_preferences(gpu_media_enabled: bool) -> servo::Preferences {
         dom_fontface_enabled: true,
         dom_visual_viewport_enabled: true,
         dom_indexeddb_enabled: true,
+        // Implemented in `servo-script-0.9.0/dom/serviceworker/` (0 `todo!`/`unimplemented!`)
+        // and `servo-storage-0.9.0/cache_storage.rs` (`MemCacheStorageEngine`, in-memory only).
+        // Exposes both `navigator.serviceWorker` and Cache API (`window.caches`).
+        dom_serviceworker_enabled: true,
+        // Implemented in `servo-script-0.9.0/dom/animations/` (0 `todo!`/`unimplemented!`/`panic!`).
+        dom_web_animations_enabled: true,
         layout_css_aspect_ratio_enabled: true,
         layout_css_container_queries_enabled: true,
         layout_css_backdrop_filter_enabled: true,
+        // Implemented in `servo-layout-0.9.0` and mapped in `servo-config-0.9.0/prefs.rs:72-73`.
+        layout_css_webkit_text_fill_color_enabled: true,
         dom_webxr_enabled: false,
         dom_webxr_glwindow_enabled: false,
         dom_webxr_hands_enabled: false,
@@ -605,6 +697,7 @@ pub struct ServoShell {
     first_render_ms: Cell<Option<u64>>,
     multiprocess_enabled: bool,
     sandbox_enabled: bool,
+    ephemeral_config_dir: Option<PathBuf>,
     shut_down: bool,
 }
 
@@ -642,7 +735,7 @@ impl ServoShell {
     /// # Errors
     /// Returns [`ServoShellError::WindowInit`] if mandatory Windows `AppContainer` sandbox
     /// initialization fails.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     pub fn new_with_rendering_context(
         config: &ServoShellConfig,
         content_width: u32,
@@ -690,12 +783,40 @@ impl ServoShell {
         let woke = Arc::new(AtomicBool::new(false));
         let waker = SignalWaker::new(Arc::clone(&woke), wake_callback);
 
+        // Wire Servo `Opts::config_dir` explicitly so IndexedDB/SQLite never leak `bottles/`
+        // into CWD. Upstream Servo 0.9.0 `servo-storage-0.9.0/client_storage.rs:707` executes
+        // `let _ = temp_dir;` before `SqliteEngine::new(storage_dir)`, immediately dropping
+        // the TempDir whenever `config_dir.is_none() || temporary_storage == true`, which falls
+        // back to `SqliteEngine::memory()` with `base_dir: PathBuf::new()` (CWD).
+        // Keeping `temporary_storage: false` with a real directory avoids that bug in both
+        // modes; private mode uses a unique ephemeral temp dir deleted in `shutdown()` / `Drop`.
+        let (servo_config_dir, ephemeral_config_dir) = if config.private_browsing {
+            let dir = create_ephemeral_private_dir()?;
+            (dir.clone(), Some(dir))
+        } else {
+            let dir = config
+                .user_data_dir
+                .as_ref()
+                .map_or_else(resolve_default_servo_profile_dir, |p| {
+                    p.join("servo-profile")
+                });
+            std::fs::create_dir_all(&dir).map_err(|e| {
+                ServoShellError::WindowInit(format!(
+                    "failed to create servo config_dir {}: {e}",
+                    dir.display()
+                ))
+            })?;
+            (dir, None)
+        };
+
         // NOTE: Keep Servo's built-in `sandbox = false` because Servo 0.9.0's `gaol` path panics
         // on Windows. Helix enforces Windows AppContainer via `HelixAppContainerSpawner` and
         // child-side `apply_renderer_self_hardening()` before `servo::run_content_process()`.
         let opts = servo::Opts {
             multiprocess: config.enable_multiprocess,
             sandbox: false,
+            config_dir: Some(servo_config_dir),
+            temporary_storage: false,
             ..servo::Opts::default()
         };
 
@@ -754,6 +875,7 @@ impl ServoShell {
             first_render_ms: Cell::new(None),
             multiprocess_enabled: config.enable_multiprocess,
             sandbox_enabled,
+            ephemeral_config_dir,
             shut_down: false,
         })
     }
@@ -1662,6 +1784,9 @@ impl ServoShell {
             }
         }
         crate::media_backend::shutdown_global_broker();
+        if let Some(dir) = self.ephemeral_config_dir.take() {
+            cleanup_ephemeral_dir(&dir);
+        }
     }
 
     fn active_webview(&self) -> Option<&WebView> {
