@@ -62,3 +62,19 @@ Trích nguyên văn từ kiểm toán `security-audit` (`#30`):
 ## 4. Ràng buộc an toàn dữ liệu người dùng (Phát hiện thực nghiệm trong Soak Run 1)
 
 Trong lần chạy soak đầu tiên không truyền `--private` ([soak_idle_180s_run1_evidence.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/soak_idle_180s_run1_evidence.txt)), cửa sổ trình duyệt hiển thị đã nhận thao tác duyệt web thực tế, làm `%LOCALAPPDATA%\HelixBrowser\Default\history.tsv` và `session.cfg` lưu lại phiên người dùng. Phát hiện này chứng minh cơ chế lưu profile hoạt động đúng thực tế, đồng thời nhấn mạnh yêu cầu mọi harness tự động **phải luôn truyền `--private --user-data-dir <temp>`** để tránh nhiễm chéo dữ liệu (xem thêm [PHASE-16-STABILITY-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-STABILITY-REPORT.md)).
+
+---
+
+## 5. Ranh giới Bảo mật Helix Native Shields (`f300243..edaf1ba`)
+
+> **Kiểm toán độc lập `shields-auditor`:** **`CONDITIONAL PASS`** (`0` `BLOCKER`/`HIGH`; `3` `MEDIUM` mới: thiếu `MPL-2.0`/filter-list notices trong `dist/`, race lost-update/split-state trong `apply_validated_list_update` tại `engine.rs:742-795` & `lists.rs:340-353`, và `youtube_on` timeout `-1` ở bộ 11 site; xem [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md)). Các rủi ro mở gốc Phase 16 ở Mục 3 (`broker.rs:1324-1363`, `patches/ipc-channel-0.23.2.diff`, `NotSigned`) **không thay đổi**.
+
+| Hạng mục bảo mật Shields | Vị trí | Trạng thái / Bằng chứng |
+|---|---|---|
+| Cấm hoàn toàn `unsafe` | `crates/helix-adblock/src/lib.rs:14`, `Cargo.toml:21` | `#![forbid(unsafe_code)]`, `unsafe_code = "forbid"`. |
+| **Bịt bypass redirect `301`/`307`** | `patches/servo-net-0.9.0/request_interceptor.rs:35` (`44f3a70`) | Sửa `request.url()` → `request.current_url()` (1 dòng); `phase16_shields_integration` chuyển từ `FAIL (left: 2, right: 0)` sang **`4/4 PASS`**. |
+| `0` ghi đĩa trong chế độ `--private` | `crates/helix-adblock/src/engine.rs` (`trigger_background_update`, `apply_validated_list_update`) | `test_persistence_and_private_mode_zero_write` (`PASS`); `BOTTLES_LEAKED=0` trên toàn bộ A–I, 11 site ON/OFF và 2×180s soak. |
+| Sanitizer & giới hạn cosmetic CSS | `crates/helix-adblock/src/cosmetic.rs` | Chặn `{`, `}`, `<`, `>`, `;`, `\0`, `\r`, `\n`, `url(`, `@import`, `expression(`; `MAX_SELECTOR_LEN = 512`, `MAX_COSMETIC_SELECTORS = 512`; **không thực thi** scriptlet (`##+js(...)`) hoặc procedural rules. |
+| Atomic validate-before-swap & rollback | `crates/helix-adblock/src/lists.rs`, `engine.rs` | Chặn payload rỗng, > `32 MiB`, NUL byte, invalid UTF-8, 0 rule hợp lệ, non-`https://` URL; ghi `.tmp` + `sync_all()` + `fs::rename()`. Kiểm chứng bởi `test_atomic_update_and_rollback_on_corruption` & `test_concurrent_reads_during_live_engine_swap`. |
+| Không thêm TLS/HTTP client stack | `crates/helix-adblock/Cargo.toml`, `lists.rs:24` | Tách transport qua `ListFetcher` cắm ngoài (chưa gắn HTTPS fetcher mặc định; không tạo báo cáo tải giả). |
+| Bảo toàn SOP / CORS / CSP / Sandbox | `shields_regression_tests.txt` | `origin_isolation_sop` `4/4`, `wpt_compat` `4/4`, `phase16_security_regression` `8/8`, `media_hardening_security` `4/4`, `media_sandbox_logonsid_p14_3` `2/2`, `sandbox_crash_recovery` `1/1` — đều `PASS`. |

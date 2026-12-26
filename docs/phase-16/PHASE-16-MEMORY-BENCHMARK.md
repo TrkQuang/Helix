@@ -76,3 +76,39 @@ Cả hai đều chạy cửa sổ GUI gốc (`1280x760`, GPU hardware, **không*
 - Các kịch bản `A–J` trên web nội bộ (`127.0.0.1` / `localhost`) không đại diện cho các SPA mạng xã hội nặng (`discord` marketing trên web thật đạt `684.48 MiB Priv` trong `web_compat_results.txt`).
 - `GPU Ded/Shr` của Helix ở `F_1080P_VIDEO` (`193.42 / 97.78 MB`) cao hơn Brave (`79.62 / 26.07 MB`) do WMF + pool D3D11 shared texture chưa tinh gọn thêm.
 - Kết quả soak dài hạn xem tại [PHASE-16-STABILITY-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-STABILITY-REPORT.md).
+
+---
+
+## 5. Benchmark A/B Helix Native Shields (`A–I`) & Soak `2×180s` với Shields
+
+Nguồn: [shields_ab_bench.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/shields_ab_bench.txt), [soak_idle_shields_180s.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/soak_idle_shields_180s.txt), [soak_mixed_shields_180s.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/soak_mixed_shields_180s.txt). Chi tiết đầy đủ tại [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md).
+
+### 5.1. Overhead Shields (`A–I`, `-M --headless --private`, `BOTTLES_LEAKED_SCENARIOS=0`)
+
+| Kịch bản | `priv_B` (`MB`) | `ws_B` (`MB`) | `cpu%` | `rules` | `load_ms` | `eval` / `blk` / `cos` | `med` / `p95` (µs) | `srv_hits` |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `A_DISABLED_AD_HEAVY` | `228,581,376` (`217.99`) | `119,898,112` (`114.34`) | `N/A` | 0 | 0 | 27 / 0 / 0 | 0.9 / 21.5 | `23 (ads=11,trk=5,pg=2,as=1,tp=4)` |
+| `B_DEFAULT_BUNDLED_AD_HEAVY` | `223,223,808` (`212.88`) | `104,800,256` (`99.95`) | `1.6%` | 112 | 2 | 26 / 5 / 1 | 7.6 / 133.6 | `18 (ads=9,trk=5,pg=0,as=0,tp=4)` |
+| `C_MULTI_LIST_AD_HEAVY` | `226,050,048` (`215.58`) | `120,918,016` (`115.32`) | `0%` | 2,681 | 7 | 26 / 5 / 1 | 12.7 / 128.9 | `18 (ads=9,trk=5,pg=0,as=0,tp=4)` |
+| `D_5TABS_AD_HEAVY_OFF` | `231,768,064` (`221.03`) | `122,781,696` (`117.09`) | `0%` | 0 | 0 | 135 / 0 / 0 | 1.0 / 13.5 | `112 (ads=53,trk=25,pg=9,as=5,tp=20)` |
+| `D_5TABS_AD_HEAVY_ON` | `226,770,944` (`216.27`) | `122,458,112` (`116.79`) | `1.6%` | 123 | 1 | 130 / 25 / 5 | 9.1 / 47.2 | `90 (ads=45,trk=25,pg=0,as=0,tp=20)` |
+| `E_JS_HEAVY_OFF` | `207,855,616` (`198.23`) | `116,580,352` (`111.18`) | `0%` | 0 | 0 | 16 / 0 / 0 | 1.5 / 22.1 | `15 (ads=6,trk=8,pg=1,as=0,tp=0)` |
+| `E_JS_HEAVY_ON` | `208,261,120` (`198.61`) | `117,485,568` (`112.04`) | `1.6%` | 123 | 0 | 16 / 1 / 1 | 7.6 / 86.8 | `14 (ads=6,trk=8,pg=0,as=0,tp=0)` |
+| `F_IMAGE_GRID_OFF` | `248,213,504` (`236.71`) | `123,457,536` (`117.74`) | `1.6%` | 0 | 0 | 35 / 0 / 0 | 1.5 / 12.5 | `8 (ads=4,trk=2,pg=0,as=0,tp=2)` |
+| `F_IMAGE_GRID_ON` | `249,286,656` (`237.74`) | `123,768,832` (`118.04`) | `1.6%` | 123 | 1 | 35 / 2 / 1 | 3.7 / 24.7 | `6 (ads=2,trk=2,pg=0,as=0,tp=2)` |
+| `G_YOUTUBE_OFF` | `281,690,112` (`268.64`) | `147,927,040` (`141.07`) | `148.4%` | 0 | 0 | 56 / 0 / 0 | 2.0 / 13.5 | `N/A` |
+| `G_YOUTUBE_ON` | `254,717,952` (`242.92`) | `143,306,752` (`136.67`) | `81.2%` | 112 | 0 | 51 / 1 / 1 | 9.8 / 343.8 | `N/A` |
+| `H_LIST_OVERHEAD_DEFAULT` | `222,973,952` (`212.64`) | `119,771,136` (`114.22`) | `1.6%` | 112 | 0 | 26 / 5 / 1 | 8.5 / 131.3 | `18 (ads=9,trk=5,pg=0,as=0,tp=4)` |
+| `H_LIST_OVERHEAD_AB_SMALL` | `225,148,928` (`214.72`) | `122,884,096` (`117.19`) | `0%` | 123 | 1 | 26 / 5 / 1 | 6.4 / 65.0 | `18 (ads=9,trk=5,pg=0,as=0,tp=4)` |
+| `H_LIST_OVERHEAD_MULTI_2K` | `225,742,848` (`215.29`) | `122,269,696` (`116.61`) | `0%` | 2,681 | 3 | 26 / 5 / 1 | 7.4 / 83.5 | `18 (ads=9,trk=5,pg=0,as=0,tp=4)` |
+| `I_IDLE_15S_AFTER_FILTER_OFF` | `230,309,888` (`219.64`) | `121,143,296` (`115.53`) | `1.6%` | 0 | 0 | 27 / 0 / 0 | 1.8 / 26.5 | `23 (ads=11,trk=5,pg=2,as=1,tp=4)` |
+| `I_IDLE_15S_AFTER_FILTER_ON` | `225,447,936` (`215.00`) | `120,668,160` (`115.08`) | `0%` | 123 | 1 | 26 / 5 / 1 | 8.9 / 77.4 | `18 (ads=9,trk=5,pg=0,as=0,tp=4)` |
+
+*Tóm tắt:* Nạp `112 → 2,681` rule chỉ tốn `+2.65 MB Priv` (`H_DEFAULT 212.64 → H_MULTI_2K 215.29 MB`) và `3–7 ms`.
+
+### 5.2. `2×180s` Soak với Shields (`--private`, `GPU WGL-D3D11`, `>180s: NOT_TESTED`)
+
+| Kịch bản | `T=0s → T=180s` Priv | Delta / Slope | `T=0s → T=180s` WS | `SHIELDS_STATS` | `GPU_MEDIA_STATS` / Thoát |
+|---|---:|---:|---:|---|---|
+| `BROWSER_IDLE_SHIELDS_180S` (`5` procs) | `322.9 → 260.93 MB` | **`-61.97 MB`** (`-20.66 MB/min`) | `293.36 → 194.15 MB` (`-99.21 MB`) | `rules=112, eval=10, blk=0, cos=5, med=47.4, p95=96.1 µs` | `EXIT_CODE=0`, `BOTTLES_LEAKED=False` |
+| `MIXED_WORKLOAD_SHIELDS_180S` (`6` procs) | `407.25 → 374.36 MB` | **`-32.89 MB`** (`-10.96 MB/min`) | `399.45 → 273.51 MB` (`-125.94 MB`) | `rules=112, eval=12, blk=0, cos=6, med=39.3, p95=62.5 µs` | `gpu_frames_ready=91, presented=93, cpu_fallback=0, cpu_readback=0`, `EXIT_CODE=0`, `BOTTLES_LEAKED=False` |

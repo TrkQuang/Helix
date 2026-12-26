@@ -184,3 +184,17 @@ Chỉ mở lại `ADR-0049` khi **đồng thời** thỏa mãn:
    - Rebase sạch cả 4 patch (kể cả `servo-paint` `HelixTopDownMediaWrapper` và `ipc-channel` exact-SID ACL).
    - Xác minh `AppContainer Caps=0`, `Low IL 0x1000`, `WGL_NV_DX_interop` (`0` CPU fallback trên `1080p`), và không tăng mạnh bộ nhớ Private/binary size hay làm OOM bước link MSVC.
    - Đạt lại `FORBIDDEN_DLL_HITS=0` và toàn bộ kiểm thử hồi quy Phase 16.
+
+---
+
+## 8. Bổ sung Kiến trúc Late-Stage: Helix Native Shields (`f300243..edaf1ba`)
+
+> Tài liệu chi tiết đầy đủ: [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md) *(kiểm toán độc lập `shields-auditor`: `PENDING`)*.
+
+- **Crate độc lập `crates/helix-adblock/`** (`[workspace]` riêng, `MIT OR Apache-2.0`, `#![forbid(unsafe_code)]`): bọc Brave **`adblock-rust =0.14.0`** (`MPL-2.0`, `default-features = false`, `features = ["embedded-domain-resolver", "full-regex-handling"]`; tắt `single-thread` để `Send + Sync`, tắt `css-validation`/`content-blocking` để tránh xung đột `cssparser`/`selectors` với Servo).
+- **Dual `Engine` (`CompiledEngines`):** tách riêng `ad_engine` (`easylist-core` + `hosts-core` + ad local lists) và `tracking_engine` (`easyprivacy-core` + privacy local lists) để bật/tắt độc lập `adblock_enabled` và `tracking_protection_enabled`; `cosmetic_filtering_enabled` độc lập.
+- **Điểm chặn pre-dispatch trên `servo = "=0.9.0"`:** `WebViewDelegate::load_web_resource` ([engine.rs](file:///c:/Users/shuut/Documents/HelixEngine/crates/helix-servo-shell/src/engine.rs#L332-L352), được gọi từ `patches/servo-net-0.9.0/fetch/methods.rs:558`) gọi `load.intercept(WebResourceResponse::new(url)).cancel()` khi bị chặn. Không bao giờ chặn navigation top-level (`Destination::Document`).
+- **Bản vá 1 dòng `patches/servo-net-0.9.0/request_interceptor.rs:35` (`44f3a70`):** đổi `url: request.url()` → **`url: request.current_url()`** để bịt lỗ hổng bypass redirect (`301`/`307`) khiến request đích lọt qua filter hook ở upstream Servo `0.9.0`.
+- **Cosmetic CSS thuần (`cosmetic.rs`):** inject idempotent `<style id="helix-shields-cosmetic" data-helix-shields="1">` tại `LoadStatus::HeadParsed` và `LoadStatus::Complete`; sanitize chặt selector (`MAX_SELECTOR_LEN = 512`, chặn `{ } < > ; \0 \r \n url( @import expression(`) và giới hạn tối đa `MAX_COSMETIC_SELECTORS = 512`. Scriptlet (`##+js(...)`) và procedural cosmetic rules bị bỏ qua an toàn (`unsupported_scriptlet_skipped = true`).
+- **Cập nhật & lưu trữ an toàn:** `atomic_write_file()` cho `shields_config.cfg` (`0` ghi đĩa trong `--private`); `apply_validated_list_update()` theo cơ chế validate-before-swap (chặn rỗng, > `32 MiB`, NUL, non-UTF-8, 0 rule hợp lệ, non-`https://`); transport HTTP cắm ngoài qua `ListFetcher` (chưa gắn fetcher mặc định để không thêm TLS stack xung đột `aws-lc-rs`/`ring`).
+- **Native Shields UI (`d85c258`):** `src/{chrome,input,tabs,window}.rs` bổ sung nút Shield + badge `#E85D3F` (`ACCENT_SHIELD`), popover panel tối (`SHIELDS FOR THIS SITE`, `AD BLOCK`, `TRACKING`, `COSMETIC`, danh sách bộ lọc + `REFRESH` + `last_error`), phím tắt **`Alt+S`** (`BrowserShortcut::ToggleShieldsPanel`), và bộ đếm theo tab `TabRegistry::blocked_counts`.

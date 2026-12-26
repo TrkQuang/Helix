@@ -20,6 +20,7 @@
 8. [PHASE-16-TEST-RESULTS.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-TEST-RESULTS.md) — 29/29 targets (`135/135 PASS`), `fmt`/`clippy`/build/`helix-media-lib`
 9. [PHASE-16-DEPENDENCY-AUDIT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-DEPENDENCY-AUDIT.md) — `dumpbin /dependents` (`41` DLL, `FORBIDDEN_DLL_HITS=0`)
 10. `PHASE-16-REPORT.md` — Tài liệu tổng hợp này
+11. [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md) — **Helix Native Shields** (`helix-adblock` / Brave `adblock-rust 0.14.0`, `request.current_url()`, A–I benchmark, 11 site ON/OFF, 2×180s soak) *(kiểm toán độc lập `shields-auditor`: **`CONDITIONAL PASS`**)*
 
 ---
 
@@ -62,3 +63,24 @@
   - **Tính năng Web upstream:** thiếu `MSE`/`EME`/DRM (YouTube adaptive), `WebCrypto` (`subtlecrypto`), `WebGL`, `requestIdleCallback`, CSS `:has()`, CSS `@container`; `cacheApi` (`cache.put is not a function`) & `webAnimations` `FAIL`; `serviceWorker` `PENDING`.
   - **Open risks bảo mật:** `patches/ipc-channel-0.23.2.diff` (`MEDIUM`) và các mục `LOW` ghi rõ trong [PHASE-16-SECURITY-AUDIT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SECURITY-AUDIT.md).
   - **Vệ sinh repo:** `dist/` chưa nằm trong `.gitignore`; `soak_mixed_180s` nên chạy lại với `--private --user-data-dir <temp>` sạch; `crates/helix-media/Cargo.toml` cần cấu hình `[workspace]` để chạy test đơn lẻ không trả `EXIT=101`.
+
+---
+
+## 4. Tích hợp Late-Stage: Helix Native Shields (`f300243..edaf1ba`)
+
+> **Trạng thái kiểm toán độc lập `shields-auditor`:** **`CONDITIONAL PASS`** (Internal Preview / Research Portable: **`CONDITIONAL GO`**; Public Beta / GA: **`NO-GO`**). Chi tiết đầy đủ tại [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md#L270).
+
+- **4 commit cục bộ trên nền `d5a809e`:**
+  - `f300243` — `crates/helix-adblock` độc lập bọc Brave `adblock-rust =0.14.0` (`MPL-2.0`, dual `Engine`, `#![forbid(unsafe_code)]`, `14/14 PASS`).
+  - `44f3a70` — Chặn pre-dispatch tại `WebViewDelegate::load_web_resource`, **sửa lỗi redirect bypass Servo 0.9.0** (`request_interceptor.rs:35`: `request.url() -> request.current_url()`), cosmetic CSS thuần (capped `512`), CLI flags & `SHIELDS_STATS` (`4/4 PASS`).
+  - `d85c258` — Giao diện Native Shields UI (nút Shield & badge `#E85D3F`, popover panel tối, `Alt+S`, đếm chặn theo tab trong `TabRegistry`, `6/6 PASS`).
+  - `edaf1ba` — Harness đánh giá A/B (`A–I`), 11 site `ON` vs `OFF` + allowlist check và `2×180s` soak (`tools/phase16_shields_eval.ps1`).
+- **Tóm tắt bằng chứng đã xác minh:**
+  - Regression: **`72/72 PASS`** trên `15/15` test suites (`shields_regression_tests.txt`), `helix-adblock` **`14/14 PASS`**.
+  - Kích thước Release (`thin-LTO`): `helix-servo.exe = 118,417,408 B` (**`+2,995,200 B` / `+2.86 MiB`** vs `115,422,208 B` trước Shields), `FORBIDDEN_DLL_HITS=0`.
+  - Portable ZIP cập nhật: `43,552,749 B` (`41.54 MiB`), `ZIP_SHA256=9c6dea7d2da266a8cd51a6a050a98af81380cf1a66c523b980ae8a718e0ec346`, `AUTHENTICODE_STATUS=NotSigned` *(lưu ý `packaging_verify.txt` ghi `GIT_HEAD=d5a809e` vì chạy ngay trước khi commit 4 commit Shields)*.
+  - A/B `A–I`: nạp `112` rule mất `0–2 ms` (`2,681` rule mất `3–7 ms`), chặn trước mạng (`pagead=0, adserver=0`), `BOTTLES_LEAKED_SCENARIOS=0`.
+  - 11 site `ON` vs `OFF`: `ALLOWLIST_CHECK=PASS`, `BOTTLES_LEAKED_RUNS=0`; **lưu ý `youtube_on` bị timeout kill `exit=-1` sau khi đạt `status=complete`** (và YouTube adaptive playback vẫn `BLOCKED_BY_UPSTREAM` do thiếu `MSE`/`EME`).
+  - `2×180s` soak với Shields (`--private`): Idle **`-61.97 MB`** (`322.9→260.93 MB`), Mixed **`-32.89 MB`** (`407.25→374.36 MB`, `cpu_fallback=0, cpu_readback=0`); cả hai `EXIT_CODE=0`, `BOTTLES_LEAKED=False`. **`>180s`: `NOT_TESTED`.**
+  - **3 mục `MEDIUM` Shields mới từ `shields-auditor` (bắt buộc đóng trước Public Beta/GA):** (1) thiếu `THIRD-PARTY-LICENSES.md` (`MPL-2.0` / filter-list attributions) & hướng dẫn cờ CLI Shields trong gói `dist/`; (2) race lost-update/split-state trong `apply_validated_list_update` (`engine.rs:742-795`, `lists.rs:340-353`); (3) `youtube_on` timeout kill `exit=-1` sau `status=complete` ở bộ 11 site.
+  - **Không tuyên bố ngang bằng đầy đủ với Brave Shields hay uBlock Origin** (scriptlets/procedural rules `UNSUPPORTED`/skipped; chưa gắn live HTTPS fetcher mặc định).

@@ -107,3 +107,27 @@ Chế độ chạy: `helix-servo.exe -M --headless --private --user-data-dir <te
   - Thiếu `WebCrypto` (`subtlecrypto` chưa bật feature), `WebGL` (`webgl` chưa bật feature), `requestIdleCallback`, CSS `:has()`, CSS `@container`.
   - `cacheApi` (`cache.put is not a function`) và `webAnimations` trả `FAIL`; `serviceWorker` ở trạng thái `PENDING`.
   - Chế độ đăng nhập thực tế (Gmail, Facebook, Discord chat, checkout Amazon) là `BLOCKED_BY_AUTH` / `NOT_TESTED`.
+
+---
+
+## 5. Hồi quy 11 Website với Helix Native Shields (`ON` vs `OFF`) & Allowlist Check
+
+Nguồn: [shields_compat_results.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/shields_compat_results.txt) & `shields_compat_results.json` (`TIMESTAMP_UTC=2026-12-26T14:01:24Z`, `--timeout-ms 25000 --auto-close-ms 3500`, **`ALLOWLIST_CHECK=PASS`**, **`BOTTLES_LEAKED_RUNS=0`**). Xem đầy đủ tại [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md).
+
+| Site | `ON` (class / exit / status) | `OFF` (class / exit / status) | `eval` / `blk` / `cos` (`ON`) | `priv_MB` (`ON`/`OFF`) | `png_B` (`ON`/`OFF`) | Ghi chú |
+|---|---|---|---:|---:|---:|---|
+| `google_search` | `PASS` / 0 / `complete` | `PASS` / 0 / `complete` | 36 / 0 / 1 | 253.5 / 252.42 | 77,581 / 70,499 | `console_err=0` cả hai chế độ. |
+| **`youtube`** | **`FAIL` / `-1` / `complete`** (`process_timeout_killed`) | `PARTIAL` / 0 / `complete` (`minimal_dom_text`) | 0 / 0 / 0 *(chết trước flush stats)* | 339.54 / 337.27 | 61,021 / 60,701 | Đạt `status=complete` nhưng bị timeout kill `-1` lúc thoát; video thích ứng vẫn **`BLOCKED_BY_UPSTREAM`** (thiếu `MSE`/`EME`). |
+| `github` | `PASS` / 0 / `complete` | `PASS` / 0 / `complete` | 175 / 0 / 1 | 364.06 / 361.92 | 43,957 / 43,957 | `png_B` trùng khớp tuyệt đối. |
+| `discord` | `PASS` / 0 / `complete` | `PASS` / 0 / `complete` | 408 / **1** / 1 | 690.62 / 680.25 | 638,597 / 636,852 | Chặn `1` request bên thứ ba. |
+| `wikipedia` | `PARTIAL` / 0 / `complete` (`frame_ready_fallback`) | `PARTIAL` / 0 / `complete` (`frame_ready_fallback`) | 82 / 0 / 1 | 333.71 / 320.10 | 416,157 / 416,266 | Tương đương ON/OFF. |
+| `reddit` | `BLOCKED_BY_AUTH` / 0 / `complete` | `BLOCKED_BY_AUTH` / 0 / `complete` | 238 / 0 / 2 | 520.87 / 375.34 | 518,711 / 621,391 | Cổng `js_challenge=1` (không bypass). |
+| `duckduckgo_images` | `PASS` / 0 / `complete` | `PASS` / 0 / `complete` | 121 / 0 / 1 | 298.67 / 300.41 | 219,762 / 221,450 | Đã kiểm trực quan ảnh ON/OFF: khung thumbnail lazy-load trống giống hệt nhau ở cả ON và OFF (không do Shields); favicon hiện ở OFF, trống ở ON (`blocked=0`). |
+| `microsoft` | `PASS` / 0 / `complete` | `PASS` / 0 / `complete` | 316 / 0 / 1 | 465.68 / 471.99 | 466,729 / 466,729 | `png_B` trùng khớp tuyệt đối. |
+| `amazon` | `PASS` / 0 / `complete` | `PASS` / 0 / `complete` | 86 / 0 / 2 | 409.61 / 444.77 | 629,735 / 740,495 | `console_err=0` cả hai chế độ. |
+| `bbc_news` | `PASS` / 0 / `complete` | `PASS` / 0 / `complete` | 213 / 0 / 1 | 281.50 / 312.66 | 365,887 / 521,658 | Đã kiểm trực quan: nhãn `"ADVERTISEMENT"` hiện ở OFF và bị ẩn ở ON (`cos=1`). |
+| `gmail` | `BLOCKED_BY_AUTH` / 0 / `complete` | `BLOCKED_BY_AUTH` / 0 / `complete` | 50 / 0 / 1 | 253.02 / 259.71 | 70,689 / 70,897 | Trang đăng nhập Google (không bypass). |
+
+- **Kiểm tra Allowlist cục bộ (`ALLOWLIST_CHECK=PASS`):**
+  - `local_allowlist_enforced`: `exit=0`, `eval=26`, `blocked=5`, `srv_hits=18 (ads=9, trk=5)`, `cos=1`, `bottles_leaked=False`.
+  - `local_allowlist_allowed`: `exit=0`, `eval=27`, `blocked=0`, `srv_hits=23 (ads=11, trk=5)`, `cos=0`, `bottles_leaked=False`.

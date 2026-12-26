@@ -57,3 +57,41 @@ Mẫu biểu thức kiểm tra DLL cấm: `(?i)(cef|webview|gst|avcodec|avformat
 
 - `helix-servo.exe` liên kết động với `MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`. Khi phân phối cho máy Windows 11 sạch chưa cài Visual Studio Build Tools, cần kiểm chứng sự hiện diện của **Microsoft Visual C++ 2015–2022 Redistributable (x64)** (`NOT_TESTED` trên máy sạch trong Phase 16).
 - **19 crate gốc của workspace** (`main @ 36a9fd0`) không bị chỉnh sửa trong Phase 16.
+
+---
+
+## 4. Bổ sung Late-Stage: `helix-adblock` & `adblock-rust =0.14.0` (`f300243..edaf1ba`)
+
+> Chi tiết đầy đủ tại [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md) và [crates/helix-adblock/THIRD-PARTY-LICENSES.md](file:///c:/Users/shuut/Documents/HelixEngine/crates/helix-adblock/THIRD-PARTY-LICENSES.md).
+
+### 4.1. Delta kích thước Release & `dumpbin /dependents` sau Shields
+
+Nguồn: [shields_dumpbin_release.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/shields_dumpbin_release.txt) vs [dumpbin_release.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/dumpbin_release.txt).
+
+| Tệp thực thi Release | Trước Shields | Sau Shields | Chênh lệch | `FORBIDDEN_DLL_HITS` |
+|---|---:|---:|---:|---:|
+| **`helix-servo.exe`** | `115,422,208 B` (`110.08 MiB`) | **`118,417,408 B`** (`112.93 MiB`) | **`+2,995,200 B`** (`+2.86 MiB`) | **`0`** |
+| `media_benchmark.exe` | `700,416 B` | `700,416 B` | `0 B` | **`0`** |
+| `memory_benchmark.exe` | `33,022,976 B` | `33,022,464 B` | `-512 B` | **`0`** |
+
+*Phân bố section PE `helix-servo.exe` sau Shields:* `.text = 0x4753000` (`+0x23C000`), `.rdata = 0x19C4000` (`+0x84000`), `.pdata = 0x2FE000` (`+0x1B000`), `.rodata = 0xC49000`, `.reloc = 0x5E000`, `.data = 0x38000`, `.rsrc = 0x8000`. Danh sách 41 DLL import giữ nguyên hoàn toàn, `COMPANION_DLL_COUNT=0`.
+
+### 4.2. Gói khóa mới trong `crates/helix-servo-shell/Cargo.lock` (**`+7` packages**)
+
+| # | Package | Version | Ghi chú |
+|---:|---|---|---|
+| 1 | `adblock` | `0.14.0` | **Brave `adblock-rust` (`MPL-2.0`)**, `default-features = false`, `features = ["embedded-domain-resolver", "full-regex-handling"]` |
+| 2 | `addr` | `0.15.6` | Phân giải eTLD+1 (`psl` — `MIT / Apache-2.0`) |
+| 3 | `flatbuffers` | `25.12.19` | Tuần tự hóa dữ liệu của `adblock-rust` (`Apache-2.0`) |
+| 4 | `helix-adblock` | `0.1.0` | Wrapper nội bộ độc lập (`MIT OR Apache-2.0`, `#![forbid(unsafe_code)]`) |
+| 5 | `psl` | `2.1.284` | Public Suffix List |
+| 6 | `psl-types` | `2.0.11` | Kiểu nền tảng cho `psl` |
+| 7 | `seahash` | `4.1.0` | Băm nhanh (`MIT`) |
+
+*Không thêm TLS/HTTP client crate mới* (để tránh xung đột `aws-lc-rs` vs `ring`; cập nhật trực tuyến dùng hook `ListFetcher` cắm ngoài). Đã tắt `css-validation` và `content-blocking` để không xung đột `cssparser`/`selectors` của Servo.
+
+### 4.3. Tuân thủ giấy phép (`MPL-2.0` & Filter Lists)
+
+- **`helix-adblock`:** `MIT OR Apache-2.0`.
+- **`adblock 0.14.0`:** **`MPL-2.0`** (file-level copyleft, sử dụng nguyên bản qua crates.io; cho phép liên kết vào "Larger Work" với mã `MIT OR Apache-2.0`). Nếu sửa đổi hoặc tái phân phối mã nguồn các file MPL-2.0, phải giữ nguyên MPL-2.0 và chỉ dẫn nơi lấy mã nguồn gốc.
+- **Filter lists:** `EasyList Core` / `EasyPrivacy Core` tham chiếu chuẩn **CC BY-SA 3.0 / GPLv3+** (gói đóng sẵn là tập rule khởi động nhỏ gọn; khi tải full upstream phải tuân thủ attribution & share-alike); `Hosts Core` tham chiếu `StevenBlack/hosts` (**MIT License**).

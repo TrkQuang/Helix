@@ -75,3 +75,19 @@ Nguồn nguyên văn: [full_test_summary.txt](file:///c:/Users/shuut/Documents/H
 - `patches/servo-net-0.9.0` tiếp tục phát sinh **7 cảnh báo biên dịch** (`2` deprecated `rustls::ClientConfig::builder` / `WebPkiServerVerifier::builder`, `4` biến không dùng, `1` `dead_code` trường `devtools_sender`). Không có cảnh báo trong mã nguồn Helix ngoài patch này.
 - `surfman` in cảnh báo chưa gọi macro `declare_surfman!()` để ép chọn GPU rời/tích hợp trên máy dual-GPU (trên máy test hiện đã chọn đúng `NVIDIA GeForce RTX 3050 Laptop GPU`, `luid=0xfee3`).
 - Nên bổ sung bảng `[workspace]` rỗng vào `crates/helix-media/Cargo.toml` (hoặc đưa vào `workspace.exclude`) ở đợt bảo trì kế tiếp để `cargo test --manifest-path crates/helix-media/Cargo.toml --lib` chạy trực tiếp không trả `EXIT=101`.
+
+---
+
+## 4. Kết quả Kiểm thử Late-Stage: Helix Native Shields (`f300243..edaf1ba`)
+
+> **Kiểm toán độc lập `shields-auditor`:** **`PENDING`** (chi tiết tại [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md)).
+
+| Bộ kiểm thử | Nguồn log gốc | Kết quả | Thời gian | Ghi chú |
+|---|---|---|---:|---|
+| **`helix-adblock`** (`tests/shields_integration.rs`) | [adblock_unit_tests.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/adblock_unit_tests.txt) | **`14/14 PASS`** (`0` fail, `0` ignored) | `0.05s` | `src/lib.rs` unittests `0`, doc-tests `0`. |
+| `phase16_shields_integration` *(trước vá redirect)* | [test_phase16_shields_integration.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/test_phase16_shields_integration.txt) | `3/4 PASS, 1 FAIL` *(đã sửa)* | `2.32s` | Tái hiện lỗi Servo `0.9.0` `request.url()` (`left: 2, right: 0`). |
+| **`phase16_shields_integration`** *(sau vá `request.current_url()`)* | [shields_regression_tests.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/shields_regression_tests.txt) | **`4/4 PASS`** (`EXIT=0`) | `2.18s` | `live_servo_shields_end_to_end` PASS. |
+| **`phase16_shields_ui`** | [test_phase16_shields_ui.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/test_phase16_shields_ui.txt) | **`6/6 PASS`** (`0` fail) | `0.08s` | Lặp lại trong regression đạt `6/6 PASS` (`0.04s`). |
+| **Shields Regression (`15/15` suites)** | [shields_regression_tests.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/shields_regression_tests.txt) | **`72/72 PASS`** (`0` fail, `0` ignored) | — | `SHELL_FMT_EXIT=0`; `EXIT=0` toàn bộ `15/15` targets: `lib` (13), `phase16_shields_ui` (6), `phase16_shields_integration` (4), `phase16_cli_profile` (11), `phase16_web_compat` (1), `phase16_media_mse` (4), `phase16_memory_perf` (5), `phase16_security_regression` (8), `network_loading` (2), `origin_isolation_sop` (4), `wpt_compat` (4), `web_platform_apis` (3), `sandbox_crash_recovery` (1), `media_hardening_security` (4), `media_sandbox_logonsid_p14_3` (2). |
+| `shields_dumpbin_release.txt` | [shields_dumpbin_release.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/shields_dumpbin_release.txt) | **`FORBIDDEN_DLL_HITS=0`** | — | `helix-servo.exe = 118,417,408 B` (`+2,995,200 B`). |
+| `2×180s` Shields soaks | `soak_{idle,mixed}_shields_180s.txt` | **`2/2 EXIT_CODE=0`** | `2×180s` | `BOTTLES_LEAKED=False`; **`>180s: NOT_TESTED`**. |

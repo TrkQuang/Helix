@@ -67,15 +67,38 @@
 | Chạy thử trên máy Windows sạch không có MSVC/SDK | **`NOT_TESTED`** | Mới kiểm chứng giải nén `%TEMP%` trên máy dev (đã kiểm `dumpbin`: chỉ dùng DLL hệ thống + VC++ 140 runtime!). Lưu ý cần kiểm tra sự hiện diện của `VCRUNTIME140.dll` / `MSVCP140.dll` trên máy sạch. |
 | Độ ổn định dài hạn (>180s) | **`NOT_TESTED`** | Mới chạy soak `180s`. |
 | Video DRM / MSE (YouTube adaptive, Netflix...) | **`BLOCKED`** | Thiếu `MSE`/`EME` trong `servo = "=0.9.0"`. |
-| Cổng kiểm toán mã độc lập (`G12`) | **`PENDING_AUDIT`** | Chờ `code-auditor-p16`. |
+| Cổng kiểm toán mã độc lập (`G12`) | **`CONDITIONAL PASS`** | `code-auditor-p16` & `shields-auditor` đều **`CONDITIONAL PASS`** (`0` `BLOCKER`/`HIGH`, `0` tuyên bố sai lệch). |
 
 ---
 
 ## 4. Điều kiện bắt buộc trước khi nâng lên `Beta` / `GA`
 
-1. Hoàn tất cổng kiểm toán mã độc lập **`G12`** (`code-auditor-p16`).
+1. Đóng các mục `MEDIUM` còn mở trước Public Beta/GA: `broker.rs:1324-1363`, `patches/ipc-channel-0.23.2.diff`, race `apply_validated_list_update` (`engine.rs:742-795`, `lists.rs:340-353`), đóng gói `THIRD-PARTY-LICENSES.md` (`MPL-2.0` / filter-list notices) + hướng dẫn cờ CLI Shields vào `dist/`, và xử lý `youtube_on` timeout `-1`. *(Cổng `G12` đã đạt **`CONDITIONAL PASS`** từ `code-auditor-p16` & `shields-auditor`.)*
 2. Thêm `/dist/` vào `.gitignore` (tránh commit binary 40 MiB+ vào git).
 3. Chạy xác nhận `CI_PASS` trên GitHub Actions khi được phép push.
 4. Sửa các rủi ro mở `MEDIUM` trong `patches/ipc-channel-0.23.2.diff` (`LogonSid` thay `OW`, chặt chẽ validator SID, xử lý `oob_data`, eviction PID map).
 5. Chạy lại `soak_mixed_180s` với `--private --user-data-dir <temp>` sạch và bổ sung soak dài hạn (>180s).
 6. Có chứng chỉ Code Signing để loại bỏ trạng thái `NotSigned`, kiểm thử trên máy Windows sạch chưa cài VS Build Tools (đóng gói kèm hoặc kiểm tra VC++ Redistributable), và xây dựng trình cài đặt + cơ chế cập nhật.
+
+---
+
+## 5. Cập nhật Đóng gói Portable sau Helix Native Shields (`f300243..edaf1ba`)
+
+> **Trạng thái kiểm toán độc lập `shields-auditor`:** **`CONDITIONAL PASS`** *(Internal Preview: **`CONDITIONAL GO`**; Public Beta/GA: **`NO-GO`**; chi tiết tại [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md))*. Các cảnh báo gốc Phase 16 (`broker.rs:1324-1363`, `patches/ipc-channel-0.23.2.diff`, `NotSigned`, `>180s NOT_TESTED`) **vẫn giữ nguyên hiệu lực**.
+
+Nguồn mới nhất: [packaging_verify.txt](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/data/packaging_verify.txt) (`TIMESTAMP_UTC=2026-12-26T13:55:36Z`, `OVERALL_STATUS=PASS`).
+
+| Tiêu chí | Giá trị sau Shields | So với gói pre-Shields (`d5a809e`) |
+|---|---|---|
+| Tệp nén (`dist/helix-browser-phase16-win64-portable.zip`) | **`43,552,749 B`** (`41.54 MiB`) | `+869,648 B` (`+0.83 MiB`) |
+| `ZIP_SHA256` | **`9c6dea7d2da266a8cd51a6a050a98af81380cf1a66c523b980ae8a718e0ec346`** | — |
+| `helix-servo.exe` | **`118,417,408 B`** (`112.93 MiB`) | `+2,995,200 B` (`+2.86 MiB`) |
+| `EXTRACTED_EXE_SHA256` | **`850c6e39b87d8b2e14c5a622ba89d39ab6071f60d769951f234c99078e4df62a`** (`MATCH=True`) | — |
+| `COMPANION_DLL_COUNT` / `FORBIDDEN_DLL_HITS` | **`0` / `0`** | Không đổi |
+| `AUTHENTICODE_STATUS` | **`NotSigned`** | Không đổi |
+| `LAUNCH_VERSION` / `LAUNCH_HELP` | `PASS` / `PASS` (`700 B`) | `+76 B` (cờ CLI Shields) |
+| `DEPENDENCY-MANIFEST.txt` SHA-256 | `969c1263eb5bef0bf4ef12f3f223a4f30c11b087a26d1f8b20e240ae5d3d0ca1` | — |
+| `VERSION.txt` SHA-256 | `8e07aa6f5dee73e8389314b44b4bdd577f72b1ae1c80c58ba9b048443448a563` | — |
+| `SHA256SUMS.txt` SHA-256 | `03901c8d884b96360e35a84e793d651d322e15e7155c4a2601bcce7e336ca75e` | — |
+
+*Lưu ý minh bạch:* `packaging_verify.txt` ghi `GIT_HEAD=d5a809e` vì script đóng gói chạy ngay trên binary Release đã tích hợp Shields (`118,417,408 B`, `LAUNCH_HELP_LEN=700`) trước khi 4 commit `f300243..edaf1ba` được tạo. Trước khi phát hành Public Beta/GA cần thêm: (1) khắc phục race `apply_validated_list_update` (`engine.rs:742-795`, `lists.rs:340-353`), (2) khắc phục `youtube_on` timeout `-1` khi thoát, (3) quyết định gắn live HTTPS `ListFetcher` mặc định hoặc giữ bundled/local-only, (4) đóng gói kèm `THIRD-PARTY-LICENSES.md` (`MPL-2.0` / EasyList / EasyPrivacy / StevenBlack attributions) và hướng dẫn cờ CLI Shields vào `dist/`, và (5) hoàn thành toàn bộ các mục bắt buộc ở Mục 4 ở trên.
