@@ -1,0 +1,20 @@
+﻿=== PHASE 16.2 — 12-SITE REAL-WORLD COMPATIBILITY MATRIX ===
+TIMESTAMP_UTC=2026-12-26T16:57:52Z
+EXE=C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\target\release\helix-servo.exe
+MODE=-M --headless --private --user-data-dir <temp> --width 1280 --height 800 --timeout-ms 25000 --auto-close-ms 3500
+SECURITY_NOTE=No login, CAPTCHA, or anti-bot gate bypass attempted.
+
+[google] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=4086.64 console_err=0 scroll=NOT_TESTED png_bytes=77452 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\google.png
+[youtube] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=5865.07 console_err=0 scroll=NOT_TESTED png_bytes=60985 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\youtube.png
+[github] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=4249.56 console_err=0 scroll=NOT_TESTED png_bytes=130826 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\github.png
+[discord] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=10803.6 console_err=0 scroll=NOT_TESTED png_bytes=638435 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\discord.png
+[reddit] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=25200.7 console_err=0 scroll=NOT_TESTED png_bytes=144512 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\reddit.png
+[wikipedia] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=24079.24 console_err=0 scroll=NOT_TESTED png_bytes=416157 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\wikipedia.png
+[bbc] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=4657.68 console_err=0 scroll=NOT_TESTED png_bytes=365886 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\bbc.png
+[microsoft] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=5673.89 console_err=0 scroll=NOT_TESTED png_bytes=467602 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\microsoft.png
+[mdn] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=4072.38 console_err=0 scroll=NOT_TESTED png_bytes=270640 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\mdn.png
+[amazon] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=24117.66 console_err=0 scroll=NOT_TESTED png_bytes=733330 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\amazon.png
+[gmail] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=9880.13 console_err=0 scroll=NOT_TESTED png_bytes=72403 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\gmail.png
+[facebook] class=FAIL reason=incomplete_status_unknown exit=0 status=unknown elapsed_ms=4401.81 console_err=0 scroll=NOT_TESTED png_bytes=753368 shot=C:\Users\shuut\Documents\HelixEngine\docs\phase-16.2\screenshots\compat\facebook.png
+
+COMPAT_BOTTLES_LEAKED_SITES=0

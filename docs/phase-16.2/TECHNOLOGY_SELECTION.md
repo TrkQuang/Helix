@@ -1,8 +1,9 @@
 # Ma trận Lựa chọn Công nghệ Phase 16.2 (`TECHNOLOGY_SELECTION`) — Helix Browser
 
-- **Nhánh:** `feature/phase-16-compatibility-release` (`HEAD = e8b34d0`)
-- **Ngày lập:** `2026-12-26`
+- **Nhánh:** `feature/phase-16-compatibility-release` (mốc quyết định `e8b34d0` → mốc triển khai `9139e46`)
+- **Ngày lập & cập nhật sau build:** `2026-12-26`
 - **Mục tiêu:** Chốt quyết định kỹ thuật dựa trên bằng chứng thực tế (license, bảo trì, tương thích Windows MSVC `8 GB RAM`, chi phí bộ nhớ/binary, bảo mật) — ưu tiên tái sử dụng crate sẵn có và năng lực upstream `servo = "=0.9.0"`, tránh phình phụ thuộc không cần thiết.
+- **Kết quả kiểm chứng sau triển khai (`9139e46`):** Bản dựng release `thin-LTO` đạt `RELEASE_BUILD_EXIT=0`, `helix-servo.exe = 123,288,064 B` (`+4,870,656 B` / `+4.64 MiB` so với Phase 16 Shields `118,417,408 B`; `+4,282,368 B` / `+4.08 MiB` so với Phase 16.1 `119,005,696 B`), `media_benchmark.exe = 725,504 B`, `FORBIDDEN_DLL_HITS=0` (chỉ có `imm32.dll` và DLL hệ thống Windows). Các lựa chọn `brotli-compression-stream`, `devtools`, bản vá `winit-0.30.13.diff`, `dom_composition_event_enabled`, `layout_css_font_variations_enabled`, `downloads.rs` streaming và tối ưu `helix-media` 1080p đã biên dịch sạch (chỉ giữ 2 cảnh báo deprecation `rustls` từ `servo-net` và 1 cảnh báo `dead_code` `final_url` tại `src/downloads.rs:1116`). Chi tiết kết quả tại [FINAL_REPORT_VI.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16.2/FINAL_REPORT_VI.md).
 
 ---
 

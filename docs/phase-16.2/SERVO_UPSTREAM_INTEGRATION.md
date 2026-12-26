@@ -1,9 +1,14 @@
 # Báo cáo Kiểm toán Tích hợp Servo Upstream (`SERVO_UPSTREAM_INTEGRATION`) — Phase 16.2
 
 - **Phiên bản động cơ:** `servo = "=0.9.0"` (registry cục bộ `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/`)
-- **Mốc mã nguồn Helix:** `HEAD = e8b34d0` (`crates/helix-servo-shell/Cargo.toml`)
-- **Ngày kiểm toán:** `2026-12-26`
-- **Ghi chú:** Kiểm toán hoàn toàn ở chế độ **read-only**; không chỉnh sửa `Cargo.toml`, `Cargo.lock`, `.rs`, hoặc `patches/`.
+- **Mốc mã nguồn Helix:** Kiểm toán tại `e8b34d0` → Đã áp dụng & dựng release tại `9139e46` (`crates/helix-servo-shell/Cargo.toml`)
+- **Ngày cập nhật sau build/test:** `2026-12-26`
+- **Trạng thái áp dụng thực tế (`9139e46`):**
+  - Đã bật `"brotli-compression-stream"` và `"devtools"` trong `crates/helix-servo-shell/Cargo.toml:43` (`features = ["aws-lc-rs", "brotli-compression-stream", "bundled", "devtools", "js_jit", "harfrust", "multiprocess"]`).
+  - Đã giữ tắt/hoãn `"clipboard"`, `"subtlecrypto"`, `"webgl"`, `"no-wgl"`, và `"webgpu"`.
+  - Đã thêm local patch thứ 5: `winit = { path = "patches/winit-0.30.13" }` (`crates/helix-servo-shell/patches/winit-0.30.13.diff`, `208` dòng) để sửa `VK_PACKET`, orphan `WM_CHAR` (có UTF-16 surrogate pair), và `WM_UNICHAR`.
+  - Bản dựng release `thin-LTO`: `RELEASE_BUILD_EXIT=0`, `helix-servo.exe = 123,288,064 B` (`+4.64 MiB` so với `118,417,408 B`), `FORBIDDEN_DLL_HITS=0`.
+  - Lưu ý trung thực: `devtools_f12.png` xác nhận DevTools chưa hiện ra trên đường GPU do lỗi thứ tự blit trong `window.rs:1647-1663` (xem [DEVTOOLS_REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16.2/DEVTOOLS_REPORT.md)).
 
 ---
 

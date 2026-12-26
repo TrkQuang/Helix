@@ -1,9 +1,9 @@
 # Kiểm toán Kiến trúc Ban đầu Phase 16.2 (`INITIAL_ARCHITECTURE_AUDIT`) — Helix Browser
 
 - **Nhánh:** `feature/phase-16-compatibility-release`
-- **Mốc mã nguồn (`HEAD`):** `e8b34d0` (*Phase 16.1 — nền tảng giao diện Helix Purple*)
+- **Mốc mã nguồn ban đầu (`HEAD`):** `e8b34d0` (*Phase 16.1 — nền tảng giao diện Helix Purple*)
+- **Mốc triển khai sau kiểm toán:** `9139e46` (*Phase 16.2 — tích hợp IME/VK_PACKET tiếng Việt, scrollbar & wheel DPI, typography sRGB, DevTools F12, Downloads streaming, F11 fullscreen, devtools/brotli Servo 0.9.0 và tối ưu media 1080p*; nhánh `main @ 36a9fd0` không thay đổi)
 - **Ngày kiểm toán:** `2026-12-26`
-- **Tác giả:** `servo-compat` (Workstream C & H — chỉ đọc mã nguồn, không sửa `.rs` / `Cargo.toml` / `patches/` / `bottles/` / `dist/`)
 - **Tài liệu tham chiếu:**
   - [PHASE-16-ARCHITECTURE.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-ARCHITECTURE.md)
   - [PHASE-16-COMPATIBILITY-MATRIX.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-COMPATIBILITY-MATRIX.md)
