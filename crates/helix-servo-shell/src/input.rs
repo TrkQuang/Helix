@@ -51,6 +51,8 @@ pub enum BrowserShortcut {
     FindInPage,
     /// Toggle fullscreen window mode (`F11`).
     ToggleFullscreen,
+    /// Toggle native Helix Shields panel (`Alt+S`).
+    ToggleShieldsPanel,
 }
 
 /// Routing destination for a pointer event inside the browser window.
@@ -135,6 +137,9 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
         match key {
             KeyCode::Character(c) if c.eq_ignore_ascii_case("d") => {
                 return Some(BrowserShortcut::FocusAddressBar);
+            }
+            KeyCode::Character(c) if c.eq_ignore_ascii_case("s") => {
+                return Some(BrowserShortcut::ToggleShieldsPanel);
             }
             KeyCode::ArrowLeft => return Some(BrowserShortcut::Back),
             KeyCode::ArrowRight => return Some(BrowserShortcut::Forward),
@@ -256,6 +261,17 @@ mod tests {
                 false,
             ),
             KeyRoute::Shortcut(BrowserShortcut::Reload)
+        );
+        assert_eq!(
+            route_key_down(
+                &KeyCode::Character(String::from("s")),
+                alt,
+                FocusTarget::WebContent,
+                false,
+                false,
+                false,
+            ),
+            KeyRoute::Shortcut(BrowserShortcut::ToggleShieldsPanel)
         );
     }
 

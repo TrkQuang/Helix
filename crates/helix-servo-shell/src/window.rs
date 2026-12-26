@@ -285,6 +285,7 @@ mod imp {
             self.gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
         }
 
+        #[allow(clippy::too_many_arguments)]
         fn present_frame(
             &mut self,
             shell: Option<&mut ServoShell>,
@@ -292,6 +293,7 @@ mod imp {
             win_w: u32,
             win_h: u32,
             chrome_h_px: u32,
+            overlay_rect: Option<(u32, u32, u32, u32)>,
             is_new_tab: bool,
         ) {
             if let Some(sh) = shell {
@@ -320,6 +322,17 @@ mod imp {
 
             if is_new_tab {
                 self.upload_and_blit_chrome(chrome_rgba, win_w, win_h, 0, win_h as i32);
+            } else if let Some((ox, oy, ow, oh)) = overlay_rect {
+                // Upload full chrome surface once and blit both the top chrome strip
+                // and the open Shields popover panel over the rendered web content.
+                self.upload_chrome_texture(chrome_rgba, win_w, win_h);
+                let strip_h = chrome_h_px.min(win_h);
+                if strip_h > 0 {
+                    self.blit_chrome_subrect(win_w, win_h, 0, 0, win_w, strip_h);
+                }
+                if ow > 0 && oh > 0 {
+                    self.blit_chrome_subrect(win_w, win_h, ox, oy, ow, oh);
+                }
             } else {
                 let strip_h = chrome_h_px.min(win_h);
                 let strip_bytes = (win_w as usize) * (strip_h as usize) * 4;
@@ -334,6 +347,75 @@ mod imp {
                 }
             }
             self.window_rc.present();
+        }
+
+        fn upload_chrome_texture(&mut self, rgba: &[u8], tex_w: u32, tex_h: u32) {
+            if tex_w == 0 || tex_h == 0 || rgba.len() < (tex_w as usize) * (tex_h as usize) * 4 {
+                return;
+            }
+            self.gl.bind_buffer(gl::PIXEL_UNPACK_BUFFER, 0);
+            self.gl.bind_texture(gl::TEXTURE_2D, self.chrome_tex);
+            if self.chrome_tex_size == (tex_w, tex_h) {
+                self.gl.tex_sub_image_2d(
+                    gl::TEXTURE_2D,
+                    0,
+                    0,
+                    0,
+                    tex_w as i32,
+                    tex_h as i32,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    rgba,
+                );
+            } else {
+                self.gl.tex_image_2d(
+                    gl::TEXTURE_2D,
+                    0,
+                    gl::RGBA as i32,
+                    tex_w as i32,
+                    tex_h as i32,
+                    0,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    Some(rgba),
+                );
+                self.chrome_tex_size = (tex_w, tex_h);
+            }
+            self.gl.bind_texture(gl::TEXTURE_2D, 0);
+        }
+
+        fn blit_chrome_subrect(&self, tex_w: u32, tex_h: u32, sx: u32, sy: u32, sw: u32, sh: u32) {
+            let sx1 = sx.saturating_add(sw).min(tex_w);
+            let sy1 = sy.saturating_add(sh).min(tex_h);
+            if sx >= sx1 || sy >= sy1 {
+                return;
+            }
+            let dst_y_bottom = tex_h.saturating_sub(sy1) as i32;
+            let dst_y_top = tex_h.saturating_sub(sy) as i32;
+            self.gl
+                .bind_framebuffer(gl::READ_FRAMEBUFFER, self.chrome_fbo);
+            self.gl.framebuffer_texture_2d(
+                gl::READ_FRAMEBUFFER,
+                gl::COLOR_ATTACHMENT0,
+                gl::TEXTURE_2D,
+                self.chrome_tex,
+                0,
+            );
+            self.gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, 0);
+            // Flip Y because rasterize_chrome_rgba is top-down while OpenGL FBO 0 is bottom-up.
+            self.gl.blit_framebuffer(
+                sx as i32,
+                sy1 as i32,
+                sx1 as i32,
+                sy as i32,
+                sx as i32,
+                dst_y_bottom,
+                sx1 as i32,
+                dst_y_top,
+                gl::COLOR_BUFFER_BIT,
+                gl::NEAREST,
+            );
+            self.gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
         }
 
         fn read_screenshot(&self, w: u32, h: u32) -> Option<(u32, u32, Vec<u8>)> {
@@ -400,6 +482,8 @@ mod imp {
         init_error: Option<String>,
         timer_spawned: bool,
         last_gpu_frames_ready: u64,
+        shields_dirty: bool,
+        last_shields_update_status: String,
     }
 
     impl HelixServoWindowApp {
@@ -511,65 +595,137 @@ mod imp {
             }
         }
 
-        fn process_shell_events(&mut self) {
-            let Some(ref mut shell) = self.shell else {
+        fn sync_shields_panel_snapshot(&mut self) {
+            let Some(ref shell) = self.shell else {
                 return;
             };
-            let events = shell.poll();
-            for ev in events {
-                match ev {
-                    ServoTabEvent::ConsoleMessage {
-                        tab_id,
-                        level,
-                        message,
-                    } => {
-                        if self.console_lines.len() < 200 {
-                            self.console_lines
-                                .push(format!("[{tab_id} console.{level}] {message}"));
-                        }
-                    }
-                    ServoTabEvent::NavigationDenied {
-                        tab_id,
-                        url,
-                        reason,
-                    } => {
-                        self.denied_navigations
-                            .push(format!("{tab_id} denied '{url}': {reason}"));
-                    }
-                    ServoTabEvent::Closed { tab_id } => {
-                        shell.close_tab(tab_id);
-                        if shell.tabs.is_empty() {
-                            let _ = shell.open_tab(NEW_TAB_URL, true);
-                        }
-                    }
-                    ServoTabEvent::LoadStatusChanged {
-                        tab_id,
-                        status: TabLoadStatus::Complete,
-                    } => {
-                        if let Some(tab) = shell.tabs.get(tab_id) {
-                            let is_priv = self.profile.private_mode || tab.is_private;
-                            self.profile.history.record_visit(
-                                &tab.nav.url,
-                                &tab.nav.title,
-                                is_priv,
-                            );
-                            if !is_priv {
-                                let _ = self.profile.save_history();
+            let shields = shell.shields();
+            let cfg = shields.config();
+            let stats = shields.stats_snapshot();
+            let lists = shields.filter_lists();
+            let update_status = shields.update_status();
+            let site_host = helix_adblock::ShieldsConfig::normalize_host(&self.chrome.active_url)
+                .unwrap_or_default();
+            let site_shields_enabled = if site_host.is_empty() {
+                true
+            } else {
+                shields.is_shields_active_for_url(&self.chrome.active_url)
+            };
+            let site_blocked_count = shell
+                .tabs
+                .active_tab_id()
+                .map_or(0, |id| shell.tab_blocked_count(id));
+            let mut blocked_by_type = stats.blocked_by_type;
+            blocked_by_type.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+            let panel = &mut self.chrome.shields_panel;
+            panel.global_adblock = cfg.adblock_enabled;
+            panel.global_tracking = cfg.tracking_protection_enabled;
+            panel.global_cosmetic = cfg.cosmetic_filtering_enabled;
+            panel.site_host = site_host;
+            panel.site_shields_enabled = site_shields_enabled;
+            panel.site_blocked_count = site_blocked_count;
+            panel.session_blocked_count = stats.blocked_requests;
+            panel.active_rules = stats.active_rule_count;
+            panel.blocked_by_type = blocked_by_type;
+            panel.filter_lists = lists
+                .into_iter()
+                .map(|l| crate::chrome::ShieldsFilterListView {
+                    name: l.name,
+                    rule_count: l.rule_count,
+                    enabled: l.enabled,
+                    status: l.status,
+                })
+                .collect();
+            self.last_shields_update_status.clone_from(&update_status);
+            panel.update_status = update_status;
+            self.shields_dirty = false;
+        }
+
+        fn process_shell_events(&mut self) -> bool {
+            let mut needs_redraw = false;
+            let mut want_shields_sync = false;
+            {
+                let Some(ref mut shell) = self.shell else {
+                    return false;
+                };
+                let events = shell.poll();
+                for ev in events {
+                    match ev {
+                        ServoTabEvent::ConsoleMessage {
+                            tab_id,
+                            level,
+                            message,
+                        } => {
+                            if self.console_lines.len() < 200 {
+                                self.console_lines
+                                    .push(format!("[{tab_id} console.{level}] {message}"));
                             }
                         }
+                        ServoTabEvent::NavigationDenied {
+                            tab_id,
+                            url,
+                            reason,
+                        } => {
+                            self.denied_navigations
+                                .push(format!("{tab_id} denied '{url}': {reason}"));
+                        }
+                        ServoTabEvent::Closed { tab_id } => {
+                            shell.close_tab(tab_id);
+                            if shell.tabs.is_empty() {
+                                let _ = shell.open_tab(NEW_TAB_URL, true);
+                            }
+                            self.shields_dirty = true;
+                        }
+                        ServoTabEvent::UrlChanged { .. } => {
+                            self.shields_dirty = true;
+                        }
+                        ServoTabEvent::ShieldsBlocked { .. } => {
+                            self.shields_dirty = true;
+                            needs_redraw = true;
+                        }
+                        ServoTabEvent::LoadStatusChanged {
+                            tab_id,
+                            status: TabLoadStatus::Complete,
+                        } => {
+                            if let Some(tab) = shell.tabs.get(tab_id) {
+                                let is_priv = self.profile.private_mode || tab.is_private;
+                                self.profile.history.record_visit(
+                                    &tab.nav.url,
+                                    &tab.nav.title,
+                                    is_priv,
+                                );
+                                if !is_priv {
+                                    let _ = self.profile.save_history();
+                                }
+                            }
+                        }
+                        ServoTabEvent::Crashed { tab_id, reason } => {
+                            self.chrome.status_message =
+                                Some(format!("Tab {tab_id} crashed ({reason}) - press Ctrl+R"));
+                        }
+                        ServoTabEvent::DownloadUnsupported { .. } => {
+                            self.chrome.status_message =
+                                Some(String::from("Downloads not yet wired in engine"));
+                        }
+                        _ => {}
                     }
-                    ServoTabEvent::Crashed { tab_id, reason } => {
-                        self.chrome.status_message =
-                            Some(format!("Tab {tab_id} crashed ({reason}) - press Ctrl+R"));
+                }
+                shell.tabs.sync_chrome(&mut self.chrome);
+                if !self.shields_dirty && self.chrome.shields_panel.open {
+                    let st = shell.shields().update_status();
+                    if st != self.last_shields_update_status {
+                        self.shields_dirty = true;
+                        needs_redraw = true;
                     }
-                    ServoTabEvent::DownloadUnsupported { .. } => {
-                        self.chrome.status_message =
-                            Some(String::from("Downloads not yet wired in engine"));
-                    }
-                    _ => {}
+                }
+                if self.shields_dirty {
+                    want_shields_sync = true;
                 }
             }
-            shell.tabs.sync_chrome(&mut self.chrome);
+            if want_shields_sync {
+                self.sync_shields_panel_snapshot();
+            }
             self.chrome.is_bookmarked = self
                 .profile
                 .bookmarks
@@ -582,115 +738,203 @@ mod imp {
                     w.set_title(&self.last_title);
                 }
             }
+            needs_redraw
         }
 
         #[allow(clippy::too_many_lines)]
         fn apply_chrome_action(&mut self, event_loop: &ActiveEventLoop, action: ChromeAction) {
-            let Some(ref mut shell) = self.shell else {
+            if self.shell.is_none() {
                 return;
-            };
+            }
             let mut close_find_resize = false;
-            match action {
-                ChromeAction::NavigateInput(raw) => {
-                    let target = resolve_omnibox_with_search_base(
-                        &raw,
-                        self.profile.settings.search_engine.url_prefix(),
-                    );
-                    self.chrome.address_focused = false;
-                    self.focus = FocusTarget::WebContent;
-                    if let Some(id) = shell.tabs.active_tab_id() {
-                        let _ = shell.navigate(id, &target);
-                        shell.set_content_focused(true);
-                    }
-                }
-                ChromeAction::NavigateUrl(url) => {
-                    self.chrome.address_focused = false;
-                    self.focus = FocusTarget::WebContent;
-                    if let Some(id) = shell.tabs.active_tab_id() {
-                        let _ = shell.navigate(id, &url);
-                        shell.set_content_focused(true);
-                    }
-                }
-                ChromeAction::Back => {
-                    if let Some(id) = shell.tabs.active_tab_id() {
-                        shell.go_back(id);
-                    }
-                }
-                ChromeAction::Forward => {
-                    if let Some(id) = shell.tabs.active_tab_id() {
-                        shell.go_forward(id);
-                    }
-                }
-                ChromeAction::Reload => {
-                    if let Some(id) = shell.tabs.active_tab_id() {
-                        shell.reload(id);
-                    }
-                }
-                ChromeAction::Stop => {
-                    if let Some(id) = shell.tabs.active_tab_id() {
-                        shell.stop(id);
-                    }
-                }
-                ChromeAction::NewTab => {
-                    let _ = shell.open_tab(NEW_TAB_URL, true);
-                    self.focus = FocusTarget::BrowserChrome;
-                    self.chrome.focus_address_bar();
-                }
-                ChromeAction::SelectTab(idx) => {
-                    shell.select_index(idx, self.focus == FocusTarget::WebContent);
-                    self.last_rgba = None;
-                    if shell
-                        .tabs
-                        .active_tab()
-                        .is_some_and(|t| t.nav.is_internal_page)
-                    {
-                        self.last_composite = None;
-                    }
-                }
-                ChromeAction::CloseTab(idx) => {
-                    if let Some(id) = shell.tabs.tabs().get(idx).map(|t| t.id) {
-                        if shell.close_tab(id).is_none() {
-                            let _ = shell.open_tab(NEW_TAB_URL, true);
+            let mut pending_window_cmd = None;
+            {
+                let Some(ref mut shell) = self.shell else {
+                    return;
+                };
+                match action {
+                    ChromeAction::NavigateInput(raw) => {
+                        let target = resolve_omnibox_with_search_base(
+                            &raw,
+                            self.profile.settings.search_engine.url_prefix(),
+                        );
+                        self.chrome.address_focused = false;
+                        self.focus = FocusTarget::WebContent;
+                        if let Some(id) = shell.tabs.active_tab_id() {
+                            let _ = shell.navigate(id, &target);
+                            shell.set_content_focused(true);
                         }
+                    }
+                    ChromeAction::NavigateUrl(url) => {
+                        self.chrome.address_focused = false;
+                        self.focus = FocusTarget::WebContent;
+                        if let Some(id) = shell.tabs.active_tab_id() {
+                            let _ = shell.navigate(id, &url);
+                            shell.set_content_focused(true);
+                        }
+                    }
+                    ChromeAction::Back => {
+                        if let Some(id) = shell.tabs.active_tab_id() {
+                            shell.go_back(id);
+                        }
+                    }
+                    ChromeAction::Forward => {
+                        if let Some(id) = shell.tabs.active_tab_id() {
+                            shell.go_forward(id);
+                        }
+                    }
+                    ChromeAction::Reload => {
+                        if let Some(id) = shell.tabs.active_tab_id() {
+                            shell.reload(id);
+                        }
+                    }
+                    ChromeAction::Stop => {
+                        if let Some(id) = shell.tabs.active_tab_id() {
+                            shell.stop(id);
+                        }
+                    }
+                    ChromeAction::NewTab => {
+                        let _ = shell.open_tab(NEW_TAB_URL, true);
+                        self.focus = FocusTarget::BrowserChrome;
+                        self.chrome.focus_address_bar();
+                        self.shields_dirty = true;
+                    }
+                    ChromeAction::SelectTab(idx) => {
+                        shell.select_index(idx, self.focus == FocusTarget::WebContent);
                         self.last_rgba = None;
+                        if shell
+                            .tabs
+                            .active_tab()
+                            .is_some_and(|t| t.nav.is_internal_page)
+                        {
+                            self.last_composite = None;
+                        }
+                        self.shields_dirty = true;
                     }
-                }
-                ChromeAction::ToggleBookmark => {
-                    let url = self.chrome.active_url.clone();
-                    let title = self.chrome.active_title.clone();
-                    if !url.is_empty() && !url.eq_ignore_ascii_case(NEW_TAB_URL) {
-                        let now_saved = self.profile.bookmarks.toggle(&url, &title);
-                        self.chrome.is_bookmarked = now_saved;
-                        self.chrome.bookmarks_count = self.profile.bookmarks.len();
-                        self.chrome.status_message = Some(if now_saved {
-                            String::from("Bookmarked")
+                    ChromeAction::CloseTab(idx) => {
+                        if let Some(id) = shell.tabs.tabs().get(idx).map(|t| t.id) {
+                            if shell.close_tab(id).is_none() {
+                                let _ = shell.open_tab(NEW_TAB_URL, true);
+                            }
+                            self.last_rgba = None;
+                            self.shields_dirty = true;
+                        }
+                    }
+                    ChromeAction::ToggleBookmark => {
+                        let url = self.chrome.active_url.clone();
+                        let title = self.chrome.active_title.clone();
+                        if !url.is_empty() && !url.eq_ignore_ascii_case(NEW_TAB_URL) {
+                            let now_saved = self.profile.bookmarks.toggle(&url, &title);
+                            self.chrome.is_bookmarked = now_saved;
+                            self.chrome.bookmarks_count = self.profile.bookmarks.len();
+                            self.chrome.status_message = Some(if now_saved {
+                                String::from("Bookmarked")
+                            } else {
+                                String::from("Bookmark removed")
+                            });
+                            let _ = self.profile.save_bookmarks();
+                        }
+                    }
+                    ChromeAction::ResetZoom => {
+                        self.profile.settings.reset_zoom();
+                        self.chrome.zoom_pct = self.profile.settings.zoom_pct;
+                        shell.set_active_zoom(self.profile.settings.zoom_factor());
+                        let _ = self.profile.save_settings();
+                        self.chrome.status_message = Some(String::from("Zoom 100%"));
+                    }
+                    ChromeAction::ToggleShieldsPanel => {
+                        if self.chrome.shields_panel.open {
+                            self.focus = FocusTarget::BrowserChrome;
+                            shell.set_content_focused(false);
+                            self.shields_dirty = true;
                         } else {
-                            String::from("Bookmark removed")
-                        });
-                        let _ = self.profile.save_bookmarks();
+                            self.focus = FocusTarget::WebContent;
+                            shell.set_content_focused(true);
+                        }
                     }
+                    ChromeAction::ToggleSiteShields => {
+                        let url = self.chrome.active_url.clone();
+                        if !url.is_empty() && !url.eq_ignore_ascii_case(NEW_TAB_URL) {
+                            let shields = shell.shields();
+                            match shields.toggle_site_shields(&url) {
+                                Ok(enabled) => {
+                                    self.chrome.shields_panel.last_error = None;
+                                    self.chrome.shields_panel.site_shields_enabled = enabled;
+                                    self.chrome.status_message = Some(String::from(if enabled {
+                                        "Shields enabled for site"
+                                    } else {
+                                        "Shields disabled for site"
+                                    }));
+                                    if let Some(id) = shell.tabs.active_tab_id() {
+                                        shell.reload(id);
+                                    }
+                                }
+                                Err(err) => {
+                                    self.chrome.shields_panel.last_error = Some(err);
+                                }
+                            }
+                            self.shields_dirty = true;
+                        }
+                    }
+                    ChromeAction::ToggleGlobalAdblock => {
+                        let shields = shell.shields();
+                        let next = !shields.config().adblock_enabled;
+                        match shields.set_adblock_enabled(next) {
+                            Ok(()) => self.chrome.shields_panel.last_error = None,
+                            Err(err) => self.chrome.shields_panel.last_error = Some(err),
+                        }
+                        self.shields_dirty = true;
+                    }
+                    ChromeAction::ToggleGlobalTracking => {
+                        let shields = shell.shields();
+                        let next = !shields.config().tracking_protection_enabled;
+                        match shields.set_tracking_protection_enabled(next) {
+                            Ok(()) => self.chrome.shields_panel.last_error = None,
+                            Err(err) => self.chrome.shields_panel.last_error = Some(err),
+                        }
+                        self.shields_dirty = true;
+                    }
+                    ChromeAction::ToggleGlobalCosmetic => {
+                        let shields = shell.shields();
+                        let next = !shields.config().cosmetic_filtering_enabled;
+                        match shields.set_cosmetic_filtering_enabled(next) {
+                            Ok(()) => self.chrome.shields_panel.last_error = None,
+                            Err(err) => self.chrome.shields_panel.last_error = Some(err),
+                        }
+                        self.shields_dirty = true;
+                    }
+                    ChromeAction::RefreshShieldsLists => {
+                        let shields = shell.shields();
+                        if shields.trigger_background_update() {
+                            self.chrome.shields_panel.last_error = None;
+                            self.chrome.status_message =
+                                Some(String::from("Updating filter lists..."));
+                        } else {
+                            self.chrome.shields_panel.last_error = Some(shields.update_status());
+                        }
+                        self.shields_dirty = true;
+                    }
+                    ChromeAction::CloseFindBar => {
+                        self.chrome.close_find_bar();
+                        self.focus = FocusTarget::WebContent;
+                        shell.set_content_focused(true);
+                        close_find_resize = true;
+                    }
+                    ChromeAction::FindQueryChanged(_) | ChromeAction::RedrawOnly => {}
+                    ChromeAction::WindowCmd(cmd) => pending_window_cmd = Some(cmd),
                 }
-                ChromeAction::ResetZoom => {
-                    self.profile.settings.reset_zoom();
-                    self.chrome.zoom_pct = self.profile.settings.zoom_pct;
-                    shell.set_active_zoom(self.profile.settings.zoom_factor());
-                    let _ = self.profile.save_settings();
-                    self.chrome.status_message = Some(String::from("Zoom 100%"));
-                }
-                ChromeAction::CloseFindBar => {
-                    self.chrome.close_find_bar();
-                    self.focus = FocusTarget::WebContent;
-                    shell.set_content_focused(true);
-                    close_find_resize = true;
-                }
-                ChromeAction::FindQueryChanged(_) | ChromeAction::RedrawOnly => {}
-                ChromeAction::WindowCmd(cmd) => self.apply_window_command(event_loop, cmd),
+            }
+            if let Some(cmd) = pending_window_cmd {
+                self.apply_window_command(event_loop, cmd);
             }
             if close_find_resize {
                 self.sync_resize();
             }
             if let Some(ref shell) = self.shell {
                 shell.tabs.sync_chrome(&mut self.chrome);
+            }
+            if self.shields_dirty {
+                self.sync_shields_panel_snapshot();
             }
             self.chrome.is_bookmarked = self
                 .profile
@@ -718,6 +962,7 @@ mod imp {
                         if let Some(entry) = shell.tabs.pop_last_closed_tab() {
                             let _ = shell.open_tab(&entry.url, true);
                             self.last_rgba = None;
+                            self.shields_dirty = true;
                             self.chrome.status_message =
                                 Some(format!("Restored tab: {}", entry.url));
                         }
@@ -731,18 +976,21 @@ mod imp {
                         shell.cycle_tab(true, self.focus == FocusTarget::WebContent);
                     }
                     self.last_rgba = None;
+                    self.shields_dirty = true;
                 }
                 BrowserShortcut::PrevTab => {
                     if let Some(ref mut shell) = self.shell {
                         shell.cycle_tab(false, self.focus == FocusTarget::WebContent);
                     }
                     self.last_rgba = None;
+                    self.shields_dirty = true;
                 }
                 BrowserShortcut::SelectTabNumber(idx) => {
                     if let Some(ref mut shell) = self.shell {
                         shell.select_index(idx, self.focus == FocusTarget::WebContent);
                     }
                     self.last_rgba = None;
+                    self.shields_dirty = true;
                 }
                 BrowserShortcut::FocusAddressBar => {
                     self.focus = FocusTarget::BrowserChrome;
@@ -803,8 +1051,28 @@ mod imp {
                         });
                     }
                 }
+                BrowserShortcut::ToggleShieldsPanel => {
+                    if self.chrome.toggle_shields_panel() {
+                        self.focus = FocusTarget::BrowserChrome;
+                        if let Some(ref shell) = self.shell {
+                            shell.set_content_focused(false);
+                        }
+                        self.shields_dirty = true;
+                    } else {
+                        self.focus = FocusTarget::WebContent;
+                        if let Some(ref shell) = self.shell {
+                            shell.set_content_focused(true);
+                        }
+                    }
+                }
                 BrowserShortcut::Escape => {
-                    if self.chrome.find_bar_open {
+                    if self.chrome.shields_panel.open {
+                        self.chrome.close_shields_panel();
+                        self.focus = FocusTarget::WebContent;
+                        if let Some(ref shell) = self.shell {
+                            shell.set_content_focused(true);
+                        }
+                    } else if self.chrome.find_bar_open {
                         self.chrome.close_find_bar();
                         self.focus = FocusTarget::WebContent;
                         if let Some(ref shell) = self.shell {
@@ -826,6 +1094,9 @@ mod imp {
             }
             if let Some(ref shell) = self.shell {
                 shell.tabs.sync_chrome(&mut self.chrome);
+            }
+            if self.shields_dirty {
+                self.sync_shields_panel_snapshot();
             }
             if let Some(ref w) = self.window {
                 w.request_redraw();
@@ -866,6 +1137,20 @@ mod imp {
             let scale = win.scale_factor() as f32;
             let chrome_h_px = self.chrome_height_phys();
             let frame_rgba = rasterize_chrome_rgba(&self.chrome, sz.width, sz.height, scale);
+            let overlay_rect = if self.chrome.shields_panel.open {
+                let r = self
+                    .chrome
+                    .shields_panel_rect(sz.width as f32 / scale, sz.height as f32 / scale);
+                let ox = (r.x * scale).floor().max(0.0) as u32;
+                let oy = (r.y * scale).floor().max(0.0) as u32;
+                let ow = (r.w * scale).ceil().max(0.0) as u32;
+                let oh = (r.h * scale).ceil().max(0.0) as u32;
+                let ox = ox.min(sz.width);
+                let oy = oy.min(sz.height);
+                Some((ox, oy, ow.min(sz.width - ox), oh.min(sz.height - oy)))
+            } else {
+                None
+            };
 
             if let Some(ref mut gpu) = self.gpu_presenter {
                 #[cfg(windows)]
@@ -878,6 +1163,7 @@ mod imp {
                     sz.width,
                     sz.height,
                     chrome_h_px,
+                    overlay_rect,
                     self.chrome.is_new_tab,
                 );
                 if let Some(ref mut shell) = self.shell {
@@ -895,7 +1181,7 @@ mod imp {
                 }
             }
 
-            let mut cpu_frame = frame_rgba;
+            let mut cpu_frame = frame_rgba.clone();
             if !self.chrome.is_new_tab {
                 if let Some((src_w, src_h, ref src_rgba)) = self.last_rgba {
                     let dst_w = src_w.min(sz.width);
@@ -911,6 +1197,18 @@ mod imp {
                         {
                             cpu_frame[dst_start..dst_start + copy_len]
                                 .copy_from_slice(&src_rgba[src_start..src_start + copy_len]);
+                        }
+                    }
+                }
+                if let Some((ox, oy, ow, oh)) = overlay_rect {
+                    let stride = (sz.width as usize) * 4;
+                    let row_bytes = (ow as usize) * 4;
+                    let col_off = (ox as usize) * 4;
+                    for row in oy..oy.saturating_add(oh).min(sz.height) {
+                        let start = (row as usize) * stride + col_off;
+                        let end = start + row_bytes;
+                        if end <= cpu_frame.len() && end <= frame_rgba.len() {
+                            cpu_frame[start..end].copy_from_slice(&frame_rgba[start..end]);
                         }
                     }
                 }
@@ -1089,6 +1387,8 @@ mod imp {
                 .is_bookmarked(&self.chrome.active_url);
             self.chrome.zoom_pct = self.profile.settings.zoom_pct;
             self.shell = Some(shell);
+            self.shields_dirty = true;
+            self.sync_shields_panel_snapshot();
             self.init_ms = self.launch_start.elapsed().as_secs_f64() * 1000.0;
             self.spawn_auto_close_if_needed();
             if let Some(ref w) = self.window {
@@ -1331,8 +1631,8 @@ mod imp {
         }
 
         fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-            self.process_shell_events();
-            let mut want_redraw = self.shell.as_ref().is_some_and(ServoShell::has_dirty_frame);
+            let mut want_redraw = self.process_shell_events();
+            want_redraw |= self.shell.as_ref().is_some_and(ServoShell::has_dirty_frame);
             if self.gpu_presenter.is_some() {
                 if let Some(broker) = crate::media_backend::get_global_broker() {
                     let ready = broker.gpu_registry().snapshot().gpu_frames_ready;
@@ -1393,6 +1693,8 @@ mod imp {
             init_error: None,
             timer_spawned: false,
             last_gpu_frames_ready: 0,
+            shields_dirty: true,
+            last_shields_update_status: String::new(),
         };
 
         event_loop
@@ -1408,7 +1710,7 @@ mod imp {
         }
 
         let elapsed_ms = launch_start.elapsed().as_secs_f64() * 1000.0;
-        let (metrics, tabs) = if let Some(ref mut sh) = app.shell {
+        let (metrics, tabs, shields_stats_json) = if let Some(ref mut sh) = app.shell {
             if !app.profile.private_mode {
                 app.profile.session =
                     SessionSnapshot::from_tabs(sh.tabs.tabs(), sh.tabs.active_index());
@@ -1416,9 +1718,14 @@ mod imp {
             }
             let m = sh.snapshot_metrics();
             let t = sh.tabs.summaries();
-            (m, t)
+            let s = Some(sh.shields_stats_json());
+            (m, t, s)
         } else {
-            (crate::metrics::ShellMetricsSnapshot::default(), Vec::new())
+            (
+                crate::metrics::ShellMetricsSnapshot::default(),
+                Vec::new(),
+                None,
+            )
         };
         let metrics_json_saved = if let Some(ref path) = config.metrics_json_path {
             metrics
@@ -1445,6 +1752,7 @@ mod imp {
             metrics_json_saved,
             console_lines: app.console_lines,
             denied_navigations: app.denied_navigations,
+            shields_stats_json,
         })
     }
 
@@ -1694,6 +2002,7 @@ mod imp {
         }
         let metrics = shell.snapshot_metrics();
         let tabs = shell.tabs.summaries();
+        let shields_stats_json = Some(shell.shields_stats_json());
         let metrics_json_saved = if let Some(ref path) = config.metrics_json_path {
             metrics
                 .write_json(path, &tabs, init_ms, elapsed_ms)
@@ -1714,6 +2023,7 @@ mod imp {
             metrics_json_saved,
             console_lines,
             denied_navigations,
+            shields_stats_json,
         })
     }
 

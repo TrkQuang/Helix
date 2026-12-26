@@ -166,7 +166,7 @@ pub struct Modifiers {
     pub logo: bool,
 }
 
-/// Active overlay menu state (reserved for future dropdown popovers).
+/// Active overlay menu state.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum ActiveOverlay {
     /// No overlay open.
@@ -176,6 +176,82 @@ pub enum ActiveOverlay {
     MainMenu,
     /// Find-in-page bar active (`Ctrl+F`).
     FindInPage,
+    /// Native Helix Shields popover panel open (`Alt+S` or Shield toolbar button).
+    ShieldsPanel,
+}
+
+/// Compact read-only snapshot of a single filter list displayed in the Shields panel.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShieldsFilterListView {
+    /// Human-readable filter list name (e.g., `easylist-core`).
+    pub name: String,
+    /// Number of active parsed rules in this list.
+    pub rule_count: usize,
+    /// Whether this list is currently enabled.
+    pub enabled: bool,
+    /// Short status label (`OK`, `Updating`, error summary, etc.).
+    pub status: String,
+}
+
+/// Plain view-model state for the native Helix Shields toolbar badge and popover panel.
+///
+/// Decoupled from `helix-adblock` so `chrome.rs` builds cleanly with or without `servo-engine`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShieldsPanelState {
+    /// True while the Shields popover panel overlay is visible.
+    pub open: bool,
+    /// Global ad-blocking toggle.
+    pub global_adblock: bool,
+    /// Global tracker-protection toggle.
+    pub global_tracking: bool,
+    /// Global cosmetic CSS filtering toggle.
+    pub global_cosmetic: bool,
+    /// Normalized host of the active tab (empty on internal pages).
+    pub site_host: String,
+    /// Effective Shields state for the active site (`true` = active, `false` = allowlisted).
+    pub site_shields_enabled: bool,
+    /// Number of blocked requests on the active tab.
+    pub site_blocked_count: u64,
+    /// Total blocked requests across all tabs in the current session.
+    pub session_blocked_count: u64,
+    /// Total active filter rules currently loaded.
+    pub active_rules: usize,
+    /// Blocked request counts grouped by resource type (e.g., `("script", 12)`).
+    pub blocked_by_type: Vec<(String, u64)>,
+    /// Summary rows for active filter lists.
+    pub filter_lists: Vec<ShieldsFilterListView>,
+    /// Latest filter-list update status string.
+    pub update_status: String,
+    /// Most recent inline error message from a Shields toggle or update, if any.
+    pub last_error: Option<String>,
+}
+
+impl Default for ShieldsPanelState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            global_adblock: true,
+            global_tracking: true,
+            global_cosmetic: true,
+            site_host: String::new(),
+            site_shields_enabled: true,
+            site_blocked_count: 0,
+            session_blocked_count: 0,
+            active_rules: 0,
+            blocked_by_type: Vec::new(),
+            filter_lists: Vec::new(),
+            update_status: String::from("Ready"),
+            last_error: None,
+        }
+    }
+}
+
+impl ShieldsPanelState {
+    /// True when Shields is effectively protecting the active site.
+    pub const fn is_effectively_active(&self) -> bool {
+        self.site_shields_enabled
+            && (self.global_adblock || self.global_tracking || self.global_cosmetic)
+    }
 }
 
 /// Cursor icon hint emitted by Chrome hit testing or Servo.
@@ -282,6 +358,20 @@ pub enum ChromeHitTarget {
     BookmarkToggle,
     /// Zoom indicator badge (clicks reset zoom to 100%).
     ZoomBadge,
+    /// Helix Shields button + blocked-count badge in the nav toolbar.
+    ShieldButton,
+    /// Non-control interior region of the open Shields panel (absorbs clicks).
+    ShieldsPanelBody,
+    /// Per-site Shields ON/OFF toggle inside the Shields panel.
+    ShieldsSiteToggle,
+    /// Global ad-block toggle inside the Shields panel.
+    ShieldsAdblockToggle,
+    /// Global tracking-protection toggle inside the Shields panel.
+    ShieldsTrackingToggle,
+    /// Global cosmetic-filtering toggle inside the Shields panel.
+    ShieldsCosmeticToggle,
+    /// Filter list `REFRESH` button inside the Shields panel.
+    ShieldsRefreshLists,
     /// Close button on the find-in-page bar.
     FindClose,
     /// Quick-launch shortcut tile on New Tab Page.
@@ -313,6 +403,18 @@ pub enum ChromeAction {
     ToggleBookmark,
     /// Reset page zoom to 100%.
     ResetZoom,
+    /// Toggle open/closed state of the native Helix Shields popover panel.
+    ToggleShieldsPanel,
+    /// Toggle per-site Shields protection (allowlist) for the active tab host.
+    ToggleSiteShields,
+    /// Toggle global ad-blocking.
+    ToggleGlobalAdblock,
+    /// Toggle global tracking protection.
+    ToggleGlobalTracking,
+    /// Toggle global cosmetic CSS filtering.
+    ToggleGlobalCosmetic,
+    /// Trigger a non-blocking filter-list refresh.
+    RefreshShieldsLists,
     /// Close the find-in-page bar.
     CloseFindBar,
     /// Find-in-page query text updated.
@@ -324,7 +426,7 @@ pub enum ChromeAction {
 }
 
 /// Simple rectangle in logical or physical pixels.
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct UiRect {
     /// Left X.
     pub x: f32,
@@ -464,6 +566,8 @@ pub struct BrowserChromeState {
     pub is_fullscreen: bool,
     /// Optional short status notice shown in the bookmarks/status strip.
     pub status_message: Option<String>,
+    /// Native Helix Shields toolbar badge and popover panel state.
+    pub shields_panel: ShieldsPanelState,
 }
 
 impl Default for BrowserChromeState {
@@ -503,6 +607,7 @@ impl BrowserChromeState {
             active_tab_crashed: false,
             is_fullscreen: false,
             status_message: None,
+            shields_panel: ShieldsPanelState::default(),
         }
     }
 
@@ -539,6 +644,41 @@ impl BrowserChromeState {
             self.overlay = ActiveOverlay::None;
         }
         self.recompute_height();
+    }
+
+    /// Opens the native Helix Shields popover panel overlay.
+    pub fn open_shields_panel(&mut self) {
+        self.shields_panel.open = true;
+        self.address_focused = false;
+        self.overlay = ActiveOverlay::ShieldsPanel;
+    }
+
+    /// Closes the native Helix Shields popover panel overlay.
+    pub fn close_shields_panel(&mut self) {
+        self.shields_panel.open = false;
+        if self.overlay == ActiveOverlay::ShieldsPanel {
+            self.overlay = if self.find_bar_open {
+                ActiveOverlay::FindInPage
+            } else {
+                ActiveOverlay::None
+            };
+        }
+    }
+
+    /// Toggles the native Helix Shields popover panel overlay and returns whether it is now open.
+    pub fn toggle_shields_panel(&mut self) -> bool {
+        if self.shields_panel.open {
+            self.close_shields_panel();
+            false
+        } else {
+            self.open_shields_panel();
+            true
+        }
+    }
+
+    /// Logical bounding rectangle of the open Shields panel overlay (zero-sized when closed).
+    pub fn shields_panel_rect(&self, win_w: f32, win_h: f32) -> UiRect {
+        self.layout_for_viewport(win_w, win_h).shields_panel.panel
     }
 
     /// Handles a key-down while the find-in-page bar is open.
@@ -600,7 +740,14 @@ impl BrowserChromeState {
 
     /// Computes Chrome layout rectangles for window width `win_w`.
     pub fn layout(&self, win_w: f32) -> ChromeLayout {
+        self.layout_for_viewport(win_w, 760.0)
+    }
+
+    /// Computes Chrome and Shields popover layout rectangles for viewport `(win_w, win_h)`.
+    #[allow(clippy::too_many_lines)]
+    pub fn layout_for_viewport(&self, win_w: f32, win_h: f32) -> ChromeLayout {
         let w = win_w.max(360.0);
+        let h = win_h.max(DEFAULT_CHROME_HEIGHT + 120.0);
         let win_btn_w = 42.0_f32;
         let win_close = UiRect::new(w - win_btn_w, 0.0, win_btn_w, TAB_BAR_HEIGHT);
         let win_max = UiRect::new(w - win_btn_w * 2.0, 0.0, win_btn_w, TAB_BAR_HEIGHT);
@@ -626,14 +773,24 @@ impl BrowserChromeState {
         let forward = UiRect::new(40.0, nav_y + 7.0, 30.0, 30.0);
         let reload = UiRect::new(72.0, nav_y + 7.0, 30.0, 30.0);
         let addr_x = 112.0_f32;
+
+        let badge = format_shield_badge(self.shields_panel.site_blocked_count);
+        let shield_w = match badge.len() {
+            0 => 32.0,
+            1 => 44.0,
+            2 => 50.0,
+            _ => 58.0,
+        };
+        let shield_button = UiRect::new(w - shield_w - 10.0, nav_y + 7.0, shield_w, 30.0);
+
         let zoom_reserve = if self.zoom_pct == 100 { 0.0 } else { 52.0 };
-        let addr_w = (w - addr_x - 24.0 - zoom_reserve).max(120.0);
+        let addr_w = (w - addr_x - 10.0 - shield_w - 8.0 - zoom_reserve).max(100.0);
         let address_bar = UiRect::new(addr_x, nav_y + 6.0, addr_w, 32.0);
         let bookmark = UiRect::new(addr_x + addr_w - 28.0, nav_y + 10.0, 24.0, 24.0);
         let zoom_badge = if self.zoom_pct == 100 {
             UiRect::new(0.0, 0.0, 0.0, 0.0)
         } else {
-            UiRect::new(addr_x + addr_w + 6.0, nav_y + 9.0, 44.0, 26.0)
+            UiRect::new(shield_button.x - 50.0, nav_y + 9.0, 44.0, 26.0)
         };
         let find_close = if self.find_bar_open {
             let fy = DEFAULT_CHROME_HEIGHT
@@ -645,6 +802,59 @@ impl BrowserChromeState {
             UiRect::new(w - 34.0, fy + 7.0, 20.0, 20.0)
         } else {
             UiRect::new(0.0, 0.0, 0.0, 0.0)
+        };
+
+        let shields_panel = if self.shields_panel.open {
+            let pw = 300.0_f32.min((w - 16.0).max(240.0));
+            let px = (w - pw - 10.0).max(8.0);
+            let py = DEFAULT_CHROME_HEIGHT + 4.0;
+            let list_rows = self.shields_panel.filter_lists.len().clamp(1, 5) as f32;
+            let err_h = if self.shields_panel.last_error.is_some() {
+                18.0
+            } else {
+                0.0
+            };
+            // Header (46) + div (1) + site (54) + div (1) + global (100) + div (1)
+            // + stats (46) + div (1) + lists hdr (20) + rows + update row (30) + err + pad (10).
+            let raw_ph = 46.0
+                + 1.0
+                + 54.0
+                + 1.0
+                + 100.0
+                + 1.0
+                + 46.0
+                + 1.0
+                + 20.0
+                + list_rows * 16.0
+                + 30.0
+                + err_h
+                + 10.0;
+            let ph = raw_ph.min((h - py - 8.0).max(220.0));
+            let toggle_w = 46.0_f32;
+            let toggle_h = 20.0_f32;
+            let toggle_x = px + pw - toggle_w - 12.0;
+
+            let site_y = py + 47.0;
+            let site_toggle = UiRect::new(toggle_x, site_y + 8.0, toggle_w, toggle_h);
+            let global_y = site_y + 55.0 + 18.0;
+            let adblock_toggle = UiRect::new(toggle_x, global_y + 3.0, toggle_w, toggle_h);
+            let tracking_toggle = UiRect::new(toggle_x, global_y + 30.0, toggle_w, toggle_h);
+            let cosmetic_toggle = UiRect::new(toggle_x, global_y + 57.0, toggle_w, toggle_h);
+            let stats_y = py + 47.0 + 55.0 + 101.0;
+            let lists_y = stats_y + 47.0;
+            let refresh_y = lists_y + 20.0 + list_rows * 16.0 + 6.0;
+            let refresh_button = UiRect::new(px + pw - 74.0, refresh_y, 62.0, 20.0);
+
+            ShieldsPanelLayout {
+                panel: UiRect::new(px, py, pw, ph),
+                site_toggle,
+                adblock_toggle,
+                tracking_toggle,
+                cosmetic_toggle,
+                refresh_button,
+            }
+        } else {
+            ShieldsPanelLayout::default()
         };
 
         ChromeLayout {
@@ -659,13 +869,15 @@ impl BrowserChromeState {
             address_bar,
             bookmark,
             zoom_badge,
+            shield_button,
+            shields_panel,
             find_close,
         }
     }
 
-    /// Hit tests logical `(x, y)` against Chrome bars and (if active) NTP shortcuts.
+    /// Hit tests logical `(x, y)` against Chrome bars, Shields panel, and (if active) NTP shortcuts.
     pub fn hit_test(&self, win_w: f32, win_h: f32, x: f32, y: f32) -> Option<ChromeHitTarget> {
-        let lay = self.layout(win_w);
+        let lay = self.layout_for_viewport(win_w, win_h);
         if y < TAB_BAR_HEIGHT {
             if lay.win_close.contains(x, y) {
                 return Some(ChromeHitTarget::WinClose);
@@ -689,6 +901,26 @@ impl BrowserChromeState {
             }
             return Some(ChromeHitTarget::TabStripEmpty);
         }
+        // Check open Shields popover BEFORE lower Chrome bars / NTP tiles so it captures cleanly.
+        if self.shields_panel.open && lay.shields_panel.panel.contains(x, y) {
+            let sp = lay.shields_panel;
+            if sp.site_toggle.contains(x, y) {
+                return Some(ChromeHitTarget::ShieldsSiteToggle);
+            }
+            if sp.adblock_toggle.contains(x, y) {
+                return Some(ChromeHitTarget::ShieldsAdblockToggle);
+            }
+            if sp.tracking_toggle.contains(x, y) {
+                return Some(ChromeHitTarget::ShieldsTrackingToggle);
+            }
+            if sp.cosmetic_toggle.contains(x, y) {
+                return Some(ChromeHitTarget::ShieldsCosmeticToggle);
+            }
+            if sp.refresh_button.contains(x, y) {
+                return Some(ChromeHitTarget::ShieldsRefreshLists);
+            }
+            return Some(ChromeHitTarget::ShieldsPanelBody);
+        }
         if y < self.height {
             if y < DEFAULT_CHROME_HEIGHT {
                 if lay.back.contains(x, y) {
@@ -699,6 +931,9 @@ impl BrowserChromeState {
                 }
                 if lay.reload.contains(x, y) {
                     return Some(ChromeHitTarget::ReloadOrStop);
+                }
+                if lay.shield_button.contains(x, y) {
+                    return Some(ChromeHitTarget::ShieldButton);
                 }
                 if lay.bookmark.contains(x, y) {
                     return Some(ChromeHitTarget::BookmarkToggle);
@@ -726,9 +961,29 @@ impl BrowserChromeState {
         None
     }
 
-    /// Handles a left mouse click inside Chrome or New Tab Page.
+    /// Handles a left mouse click inside Chrome, Shields panel, or New Tab Page.
     pub fn handle_click(&mut self, win_w: f32, win_h: f32, x: f32, y: f32) -> Option<ChromeAction> {
-        let hit = self.hit_test(win_w, win_h, x, y)?;
+        let Some(hit) = self.hit_test(win_w, win_h, x, y) else {
+            if self.shields_panel.open {
+                self.close_shields_panel();
+                return Some(ChromeAction::RedrawOnly);
+            }
+            return None;
+        };
+        if self.shields_panel.open
+            && !matches!(
+                hit,
+                ChromeHitTarget::ShieldButton
+                    | ChromeHitTarget::ShieldsPanelBody
+                    | ChromeHitTarget::ShieldsSiteToggle
+                    | ChromeHitTarget::ShieldsAdblockToggle
+                    | ChromeHitTarget::ShieldsTrackingToggle
+                    | ChromeHitTarget::ShieldsCosmeticToggle
+                    | ChromeHitTarget::ShieldsRefreshLists
+            )
+        {
+            self.close_shields_panel();
+        }
         self.address_focused = matches!(hit, ChromeHitTarget::AddressBar);
         match hit {
             ChromeHitTarget::Tab(i) => Some(ChromeAction::SelectTab(i)),
@@ -755,6 +1010,16 @@ impl BrowserChromeState {
             }
             ChromeHitTarget::BookmarkToggle => Some(ChromeAction::ToggleBookmark),
             ChromeHitTarget::ZoomBadge => Some(ChromeAction::ResetZoom),
+            ChromeHitTarget::ShieldButton => {
+                self.toggle_shields_panel();
+                Some(ChromeAction::ToggleShieldsPanel)
+            }
+            ChromeHitTarget::ShieldsPanelBody => Some(ChromeAction::RedrawOnly),
+            ChromeHitTarget::ShieldsSiteToggle => Some(ChromeAction::ToggleSiteShields),
+            ChromeHitTarget::ShieldsAdblockToggle => Some(ChromeAction::ToggleGlobalAdblock),
+            ChromeHitTarget::ShieldsTrackingToggle => Some(ChromeAction::ToggleGlobalTracking),
+            ChromeHitTarget::ShieldsCosmeticToggle => Some(ChromeAction::ToggleGlobalCosmetic),
+            ChromeHitTarget::ShieldsRefreshLists => Some(ChromeAction::RefreshShieldsLists),
             ChromeHitTarget::FindClose => {
                 self.close_find_bar();
                 Some(ChromeAction::CloseFindBar)
@@ -830,10 +1095,29 @@ impl BrowserChromeState {
     pub fn cursor_hint(&self) -> CursorHint {
         match self.hovered {
             Some(ChromeHitTarget::AddressBar) => CursorHint::Text,
-            Some(ChromeHitTarget::TabStripEmpty) | None => CursorHint::Default,
+            Some(ChromeHitTarget::TabStripEmpty | ChromeHitTarget::ShieldsPanelBody) | None => {
+                CursorHint::Default
+            }
             Some(_) => CursorHint::Pointer,
         }
     }
+}
+
+/// Precomputed hit rectangles for the open Helix Shields popover panel.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct ShieldsPanelLayout {
+    /// Outer panel bounding box (zero-sized when closed).
+    pub panel: UiRect,
+    /// Per-site Shields ON/OFF toggle button.
+    pub site_toggle: UiRect,
+    /// Global ad-block toggle button.
+    pub adblock_toggle: UiRect,
+    /// Global tracking-protection toggle button.
+    pub tracking_toggle: UiRect,
+    /// Global cosmetic-filtering toggle button.
+    pub cosmetic_toggle: UiRect,
+    /// Filter-list `REFRESH` button.
+    pub refresh_button: UiRect,
 }
 
 /// Precomputed Chrome layout rectangles.
@@ -861,8 +1145,21 @@ pub struct ChromeLayout {
     pub bookmark: UiRect,
     /// Zoom reset badge rectangle (zero-sized when zoom == 100%).
     pub zoom_badge: UiRect,
+    /// Helix Shields button + badge rectangle on the right side of the nav bar.
+    pub shield_button: UiRect,
+    /// Open Shields popover panel layout (zero-sized when closed).
+    pub shields_panel: ShieldsPanelLayout,
     /// Find-in-page close button rectangle (zero-sized when closed).
     pub find_close: UiRect,
+}
+
+fn format_shield_badge(count: u64) -> String {
+    match count {
+        0 => String::new(),
+        1..=999 => count.to_string(),
+        1_000..=9_999 => format!("{}K", count / 1_000),
+        _ => String::from("9K+"),
+    }
 }
 
 fn ntp_tile_rects(win_w: f32, chrome_h: f32) -> Vec<(usize, UiRect)> {
@@ -928,8 +1225,10 @@ pub fn rasterize_chrome_rgba(
     scale: f32,
 ) -> Vec<u8> {
     let mut buf = vec![0_u8; (phys_w as usize) * (phys_h as usize) * 4];
-    let lw = phys_w as f32 / scale;
-    let lay = state.layout(lw);
+    let safe_scale = scale.max(0.5);
+    let lw = phys_w as f32 / safe_scale;
+    let lh = phys_h as f32 / safe_scale;
+    let lay = state.layout_for_viewport(lw, lh);
 
     // 1. Background fill.
     let chrome_px = (state.height * scale).round() as u32;
@@ -1425,6 +1724,16 @@ pub fn rasterize_chrome_rgba(
         );
     }
 
+    // Helix Shields button + live blocked-count badge (right side of navigation toolbar).
+    draw_shield_toolbar_button(
+        &mut buf,
+        phys_w,
+        phys_h,
+        safe_scale,
+        state,
+        &lay.shield_button,
+    );
+
     // Optional Bookmarks summary / status bar (`Ctrl+Shift+B`).
     let mut extra_y = (DEFAULT_CHROME_HEIGHT * scale).round() as u32;
     if state.show_bookmarks_bar {
@@ -1525,7 +1834,603 @@ pub fn rasterize_chrome_rgba(
         );
     }
 
+    // Native Helix Shields popover panel overlay (drawn last so it sits cleanly on top).
+    if state.shields_panel.open {
+        draw_shields_panel(
+            &mut buf,
+            phys_w,
+            phys_h,
+            safe_scale,
+            state,
+            &lay.shields_panel,
+        );
+    }
+
     buf
+}
+
+fn draw_shield_toolbar_button(
+    buf: &mut [u8],
+    bw: u32,
+    bh: u32,
+    scale: f32,
+    state: &BrowserChromeState,
+    rect: &UiRect,
+) {
+    let sx = (rect.x * scale) as i32;
+    let sy = (rect.y * scale) as i32;
+    let sw = (rect.w * scale) as u32;
+    let sh = (rect.h * scale) as u32;
+    let active = state.shields_panel.is_effectively_active();
+    let is_hover = state.hovered == Some(ChromeHitTarget::ShieldButton);
+    let bg = if state.shields_panel.open {
+        theme::TAB_ACTIVE_BG
+    } else if is_hover {
+        theme::TAB_HOVER_BG
+    } else {
+        theme::OMNIBOX_BG
+    };
+    let border = if state.shields_panel.open {
+        if active {
+            theme::ACCENT_SHIELD
+        } else {
+            theme::OMNIBOX_BORDER_FOCUS
+        }
+    } else {
+        theme::OMNIBOX_BORDER_IDLE
+    };
+    fill_round_rect(buf, bw, bh, sx, sy, sw, sh, (7.0 * scale) as i32, border);
+    fill_round_rect(
+        buf,
+        bw,
+        bh,
+        sx + 1,
+        sy + 1,
+        sw.saturating_sub(2),
+        sh.saturating_sub(2),
+        (6.0 * scale) as i32,
+        bg,
+    );
+    let icon_color = if active {
+        theme::ACCENT_SHIELD
+    } else {
+        theme::TEXT_MUTED
+    };
+    let badge = format_shield_badge(state.shields_panel.site_blocked_count);
+    let icon_x = if badge.is_empty() {
+        sx + ((sw.saturating_sub((10.0 * scale) as u32)) / 2) as i32
+    } else {
+        sx + (7.0 * scale) as i32
+    };
+    let icon_y = sy + ((sh.saturating_sub((12.0 * scale) as u32)) / 2) as i32;
+    draw_shield_glyph(buf, bw, bh, icon_x, icon_y, scale, icon_color);
+    if !badge.is_empty() {
+        let txt_col = if active {
+            theme::TEXT_PRIMARY
+        } else {
+            theme::TEXT_MUTED
+        };
+        let ts = scale.round().max(1.0) as u32;
+        draw_text(
+            buf,
+            bw,
+            bh,
+            &badge,
+            icon_x + (13.0 * scale) as i32,
+            sy + ((sh.saturating_sub(7 * ts)) / 2) as i32,
+            ts,
+            txt_col,
+            4,
+        );
+    }
+}
+
+fn draw_shield_glyph(buf: &mut [u8], bw: u32, bh: u32, x: i32, y: i32, scale: f32, color: Color) {
+    // 9x11 crisp flat shield silhouette (zero external assets).
+    const ROWS: &[&str] = &[
+        "111111111",
+        "111111111",
+        "111111111",
+        "111111111",
+        "111111111",
+        "011111110",
+        "011111110",
+        "001111100",
+        "001111100",
+        "000111000",
+        "000010000",
+    ];
+    let px_sz = scale.round().max(1.0) as u32;
+    for (r, row) in ROWS.iter().enumerate() {
+        for (c, b) in row.bytes().enumerate() {
+            if b == b'1' {
+                let px = x + (c as i32) * (px_sz as i32);
+                let py = y + (r as i32) * (px_sz as i32);
+                if px >= 0 && py >= 0 {
+                    fill_rect(buf, bw, bh, px as u32, py as u32, px_sz, px_sz, color);
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_toggle_pill(
+    buf: &mut [u8],
+    bw: u32,
+    bh: u32,
+    scale: f32,
+    rect: &UiRect,
+    on: bool,
+    hovered: bool,
+    label_override: Option<&str>,
+) {
+    let rx = (rect.x * scale) as i32;
+    let ry = (rect.y * scale) as i32;
+    let rw = (rect.w * scale) as u32;
+    let rh = (rect.h * scale) as u32;
+    let rad = (5.0 * scale) as i32;
+    let ts = scale.round().max(1.0) as u32;
+    let (border, fill, txt_col, label) = if let Some(custom) = label_override {
+        (
+            theme::OMNIBOX_BORDER_IDLE,
+            theme::OMNIBOX_BG,
+            theme::TEXT_MUTED,
+            custom,
+        )
+    } else if on {
+        let f = if hovered {
+            Color::rgb(0x47, 0xce, 0x8e)
+        } else {
+            theme::ACCENT_HTTPS
+        };
+        (f, f, theme::TAB_STRIP_BG, "ON")
+    } else {
+        let b = if hovered {
+            theme::TEXT_SECONDARY
+        } else {
+            theme::OMNIBOX_BORDER_IDLE
+        };
+        (b, theme::OMNIBOX_BG, theme::TEXT_SECONDARY, "OFF")
+    };
+    fill_round_rect(buf, bw, bh, rx, ry, rw, rh, rad, border);
+    fill_round_rect(
+        buf,
+        bw,
+        bh,
+        rx + 1,
+        ry + 1,
+        rw.saturating_sub(2),
+        rh.saturating_sub(2),
+        (rad - 1).max(0),
+        fill,
+    );
+    let text_w = (label.len() as u32 * 6).saturating_sub(1) * ts;
+    let tx = rx + ((rw.saturating_sub(text_w)) / 2) as i32;
+    let ty = ry + ((rh.saturating_sub(7 * ts)) / 2) as i32;
+    draw_text(buf, bw, bh, label, tx, ty, ts, txt_col, label.len());
+}
+
+#[allow(clippy::too_many_lines)]
+fn draw_shields_panel(
+    buf: &mut [u8],
+    bw: u32,
+    bh: u32,
+    scale: f32,
+    state: &BrowserChromeState,
+    sp: &ShieldsPanelLayout,
+) {
+    let p = sp.panel;
+    let px = (p.x * scale) as i32;
+    let py = (p.y * scale) as i32;
+    let pw = (p.w * scale) as u32;
+    let ph = (p.h * scale) as u32;
+    if pw == 0 || ph == 0 {
+        return;
+    }
+    let ts = scale.round().max(1.0) as u32;
+    let pad_x = px + (12.0 * scale) as i32;
+    let panel_state = &state.shields_panel;
+    let effective_on = panel_state.is_effectively_active();
+
+    // Crisp outer elevation edge + dark card surface (zero gradients / zero glassmorphism).
+    fill_round_rect(
+        buf,
+        bw,
+        bh,
+        px,
+        py + 1,
+        pw,
+        ph,
+        (8.0 * scale) as i32,
+        Color::rgb(0x10, 0x11, 0x14),
+    );
+    fill_round_rect(
+        buf,
+        bw,
+        bh,
+        px,
+        py,
+        pw,
+        ph,
+        (8.0 * scale) as i32,
+        theme::OMNIBOX_BORDER_IDLE,
+    );
+    fill_round_rect(
+        buf,
+        bw,
+        bh,
+        px + 1,
+        py + 1,
+        pw.saturating_sub(2),
+        ph.saturating_sub(2),
+        (7.0 * scale) as i32,
+        theme::NAV_BAR_BG,
+    );
+
+    // Header band.
+    let hdr_h = (46.0 * scale).round() as u32;
+    fill_round_rect(
+        buf,
+        bw,
+        bh,
+        px + 1,
+        py + 1,
+        pw.saturating_sub(2),
+        hdr_h.min(ph.saturating_sub(2)),
+        (6.0 * scale) as i32,
+        theme::TAB_STRIP_BG,
+    );
+    draw_shield_glyph(
+        buf,
+        bw,
+        bh,
+        pad_x,
+        py + (10.0 * scale) as i32,
+        scale,
+        if effective_on {
+            theme::ACCENT_SHIELD
+        } else {
+            theme::TEXT_MUTED
+        },
+    );
+    draw_text(
+        buf,
+        bw,
+        bh,
+        "HELIX SHIELDS",
+        pad_x + (16.0 * scale) as i32,
+        py + (11.0 * scale) as i32,
+        ts,
+        theme::TEXT_PRIMARY,
+        16,
+    );
+    let badge_rect = UiRect::new(p.x + p.w - 58.0, p.y + 8.0, 46.0, 18.0);
+    draw_toggle_pill(buf, bw, bh, scale, &badge_rect, effective_on, false, None);
+    let host_label = if panel_state.site_host.is_empty() {
+        "INTERNAL PAGE"
+    } else {
+        panel_state.site_host.as_str()
+    };
+    let host_max_chars = ((p.w - 28.0) / 6.0).max(8.0) as usize;
+    draw_text(
+        buf,
+        bw,
+        bh,
+        host_label,
+        pad_x,
+        py + (28.0 * scale) as i32,
+        ts,
+        theme::TEXT_SECONDARY,
+        host_max_chars,
+    );
+
+    // Helper closure to draw crisp horizontal section divider.
+    let draw_divider = |buf: &mut [u8], logical_y: f32| {
+        let dy = (logical_y * scale).round().max(0.0) as u32;
+        if dy < (py.max(0) as u32).saturating_add(ph) {
+            fill_rect(
+                buf,
+                bw,
+                bh,
+                (px + 1).max(0) as u32,
+                dy,
+                pw.saturating_sub(2),
+                1,
+                theme::NAV_BAR_BORDER,
+            );
+        }
+    };
+
+    // Per-site toggle section.
+    let site_y = p.y + 47.0;
+    draw_divider(buf, site_y - 1.0);
+    draw_text(
+        buf,
+        bw,
+        bh,
+        "SHIELDS FOR THIS SITE",
+        pad_x,
+        ((site_y + 13.0) * scale) as i32,
+        ts,
+        theme::TEXT_PRIMARY,
+        24,
+    );
+    let site_override = if panel_state.site_host.is_empty() {
+        Some("N/A")
+    } else {
+        None
+    };
+    draw_toggle_pill(
+        buf,
+        bw,
+        bh,
+        scale,
+        &sp.site_toggle,
+        panel_state.site_shields_enabled,
+        state.hovered == Some(ChromeHitTarget::ShieldsSiteToggle),
+        site_override,
+    );
+    let blocked_line = format!("BLOCKED ON SITE: {}", panel_state.site_blocked_count);
+    draw_text(
+        buf,
+        bw,
+        bh,
+        &blocked_line,
+        pad_x,
+        ((site_y + 34.0) * scale) as i32,
+        ts,
+        if effective_on && panel_state.site_blocked_count > 0 {
+            theme::ACCENT_SHIELD
+        } else {
+            theme::TEXT_SECONDARY
+        },
+        host_max_chars,
+    );
+
+    // Global toggles section.
+    let global_hdr_y = site_y + 55.0;
+    draw_divider(buf, global_hdr_y - 1.0);
+    draw_text(
+        buf,
+        bw,
+        bh,
+        "GLOBAL PROTECTION",
+        pad_x,
+        ((global_hdr_y + 5.0) * scale) as i32,
+        ts,
+        theme::TEXT_MUTED,
+        22,
+    );
+    let global_rows = [
+        (
+            "AD BLOCK",
+            panel_state.global_adblock,
+            &sp.adblock_toggle,
+            ChromeHitTarget::ShieldsAdblockToggle,
+            global_hdr_y + 24.0,
+        ),
+        (
+            "TRACKING",
+            panel_state.global_tracking,
+            &sp.tracking_toggle,
+            ChromeHitTarget::ShieldsTrackingToggle,
+            global_hdr_y + 51.0,
+        ),
+        (
+            "COSMETIC",
+            panel_state.global_cosmetic,
+            &sp.cosmetic_toggle,
+            ChromeHitTarget::ShieldsCosmeticToggle,
+            global_hdr_y + 78.0,
+        ),
+    ];
+    for (label, enabled, rect, target, ly) in global_rows {
+        draw_text(
+            buf,
+            bw,
+            bh,
+            label,
+            pad_x,
+            (ly * scale) as i32,
+            ts,
+            theme::TEXT_PRIMARY,
+            18,
+        );
+        draw_toggle_pill(
+            buf,
+            bw,
+            bh,
+            scale,
+            rect,
+            enabled,
+            state.hovered == Some(target),
+            None,
+        );
+    }
+
+    // Session stats section.
+    let stats_y = p.y + 47.0 + 55.0 + 101.0;
+    draw_divider(buf, stats_y - 1.0);
+    let summary = format!(
+        "SESSION: {}   RULES: {}",
+        panel_state.session_blocked_count, panel_state.active_rules
+    );
+    draw_text(
+        buf,
+        bw,
+        bh,
+        &summary,
+        pad_x,
+        ((stats_y + 10.0) * scale) as i32,
+        ts,
+        theme::TEXT_PRIMARY,
+        host_max_chars,
+    );
+    let types_line = if panel_state.blocked_by_type.is_empty() {
+        String::from("NO BLOCKED RESOURCES YET")
+    } else {
+        panel_state
+            .blocked_by_type
+            .iter()
+            .take(4)
+            .map(|(k, v)| format!("{k}:{v}"))
+            .collect::<Vec<_>>()
+            .join("  ")
+    };
+    draw_text(
+        buf,
+        bw,
+        bh,
+        &types_line,
+        pad_x,
+        ((stats_y + 28.0) * scale) as i32,
+        ts,
+        theme::TEXT_SECONDARY,
+        host_max_chars,
+    );
+
+    // Filter lists summary + update status + REFRESH button + optional inline error.
+    let lists_y = stats_y + 47.0;
+    draw_divider(buf, lists_y - 1.0);
+    draw_text(
+        buf,
+        bw,
+        bh,
+        "FILTER LISTS",
+        pad_x,
+        ((lists_y + 6.0) * scale) as i32,
+        ts,
+        theme::TEXT_MUTED,
+        16,
+    );
+    let mut row_y = lists_y + 20.0;
+    if panel_state.filter_lists.is_empty() {
+        draw_text(
+            buf,
+            bw,
+            bh,
+            "NO LISTS LOADED",
+            pad_x,
+            (row_y * scale) as i32,
+            ts,
+            theme::TEXT_MUTED,
+            host_max_chars,
+        );
+        row_y += 16.0;
+    } else {
+        for list in panel_state.filter_lists.iter().take(5) {
+            let dot_col = if list.enabled {
+                theme::ACCENT_HTTPS
+            } else {
+                theme::TEXT_MUTED
+            };
+            fill_round_rect(
+                buf,
+                bw,
+                bh,
+                pad_x,
+                ((row_y + 1.0) * scale) as i32,
+                (5.0 * scale) as u32,
+                (5.0 * scale) as u32,
+                2,
+                dot_col,
+            );
+            let item_label = format!("{} ({})", list.name, list.rule_count);
+            draw_text(
+                buf,
+                bw,
+                bh,
+                &item_label,
+                pad_x + (10.0 * scale) as i32,
+                (row_y * scale) as i32,
+                ts,
+                theme::TEXT_SECONDARY,
+                host_max_chars.saturating_sub(10).max(8),
+            );
+            let st_max = 8_usize;
+            let st_w = (list.status.len().min(st_max) as u32 * 6) * ts;
+            draw_text(
+                buf,
+                bw,
+                bh,
+                &list.status,
+                px + pw as i32 - (12.0 * scale) as i32 - st_w as i32,
+                (row_y * scale) as i32,
+                ts,
+                if list.enabled {
+                    theme::TEXT_MUTED
+                } else {
+                    theme::ACCENT_SHIELD
+                },
+                st_max,
+            );
+            row_y += 16.0;
+        }
+    }
+
+    let refresh_y = row_y + 6.0;
+    let status_max = ((p.w - 94.0) / 6.0).max(8.0) as usize;
+    draw_text(
+        buf,
+        bw,
+        bh,
+        &panel_state.update_status,
+        pad_x,
+        ((refresh_y + 6.0) * scale) as i32,
+        ts,
+        theme::TEXT_SECONDARY,
+        status_max,
+    );
+    let r = &sp.refresh_button;
+    let rx = (r.x * scale) as i32;
+    let ry = (r.y * scale) as i32;
+    let rw = (r.w * scale) as u32;
+    let rh = (r.h * scale) as u32;
+    let r_border = if state.hovered == Some(ChromeHitTarget::ShieldsRefreshLists) {
+        theme::ACCENT_SHIELD
+    } else {
+        theme::OMNIBOX_BORDER_IDLE
+    };
+    fill_round_rect(buf, bw, bh, rx, ry, rw, rh, (5.0 * scale) as i32, r_border);
+    fill_round_rect(
+        buf,
+        bw,
+        bh,
+        rx + 1,
+        ry + 1,
+        rw.saturating_sub(2),
+        rh.saturating_sub(2),
+        (4.0 * scale) as i32,
+        theme::TAB_STRIP_BG,
+    );
+    let rlabel = "REFRESH";
+    let rtw = (rlabel.len() as u32 * 6).saturating_sub(1) * ts;
+    draw_text(
+        buf,
+        bw,
+        bh,
+        rlabel,
+        rx + ((rw.saturating_sub(rtw)) / 2) as i32,
+        ry + ((rh.saturating_sub(7 * ts)) / 2) as i32,
+        ts,
+        theme::TEXT_PRIMARY,
+        rlabel.len(),
+    );
+
+    if let Some(ref err) = panel_state.last_error {
+        draw_text(
+            buf,
+            bw,
+            bh,
+            err,
+            pad_x,
+            ((refresh_y + 26.0) * scale) as i32,
+            ts,
+            theme::ACCENT_SHIELD,
+            host_max_chars,
+        );
+    }
 }
 
 /// Saves a top-down RGBA8 buffer to a PNG file.
