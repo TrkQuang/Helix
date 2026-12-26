@@ -189,7 +189,7 @@ Chỉ mở lại `ADR-0049` khi **đồng thời** thỏa mãn:
 
 ## 8. Bổ sung Kiến trúc Late-Stage: Helix Native Shields (`f300243..edaf1ba`)
 
-> Tài liệu chi tiết đầy đủ: [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md) *(kiểm toán độc lập `shields-auditor`: `PENDING`)*.
+> Tài liệu chi tiết đầy đủ: [PHASE-16-SHIELDS-REPORT.md](file:///c:/Users/shuut/Documents/HelixEngine/docs/phase-16/PHASE-16-SHIELDS-REPORT.md) *(kiểm toán độc lập `shields-auditor`: **`CONDITIONAL PASS`**)*.
 
 - **Crate độc lập `crates/helix-adblock/`** (`[workspace]` riêng, `MIT OR Apache-2.0`, `#![forbid(unsafe_code)]`): bọc Brave **`adblock-rust =0.14.0`** (`MPL-2.0`, `default-features = false`, `features = ["embedded-domain-resolver", "full-regex-handling"]`; tắt `single-thread` để `Send + Sync`, tắt `css-validation`/`content-blocking` để tránh xung đột `cssparser`/`selectors` với Servo).
 - **Dual `Engine` (`CompiledEngines`):** tách riêng `ad_engine` (`easylist-core` + `hosts-core` + ad local lists) và `tracking_engine` (`easyprivacy-core` + privacy local lists) để bật/tắt độc lập `adblock_enabled` và `tracking_protection_enabled`; `cosmetic_filtering_enabled` độc lập.
