@@ -700,9 +700,9 @@ impl BrowserMemorySample {
             self.elapsed_ms
         );
         out.push_str(
-            "| Vai trò (Role) | Số tiến trình | Private Bytes (MB) | WS Private (MB) | WS Shared (MB) | GPU Ded (MB) | GPU Shared (MB) | Threads | Handles |\n",
+            "| Vai trò (Role) | Số tiến trình | Private Bytes (MB) | WS Total (MB) | WS Private (MB) | WS Shared (MB) | GPU Ded (MB) | GPU Shared (MB) | Threads | Handles |\n",
         );
-        out.push_str("|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+        out.push_str("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
 
         let roles = [
             (ProcessRole::Browser, &self.attribution.browser),
@@ -720,22 +720,16 @@ impl BrowserMemorySample {
             {
                 continue;
             }
-            let gpu_ded = if totals.gpu_counters_queried {
-                format!("{:.2}", bytes_to_mb(totals.gpu_dedicated_bytes))
-            } else {
-                String::from("N/A")
-            };
-            let gpu_shr = if totals.gpu_counters_queried {
-                format!("{:.2}", bytes_to_mb(totals.gpu_shared_bytes))
-            } else {
-                String::from("N/A")
-            };
+            let gpu_ded =
+                format_gpu_mb_or_na(totals.gpu_dedicated_bytes, totals.gpu_counters_queried);
+            let gpu_shr = format_gpu_mb_or_na(totals.gpu_shared_bytes, totals.gpu_counters_queried);
             let _ = writeln!(
                 out,
-                "| {} | {} | {:.2} | {:.2} | {:.2} | {} | {} | {} | {} |",
+                "| {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {} | {} | {} | {} |",
                 role.display_label(),
                 totals.process_count,
                 bytes_to_mb(totals.private_bytes),
+                bytes_to_mb(totals.working_set_bytes),
                 bytes_to_mb(totals.working_set_private_bytes),
                 bytes_to_mb(totals.working_set_shared_bytes),
                 gpu_ded,
@@ -745,21 +739,15 @@ impl BrowserMemorySample {
             );
         }
 
-        let total_gpu_ded = if self.gpu_counters_queried {
-            format!("{:.2}", bytes_to_mb(self.gpu_dedicated_bytes))
-        } else {
-            String::from("N/A")
-        };
-        let total_gpu_shr = if self.gpu_counters_queried {
-            format!("{:.2}", bytes_to_mb(self.gpu_shared_bytes))
-        } else {
-            String::from("N/A")
-        };
+        let total_gpu_ded =
+            format_gpu_mb_or_na(self.gpu_dedicated_bytes, self.gpu_counters_queried);
+        let total_gpu_shr = format_gpu_mb_or_na(self.gpu_shared_bytes, self.gpu_counters_queried);
         let _ = writeln!(
             out,
-            "| **Tổng (Total)** | **{}** | **{:.2}** | **{:.2}** | **{:.2}** (max/proc) | **{}** | **{}** | **{}** | **{}** |",
+            "| **Tổng (Total)** | **{}** | **{:.2}** | **{:.2}** | **{:.2}** | **{:.2}** (max/proc) | **{}** | **{}** | **{}** | **{}** |",
             self.process_count,
             bytes_to_mb(self.total_private_bytes),
+            bytes_to_mb(self.total_ws_sum_bytes),
             bytes_to_mb(self.total_ws_private_bytes),
             bytes_to_mb(self.max_ws_shared_bytes),
             total_gpu_ded,
@@ -859,6 +847,14 @@ impl BoundedSampleLog {
         &self.samples
     }
 
+    /// Computes peak, growth delta, linear growth slope (MiB/min), and CPU% across retained samples.
+    pub fn compute_stats(&self) -> Option<SoakSeriesStats> {
+        if self.samples.is_empty() {
+            return None;
+        }
+        Some(SoakSeriesStats::from_samples(&self.samples))
+    }
+
     /// Formats a bounded Markdown summary table without panicking on empty logs.
     pub fn to_markdown_summary(&self, title: &str) -> String {
         let mut out = String::with_capacity(512);
@@ -874,13 +870,13 @@ impl BoundedSampleLog {
             return out;
         }
         out.push_str(
-            "| Label | Elapsed ms | Procs | Browser MB | Renderer MB | Media MB | Total Priv MB | Delta MB | Threads | Handles |\n",
+            "| Label | Elapsed ms | Procs | Browser MB | Renderer MB | Media MB | Total Priv MB | WS Total MB | WS Priv MB | Delta MB | Threads | Handles |\n",
         );
-        out.push_str("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+        out.push_str("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
         for s in &self.samples {
             let _ = writeln!(
                 out,
-                "| `{}` | {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {} | {} | {} |",
+                "| `{}` | {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {} | {} | {} |",
                 truncate_bounded(&s.label, MAX_LABEL_CHARS),
                 s.elapsed_ms,
                 s.process_count,
@@ -888,12 +884,276 @@ impl BoundedSampleLog {
                 bytes_to_mb(s.attribution.renderer.private_bytes),
                 bytes_to_mb(s.attribution.media_utility.private_bytes),
                 bytes_to_mb(s.total_private_bytes),
+                bytes_to_mb(s.total_ws_sum_bytes),
+                bytes_to_mb(s.total_ws_private_bytes),
                 format_delta_mb(s.after_close_delta_bytes),
                 s.total_threads,
                 s.total_handles,
             );
         }
+        if let Some(stats) = self.compute_stats() {
+            let _ = writeln!(out, "\n{}", stats.to_markdown_line());
+        }
         out
+    }
+}
+
+/// Time-series peak, growth delta, slope, and resource statistics across a soak or benchmark window.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct SoakSeriesStats {
+    /// Number of samples aggregated.
+    pub sample_count: usize,
+    /// Elapsed timestamp of the first sample in milliseconds.
+    pub elapsed_start_ms: u64,
+    /// Elapsed timestamp of the last sample in milliseconds.
+    pub elapsed_end_ms: u64,
+    /// First sample total `Private Bytes`.
+    pub start_private_bytes: u64,
+    /// Last sample total `Private Bytes`.
+    pub end_private_bytes: u64,
+    /// Peak total `Private Bytes` observed across all samples.
+    pub peak_private_bytes: u64,
+    /// Signed change in `Private Bytes` (`end - start`).
+    pub private_growth_delta_bytes: i64,
+    /// Ordinary least-squares growth slope for `Private Bytes` in MiB/minute.
+    pub private_growth_rate_mb_per_min: f64,
+    /// First sample total `PrivateWorkingSetSize`.
+    pub start_ws_private_bytes: u64,
+    /// Last sample total `PrivateWorkingSetSize`.
+    pub end_ws_private_bytes: u64,
+    /// Peak total `PrivateWorkingSetSize` observed across all samples.
+    pub peak_ws_private_bytes: u64,
+    /// Signed change in `PrivateWorkingSetSize` (`end - start`).
+    pub ws_private_growth_delta_bytes: i64,
+    /// First sample naive `WorkingSetSize` sum.
+    pub start_ws_sum_bytes: u64,
+    /// Last sample naive `WorkingSetSize` sum.
+    pub end_ws_sum_bytes: u64,
+    /// Peak naive `WorkingSetSize` sum observed across all samples.
+    pub peak_ws_sum_bytes: u64,
+    /// Signed change in naive `WorkingSetSize` sum (`end - start`).
+    pub ws_sum_growth_delta_bytes: i64,
+    /// First sample process count.
+    pub start_process_count: usize,
+    /// Last sample process count.
+    pub end_process_count: usize,
+    /// Peak process count observed.
+    pub peak_process_count: usize,
+    /// First sample total thread count.
+    pub start_threads: u64,
+    /// Last sample total thread count.
+    pub end_threads: u64,
+    /// Peak total thread count observed.
+    pub peak_threads: u64,
+    /// First sample total handle count.
+    pub start_handles: u64,
+    /// Last sample total handle count.
+    pub end_handles: u64,
+    /// Peak total handle count observed.
+    pub peak_handles: u64,
+    /// Cumulative CPU time delta (user + kernel) in milliseconds between first and last sample.
+    pub cpu_delta_ms: u64,
+    /// Average CPU utilization percentage (`cpu_delta_ms / elapsed_delta_ms * 100.0`).
+    /// May exceed 100% on multi-core hosts.
+    pub avg_cpu_pct: f64,
+    /// Peak dedicated GPU VRAM bytes observed (meaningful only when `gpu_counters_queried`).
+    pub peak_gpu_dedicated_bytes: u64,
+    /// Peak shared GPU bytes observed (meaningful only when `gpu_counters_queried`).
+    pub peak_gpu_shared_bytes: u64,
+    /// True if at least one sample reported queried GPU counters.
+    pub gpu_counters_queried: bool,
+}
+
+impl SoakSeriesStats {
+    /// Computes aggregate peak, delta, linear slope, and CPU utilization from a slice of samples.
+    pub fn from_samples(samples: &[BrowserMemorySample]) -> Self {
+        let Some(first) = samples.first() else {
+            return Self::default();
+        };
+        let Some(last) = samples.last() else {
+            return Self::default();
+        };
+
+        let mut peak_priv = 0_u64;
+        let mut peak_ws_priv = 0_u64;
+        let mut peak_ws_sum = 0_u64;
+        let mut peak_procs = 0_usize;
+        let mut peak_threads = 0_u64;
+        let mut peak_handles = 0_u64;
+        let mut peak_gpu_ded = 0_u64;
+        let mut peak_gpu_shr = 0_u64;
+        let mut gpu_queried = false;
+
+        for s in samples {
+            peak_priv = peak_priv.max(s.total_private_bytes);
+            peak_ws_priv = peak_ws_priv.max(s.total_ws_private_bytes);
+            peak_ws_sum = peak_ws_sum.max(s.total_ws_sum_bytes);
+            peak_procs = peak_procs.max(s.process_count);
+            peak_threads = peak_threads.max(s.total_threads);
+            peak_handles = peak_handles.max(s.total_handles);
+            if s.gpu_counters_queried {
+                gpu_queried = true;
+                peak_gpu_ded = peak_gpu_ded.max(s.gpu_dedicated_bytes);
+                peak_gpu_shr = peak_gpu_shr.max(s.gpu_shared_bytes);
+            }
+        }
+
+        let elapsed_delta_ms = last.elapsed_ms.saturating_sub(first.elapsed_ms);
+        let cpu_delta_ms = last.total_cpu_ms.saturating_sub(first.total_cpu_ms);
+        let avg_cpu_pct = if elapsed_delta_ms > 0 {
+            (cpu_delta_ms as f64 / elapsed_delta_ms as f64) * 100.0
+        } else {
+            0.0
+        };
+
+        let slope_mb_per_min = compute_linear_slope_mb_per_min(samples);
+
+        Self {
+            sample_count: samples.len(),
+            elapsed_start_ms: first.elapsed_ms,
+            elapsed_end_ms: last.elapsed_ms,
+            start_private_bytes: first.total_private_bytes,
+            end_private_bytes: last.total_private_bytes,
+            peak_private_bytes: peak_priv,
+            private_growth_delta_bytes: compute_signed_delta(
+                last.total_private_bytes,
+                first.total_private_bytes,
+            ),
+            private_growth_rate_mb_per_min: slope_mb_per_min,
+            start_ws_private_bytes: first.total_ws_private_bytes,
+            end_ws_private_bytes: last.total_ws_private_bytes,
+            peak_ws_private_bytes: peak_ws_priv,
+            ws_private_growth_delta_bytes: compute_signed_delta(
+                last.total_ws_private_bytes,
+                first.total_ws_private_bytes,
+            ),
+            start_ws_sum_bytes: first.total_ws_sum_bytes,
+            end_ws_sum_bytes: last.total_ws_sum_bytes,
+            peak_ws_sum_bytes: peak_ws_sum,
+            ws_sum_growth_delta_bytes: compute_signed_delta(
+                last.total_ws_sum_bytes,
+                first.total_ws_sum_bytes,
+            ),
+            start_process_count: first.process_count,
+            end_process_count: last.process_count,
+            peak_process_count: peak_procs,
+            start_threads: first.total_threads,
+            end_threads: last.total_threads,
+            peak_threads,
+            start_handles: first.total_handles,
+            end_handles: last.total_handles,
+            peak_handles,
+            cpu_delta_ms,
+            avg_cpu_pct,
+            peak_gpu_dedicated_bytes: peak_gpu_ded,
+            peak_gpu_shared_bytes: peak_gpu_shr,
+            gpu_counters_queried: gpu_queried,
+        }
+    }
+
+    /// Formats a compact Markdown summary bullet covering Private, WS, GPU, CPU, peak, and growth.
+    pub fn to_markdown_line(&self) -> String {
+        let gpu_ded = format_gpu_mb_or_na(self.peak_gpu_dedicated_bytes, self.gpu_counters_queried);
+        let gpu_shr = format_gpu_mb_or_na(self.peak_gpu_shared_bytes, self.gpu_counters_queried);
+        format!(
+            "- **Summary (n={}, {}..{} ms):** Private {:.2}→{:.2} MB (peak {:.2} MB, Δ={}, slope {:+.2} MB/min) · WS Total {:.2}→{:.2} MB (peak {:.2} MB, Δ={}) · WS Priv {:.2}→{:.2} MB (peak {:.2} MB, Δ={}) · GPU peak ded={gpu_ded}/shr={gpu_shr} · CPU avg={:.1}% ({} ms) · procs {}→{} (peak {}) · threads {}→{} (peak {}) · handles {}→{} (peak {})",
+            self.sample_count,
+            self.elapsed_start_ms,
+            self.elapsed_end_ms,
+            bytes_to_mb(self.start_private_bytes),
+            bytes_to_mb(self.end_private_bytes),
+            bytes_to_mb(self.peak_private_bytes),
+            format_delta_mb(Some(self.private_growth_delta_bytes)),
+            self.private_growth_rate_mb_per_min,
+            bytes_to_mb(self.start_ws_sum_bytes),
+            bytes_to_mb(self.end_ws_sum_bytes),
+            bytes_to_mb(self.peak_ws_sum_bytes),
+            format_delta_mb(Some(self.ws_sum_growth_delta_bytes)),
+            bytes_to_mb(self.start_ws_private_bytes),
+            bytes_to_mb(self.end_ws_private_bytes),
+            bytes_to_mb(self.peak_ws_private_bytes),
+            format_delta_mb(Some(self.ws_private_growth_delta_bytes)),
+            self.avg_cpu_pct,
+            self.cpu_delta_ms,
+            self.start_process_count,
+            self.end_process_count,
+            self.peak_process_count,
+            self.start_threads,
+            self.end_threads,
+            self.peak_threads,
+            self.start_handles,
+            self.end_handles,
+            self.peak_handles,
+        )
+    }
+
+    /// Serializes these series statistics as compact JSON.
+    pub fn to_json(&self) -> String {
+        format!(
+            "{{\"sample_count\":{},\"elapsed_start_ms\":{},\"elapsed_end_ms\":{},\"start_private_bytes\":{},\"end_private_bytes\":{},\"peak_private_bytes\":{},\"private_growth_delta_bytes\":{},\"private_growth_rate_mb_per_min\":{:.4},\"start_ws_private_bytes\":{},\"end_ws_private_bytes\":{},\"peak_ws_private_bytes\":{},\"ws_private_growth_delta_bytes\":{},\"start_ws_sum_bytes\":{},\"end_ws_sum_bytes\":{},\"peak_ws_sum_bytes\":{},\"ws_sum_growth_delta_bytes\":{},\"start_process_count\":{},\"end_process_count\":{},\"peak_process_count\":{},\"start_threads\":{},\"end_threads\":{},\"peak_threads\":{},\"start_handles\":{},\"end_handles\":{},\"peak_handles\":{},\"cpu_delta_ms\":{},\"avg_cpu_pct\":{:.2},\"peak_gpu_dedicated_bytes\":{},\"peak_gpu_shared_bytes\":{},\"gpu_counters_queried\":{}}}",
+            self.sample_count,
+            self.elapsed_start_ms,
+            self.elapsed_end_ms,
+            self.start_private_bytes,
+            self.end_private_bytes,
+            self.peak_private_bytes,
+            self.private_growth_delta_bytes,
+            self.private_growth_rate_mb_per_min,
+            self.start_ws_private_bytes,
+            self.end_ws_private_bytes,
+            self.peak_ws_private_bytes,
+            self.ws_private_growth_delta_bytes,
+            self.start_ws_sum_bytes,
+            self.end_ws_sum_bytes,
+            self.peak_ws_sum_bytes,
+            self.ws_sum_growth_delta_bytes,
+            self.start_process_count,
+            self.end_process_count,
+            self.peak_process_count,
+            self.start_threads,
+            self.end_threads,
+            self.peak_threads,
+            self.start_handles,
+            self.end_handles,
+            self.peak_handles,
+            self.cpu_delta_ms,
+            self.avg_cpu_pct,
+            self.peak_gpu_dedicated_bytes,
+            self.peak_gpu_shared_bytes,
+            self.gpu_counters_queried,
+        )
+    }
+}
+
+fn compute_linear_slope_mb_per_min(samples: &[BrowserMemorySample]) -> f64 {
+    if samples.len() < 2 {
+        return 0.0;
+    }
+    let n = samples.len() as f64;
+    let t0 = samples[0].elapsed_ms as f64;
+    let mut sum_x = 0.0_f64;
+    let mut sum_y = 0.0_f64;
+    for s in samples {
+        let x = (s.elapsed_ms as f64 - t0) / 60_000.0;
+        let y = bytes_to_mb(s.total_private_bytes);
+        sum_x += x;
+        sum_y += y;
+    }
+    let mean_x = sum_x / n;
+    let mean_y = sum_y / n;
+    let mut num = 0.0_f64;
+    let mut den = 0.0_f64;
+    for s in samples {
+        let x = (s.elapsed_ms as f64 - t0) / 60_000.0;
+        let y = bytes_to_mb(s.total_private_bytes);
+        let dx = x - mean_x;
+        num += dx * (y - mean_y);
+        den += dx * dx;
+    }
+    if den <= f64::EPSILON {
+        0.0
+    } else {
+        num / den
     }
 }
 
@@ -1088,6 +1348,20 @@ pub fn format_delta_mb(delta: Option<i64>) -> String {
         Some(d) => format!("{:+.2} MB", bytes_i64_to_mb(d)),
         None => String::from("N/A"),
     }
+}
+
+/// Formats GPU memory bytes in MiB when counters were queried, or `"N/A"` otherwise.
+pub fn format_gpu_mb_or_na(bytes: u64, queried: bool) -> String {
+    if queried {
+        format!("{:.2}", bytes_to_mb(bytes))
+    } else {
+        String::from("N/A")
+    }
+}
+
+/// Formats the canonical Scenario L tab-churn name matching the actual executed tab count.
+pub fn format_churn_scenario_name(total_tabs: usize) -> String {
+    format!("L_open_close_{total_tabs}_tabs")
 }
 
 /// Computes `current - baseline` safely using `i128` clamped to `i64`.

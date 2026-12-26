@@ -12,7 +12,7 @@
 //! - `I_video_playback_local` (local `<video>` endpoint when `--video-mp4 <file>` is supplied)
 //! - `J_10_tabs_plus_video_local` (10 blank tabs + local `<video>` when `--video-mp4 <file>` is supplied)
 //! - `K_close_all_recovery` (uses `--lifecycle-test` to measure `after_close_delta_bytes`)
-//! - `L_open_close_100_tabs` (repeated open/close churn across waves totaling `--cycles`, default 100)
+//! - `L_open_close_<N>_tabs` (repeated open/close churn across waves totaling actual executed tabs, e.g., 10 with `--quick`, 100 full)
 //!
 //! Emits JSON, CSV, and bilingual Vietnamese/English Markdown attribution reports.
 
@@ -30,8 +30,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use helix_servo_shell::memory_profiler::{
-    bytes_i64_to_mb, bytes_to_mb, json_escape, BrowserMemorySample, ChildProcessHint,
-    GpuMemoryCounters, MemoryProfiler, ProcessRole, SeriesSummary,
+    bytes_i64_to_mb, bytes_to_mb, format_churn_scenario_name, format_gpu_mb_or_na, json_escape,
+    BrowserMemorySample, ChildProcessHint, GpuMemoryCounters, MemoryProfiler, ProcessRole,
+    SeriesSummary, SoakSeriesStats,
 };
 
 fn build_png_bytes(width: u32, height: u32, seed: u8) -> Vec<u8> {
@@ -547,8 +548,9 @@ fn build_scenarios(
 
     let batch_size = 10_usize;
     let waves = (cycles_tabs / batch_size).max(1);
+    let actual_churn_tabs = waves * batch_size;
     specs.push(RunSpec {
-        name: String::from("L_open_close_100_tabs"),
+        name: format_churn_scenario_name(actual_churn_tabs),
         urls: (1..=batch_size)
             .map(|i| format!("{base_url}/site/{i}"))
             .collect(),
@@ -557,8 +559,7 @@ fn build_scenarios(
         sample_at_secs: vec![6],
         timeout_ms: 30_000,
         note: format!(
-            "Repeated open/close churn: {waves} wave(s) x {batch_size} tabs = {} tabs",
-            waves * batch_size
+            "Repeated open/close churn: {waves} wave(s) x {batch_size} tabs = {actual_churn_tabs} actual tabs"
         ),
         skip_reason: None,
     });
@@ -585,7 +586,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let out_prefix =
-        get("--out-prefix").unwrap_or_else(|| String::from("docs/phase-15/data/mem_run"));
+        get("--out-prefix").unwrap_or_else(|| String::from("docs/phase-16/data/mem_run"));
     let tag = get("--tag").unwrap_or_else(|| String::from("run"));
     let quick = args.iter().any(|a| a == "--quick");
     let headless = !args.iter().any(|a| a == "--gui");
@@ -596,6 +597,7 @@ fn main() -> ExitCode {
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|&n| n >= 10)
         .unwrap_or(if quick { 10 } else { 100 });
+    let actual_churn_tabs = (cycles_tabs / 10).max(1) * 10;
 
     let mp_args: Vec<String> = if use_mp {
         vec![String::from("-M")]
@@ -617,13 +619,15 @@ fn main() -> ExitCode {
     let mut md_out = String::with_capacity(4096);
     let _ = writeln!(
         md_out,
-        "# Báo cáo Benchmark Bộ nhớ Helix (`{tag}`)\n\n- Chế độ: `{}` · Multiprocess: `{use_mp}` · Cycles(L): `{cycles_tabs}`\n",
+        "# Báo cáo Benchmark Bộ nhớ Helix (`{tag}`)\n\n- Chế độ: `{}` · Multiprocess: `{use_mp}` · Actual churn tabs (L): `{actual_churn_tabs}` (requested `{cycles_tabs}`)\n",
         if headless { "headless" } else { "gui" }
     );
     md_out.push_str(
-        "| Scenario | Status | OK | Procs | Browser MB | Renderer MB | Media MB | Total Priv MB (med/p95) | WS Priv MB (med) | Recovery Delta | Note |\n",
+        "| Scenario | Status | OK | Procs | Browser MB | Renderer MB | Media MB | Total Priv MB (med/p95) | WS Total MB (med) | WS Priv MB (med) | GPU Ded MB | Threads | Handles | Growth MB/min | Recovery Delta | Note |\n",
     );
-    md_out.push_str("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|\n");
+    md_out.push_str(
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n",
+    );
 
     for spec in &specs {
         if let Some(ref f) = scenario_filter {
@@ -639,7 +643,7 @@ fn main() -> ExitCode {
             println!("[{tag}:{}] SKIPPED ({reason})", spec.name);
             let _ = writeln!(
                 md_out,
-                "| `{}` | SKIPPED | 0/0 | 0 | N/A | N/A | N/A | N/A | N/A | N/A | {} |",
+                "| `{}` | SKIPPED | 0/0 | 0 | N/A | N/A | N/A | N/A | N/A | N/A | N/A | 0 | 0 | N/A | N/A | {} |",
                 spec.name, reason
             );
             json_entries.push(format!(
@@ -659,9 +663,15 @@ fn main() -> ExitCode {
         let mut media_priv_mb = Vec::new();
         let mut init_ms_vec = Vec::new();
         let mut recovery_deltas = Vec::new();
+        let mut growth_slopes = Vec::new();
         let mut ok_count = 0_usize;
         let mut last_proc_count = 0_usize;
         let mut last_verified = 0_usize;
+        let mut last_threads = 0_u64;
+        let mut last_handles = 0_u64;
+        let mut last_cpu_ms = 0_u64;
+        let mut last_gpu_ded = 0_u64;
+        let mut last_gpu_queried = false;
         let mut last_peak_sample = None;
 
         for r in 0..spec.repeats {
@@ -676,6 +686,15 @@ fn main() -> ExitCode {
             if let Some(d) = delta_opt {
                 recovery_deltas.push(bytes_i64_to_mb(d));
             }
+            let timed: Vec<BrowserMemorySample> = samples
+                .iter()
+                .filter(|s| s.label != "peak")
+                .cloned()
+                .collect();
+            if timed.len() >= 2 {
+                let st = SoakSeriesStats::from_samples(&timed);
+                growth_slopes.push(st.private_growth_rate_mb_per_min);
+            }
             if let Some(pk) = samples.iter_mut().find(|s| s.label == "peak") {
                 if let Some(d) = delta_opt {
                     pk.after_close_delta_bytes = Some(d);
@@ -689,6 +708,11 @@ fn main() -> ExitCode {
                 media_priv_mb.push(bytes_to_mb(pk.attribution.media_utility.private_bytes));
                 last_proc_count = pk.process_count;
                 last_verified = pk.sandbox_verified_count;
+                last_threads = pk.total_threads;
+                last_handles = pk.total_handles;
+                last_cpu_ms = pk.total_cpu_ms;
+                last_gpu_ded = pk.gpu_dedicated_bytes;
+                last_gpu_queried = pk.gpu_counters_queried;
                 last_peak_sample = Some(pk.clone());
             }
             for s in samples {
@@ -703,6 +727,12 @@ fn main() -> ExitCode {
         let sr = SeriesSummary::from_slice(&renderer_priv_mb);
         let sm = SeriesSummary::from_slice(&media_priv_mb);
         let si = SeriesSummary::from_slice(&init_ms_vec);
+        let gpu_str = format_gpu_mb_or_na(last_gpu_ded, last_gpu_queried);
+        let slope_str = if growth_slopes.is_empty() {
+            String::from("N/A")
+        } else {
+            format!("{:+.2}", SeriesSummary::from_slice(&growth_slopes).median)
+        };
         let delta_str = if recovery_deltas.is_empty() {
             String::from("N/A")
         } else {
@@ -711,15 +741,20 @@ fn main() -> ExitCode {
                 SeriesSummary::from_slice(&recovery_deltas).median
             )
         };
+        let churn_json = if spec.name.starts_with("L_open_close_") {
+            actual_churn_tabs.to_string()
+        } else {
+            String::from("null")
+        };
 
         println!(
-            "[{tag}:{}] ok={ok_count}/{} procs={last_proc_count} ac={last_verified} browser={:.2}MB renderer={:.2}MB media={:.2}MB priv_med={:.2}MB (p95={:.2}) privWS_med={:.2}MB delta={delta_str} init_med={:.1}ms",
-            spec.name, spec.repeats, sb.median, sr.median, sm.median, sp.median, sp.p95, sw.median, si.median
+            "[{tag}:{}] ok={ok_count}/{} procs={last_proc_count} ac={last_verified} thr={last_threads} hnd={last_handles} cpu_ms={last_cpu_ms} gpu={gpu_str} browser={:.2}MB renderer={:.2}MB media={:.2}MB priv_med={:.2}MB (p95={:.2}) wsSum_med={:.2}MB privWS_med={:.2}MB slope={slope_str} delta={delta_str} init_med={:.1}ms",
+            spec.name, spec.repeats, sb.median, sr.median, sm.median, sp.median, sp.p95, ss.median, sw.median, si.median
         );
         let _ = writeln!(
             md_out,
-            "| `{}` | DONE | {ok_count}/{} | {last_proc_count} | {:.2} | {:.2} | {:.2} | {:.2} / {:.2} | {:.2} | {delta_str} | {} |",
-            spec.name, spec.repeats, sb.median, sr.median, sm.median, sp.median, sp.p95, sw.median, spec.note
+            "| `{}` | DONE | {ok_count}/{} | {last_proc_count} | {:.2} | {:.2} | {:.2} | {:.2} / {:.2} | {:.2} | {:.2} | {gpu_str} | {last_threads} | {last_handles} | {slope_str} | {delta_str} | {} |",
+            spec.name, spec.repeats, sb.median, sr.median, sm.median, sp.median, sp.p95, ss.median, sw.median, spec.note
         );
         let last_attr = last_peak_sample
             .as_ref()
@@ -729,8 +764,13 @@ fn main() -> ExitCode {
         } else {
             format!("{:.2}", SeriesSummary::from_slice(&recovery_deltas).median)
         };
+        let slope_json_val = if growth_slopes.is_empty() {
+            String::from("null")
+        } else {
+            format!("{:.4}", SeriesSummary::from_slice(&growth_slopes).median)
+        };
         json_entries.push(format!(
-            "{{\"scenario\":\"{}\",\"tag\":\"{}\",\"status\":\"DONE\",\"repeats\":{},\"ok\":{},\"procs\":{},\"sandbox_verified\":{},\"browser_private_mb\":{{\"median\":{:.2},\"p95\":{:.2}}},\"renderer_private_mb\":{{\"median\":{:.2},\"p95\":{:.2}}},\"media_private_mb\":{{\"median\":{:.2},\"p95\":{:.2}}},\"private_mb\":{{\"median\":{:.2},\"p95\":{:.2},\"min\":{:.2},\"max\":{:.2}}},\"ws_private_mb\":{{\"median\":{:.2},\"p95\":{:.2}}},\"ws_sum_mb\":{{\"median\":{:.2},\"p95\":{:.2}}},\"recovery_delta_mb_median\":{delta_json_val},\"init_ms\":{{\"median\":{:.2},\"p95\":{:.2}}},\"last_attribution\":{}}}",
+            "{{\"scenario\":\"{}\",\"tag\":\"{}\",\"status\":\"DONE\",\"repeats\":{},\"ok\":{},\"churn_tabs\":{churn_json},\"procs\":{},\"sandbox_verified\":{},\"threads\":{last_threads},\"handles\":{last_handles},\"cpu_ms\":{last_cpu_ms},\"gpu_counters_queried\":{last_gpu_queried},\"gpu_dedicated_bytes\":{last_gpu_ded},\"browser_private_mb\":{{\"median\":{:.2},\"p95\":{:.2}}},\"renderer_private_mb\":{{\"median\":{:.2},\"p95\":{:.2}}},\"media_private_mb\":{{\"median\":{:.2},\"p95\":{:.2}}},\"private_mb\":{{\"median\":{:.2},\"p95\":{:.2},\"min\":{:.2},\"max\":{:.2}}},\"ws_private_mb\":{{\"median\":{:.2},\"p95\":{:.2}}},\"ws_sum_mb\":{{\"median\":{:.2},\"p95\":{:.2}}},\"growth_slope_mb_per_min_median\":{slope_json_val},\"recovery_delta_mb_median\":{delta_json_val},\"init_ms\":{{\"median\":{:.2},\"p95\":{:.2}}},\"last_attribution\":{}}}",
             json_escape(&spec.name),
             json_escape(&tag),
             spec.repeats,
