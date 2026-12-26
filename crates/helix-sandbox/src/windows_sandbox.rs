@@ -412,6 +412,31 @@ fn query_thread_count(target_pid: u32) -> u32 {
     0
 }
 
+/// Queries the Windows `SPI_GETWHEELSCROLLLINES` user setting (defaults to `3` on failure).
+///
+/// May return `u32::MAX` (`WHEEL_PAGESCROLL`) when the user configured page-at-a-time scrolling.
+pub fn query_wheel_scroll_lines() -> u32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETWHEELSCROLLLINES,
+    };
+    let mut lines: u32 = 3;
+    // SAFETY: `lines` is a valid aligned `u32` output buffer for `SPI_GETWHEELSCROLLLINES`.
+    #[allow(unsafe_code)]
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWHEELSCROLLLINES,
+            0,
+            (&raw mut lines).cast::<std::ffi::c_void>(),
+            0,
+        )
+    };
+    if ok != 0 {
+        lines
+    } else {
+        3
+    }
+}
+
 /// Queries detailed Windows memory, handle, thread, and CPU metrics for `pid`.
 ///
 /// Prefers `PROCESS_MEMORY_COUNTERS_EX2` for kernel-exact `PrivateWorkingSetSize` and

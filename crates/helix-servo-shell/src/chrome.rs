@@ -9,9 +9,15 @@ use std::sync::OnceLock;
 
 use helix_core::Color;
 mod design;
+pub mod devtools;
 pub(crate) use design::TOOLTIP_DELAY_MS;
+pub use design::{
+    blend_srgb_gamma, is_combining_mark, linear_to_srgb, render_text_sample_rgba,
+    snap_baseline_px, srgb_to_linear,
+};
 mod nav;
 pub(crate) mod panels;
+pub mod scrollbar;
 mod shields;
 mod strip;
 mod surface;
@@ -127,6 +133,8 @@ pub enum KeyCode {
     F5,
     /// F11 (fullscreen toggle).
     F11,
+    /// F12 (Developer Tools toggle).
+    F12,
     /// Any other key.
     Other,
 }
@@ -586,6 +594,12 @@ pub struct BrowserChromeState {
     pub find_bar_open: bool,
     /// Current find-in-page query string.
     pub find_query: String,
+    /// Active inline IME preedit string for the address bar (never mutates `address_text`).
+    pub address_preedit: Option<String>,
+    /// Optional UTF-8 `(start, end)` highlight range within `address_preedit`.
+    pub address_preedit_cursor: Option<(usize, usize)>,
+    /// Active inline IME preedit string for the find-in-page bar (never mutates `find_query`).
+    pub find_preedit: Option<String>,
     /// True when the active tab is a private-browsing tab.
     pub active_tab_is_private: bool,
     /// True when the active tab renderer has crashed.
@@ -640,6 +654,9 @@ impl BrowserChromeState {
             zoom_pct: 100,
             find_bar_open: false,
             find_query: String::new(),
+            address_preedit: None,
+            address_preedit_cursor: None,
+            find_preedit: None,
             active_tab_is_private: false,
             active_tab_crashed: false,
             is_fullscreen: false,
@@ -648,8 +665,12 @@ impl BrowserChromeState {
         }
     }
 
-    /// Recomputes `self.height` based on visible optional Chrome bars.
+    /// Recomputes `self.height` based on visible optional Chrome bars (0 in fullscreen).
     pub fn recompute_height(&mut self) {
+        if self.is_fullscreen {
+            self.height = 0.0;
+            return;
+        }
         let mut h = DEFAULT_CHROME_HEIGHT;
         if self.show_bookmarks_bar {
             h += BOOKMARKS_BAR_HEIGHT;

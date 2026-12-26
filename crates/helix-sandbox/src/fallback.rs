@@ -60,6 +60,11 @@ pub fn enumerate_child_pids(_parent_pid: u32) -> Vec<u32> {
     Vec::new()
 }
 
+/// Returns default mouse-wheel scroll lines (`3`) on non-Windows hosts.
+pub fn query_wheel_scroll_lines() -> u32 {
+    3
+}
+
 /// Returns `None` on non-Windows hosts.
 pub fn query_process_memory_detailed(_pid: u32) -> Option<crate::config::DetailedProcessMemory> {
     None

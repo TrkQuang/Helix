@@ -363,6 +363,11 @@ impl GpuFrameRegistry {
 }
 
 const DEFAULT_IDLE_TTL: Duration = Duration::from_secs(15);
+const SHUTDOWN_SEND_TIMEOUT: Duration = Duration::from_millis(250);
+const SHUTDOWN_GRACEFUL_WAIT: Duration = Duration::from_secs(2);
+const SHUTDOWN_IDLE_GRACEFUL_WAIT: Duration = Duration::from_millis(1500);
+const SHUTDOWN_KILL_WAIT: Duration = Duration::from_millis(500);
+const READER_JOIN_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Observable health and resource metrics for the isolated Media Utility Process.
 #[derive(Clone, Debug, Default)]
@@ -386,7 +391,7 @@ pub struct MediaBrokerStats {
 struct LiveUtility {
     pid: u32,
     child: SandboxedMediaChild,
-    writer: PipeWriter,
+    writer: Option<PipeWriter>,
     reader_thread: Option<JoinHandle<()>>,
     disconnected: Arc<AtomicBool>,
 }
@@ -808,22 +813,22 @@ impl MediaBroker {
             .inner
             .lock()
             .map_err(|_| MediaError::Process(String::from("broker mutex poisoned")))?;
-        if let Some(ref mut live) = st.live {
+        let needs_reap = if let Some(ref mut live) = st.live {
             let still_alive = !live.disconnected.load(Ordering::Acquire)
                 && matches!(live.child.try_wait(), Ok(None));
             if still_alive {
                 return Ok(());
             }
+            true
+        } else {
+            false
+        };
+        if needs_reap {
             // Pipe đã đóng (ví dụ D3D11/DXVA teardown đang diễn ra) hoặc process đã thoát:
             // đợi tiến trình kết thúc tối đa 2s, cưỡng bức kill nếu còn treo, rồi respawn sạch.
-            if !live.child.wait_timeout(Duration::from_secs(2)) {
-                live.child.kill(1);
-                let _ = live.child.wait_timeout(Duration::from_millis(500));
+            if let Some(dead) = st.live.take() {
+                reap_live_utility(dead, SHUTDOWN_GRACEFUL_WAIT, false);
             }
-            if let Some(rt) = live.reader_thread.take() {
-                let _ = rt.join();
-            }
-            st.live = None;
         }
 
         let pipe_name = unique_local_pipe_name("media");
@@ -920,7 +925,7 @@ impl MediaBroker {
         st.live = Some(LiveUtility {
             pid,
             child,
-            writer,
+            writer: Some(writer),
             reader_thread: Some(rt),
             disconnected,
         });
@@ -964,7 +969,12 @@ impl MediaBroker {
                 "media utility process not running",
             )));
         };
-        write_command(&mut live.writer, &cmd)
+        let Some(ref mut writer) = live.writer else {
+            return Err(MediaError::Process(String::from(
+                "media utility command pipe closed",
+            )));
+        };
+        write_command(writer, &cmd)
     }
 
     fn destroy_player(&self, player_id: u64) -> Result<(), MediaError> {
@@ -1026,16 +1036,74 @@ impl MediaBroker {
             }
             st.live.take()
         };
-        if let Some(mut live) = live_opt {
-            let _ = write_command(&mut live.writer, &MediaCommand::Shutdown);
-            if !live.child.wait_timeout(Duration::from_secs(2)) {
-                live.child.kill(1);
-                let _ = live.child.wait_timeout(Duration::from_millis(500));
-            }
-            if let Some(rt) = live.reader_thread.take() {
-                let _ = rt.join();
-            }
+        if let Some(live) = live_opt {
+            reap_live_utility(live, SHUTDOWN_GRACEFUL_WAIT, true);
         }
+    }
+}
+
+fn send_shutdown_bounded(mut writer: PipeWriter, timeout: Duration) -> bool {
+    let (tx, rx) = mpsc::channel();
+    let spawned = thread::Builder::new()
+        .name(String::from("helix-media-shutdown-tx"))
+        .spawn(move || {
+            let ok = write_command(&mut writer, &MediaCommand::Shutdown).is_ok();
+            let _ = tx.send(ok);
+        });
+    if spawned.is_err() {
+        return false;
+    }
+    rx.recv_timeout(timeout).unwrap_or(false)
+}
+
+fn join_thread_bounded(handle: JoinHandle<()>, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    while !handle.is_finished() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let _ = handle.join();
+    true
+}
+
+fn reap_live_utility(
+    mut live: LiveUtility,
+    graceful_wait: Duration,
+    send_graceful_shutdown: bool,
+) {
+    let writer_opt = live.writer.take();
+    let is_alive =
+        !live.disconnected.load(Ordering::Acquire) && matches!(live.child.try_wait(), Ok(None));
+    let mut sent_ok = false;
+    if send_graceful_shutdown && is_alive {
+        if let Some(writer) = writer_opt {
+            sent_ok = send_shutdown_bounded(writer, SHUTDOWN_SEND_TIMEOUT);
+        }
+    } else {
+        drop(writer_opt);
+    }
+
+    if sent_ok {
+        if !live.child.wait_timeout(graceful_wait) {
+            live.child.kill(1);
+            let _ = live.child.wait_timeout(SHUTDOWN_KILL_WAIT);
+        }
+    } else if matches!(live.child.try_wait(), Ok(None)) {
+        if !graceful_wait.is_zero() && !send_graceful_shutdown {
+            // Disconnected pipe while child is tearing down D3D/DXVA: allow brief graceful exit first.
+            if !live.child.wait_timeout(graceful_wait) {
+                live.child.kill(1);
+                let _ = live.child.wait_timeout(SHUTDOWN_KILL_WAIT);
+            }
+        } else {
+            live.child.kill(1);
+            let _ = live.child.wait_timeout(SHUTDOWN_KILL_WAIT);
+        }
+    }
+    if let Some(rt) = live.reader_thread.take() {
+        let _ = join_thread_bounded(rt, READER_JOIN_TIMEOUT);
     }
 }
 
@@ -1089,15 +1157,8 @@ fn idle_watchdog_loop(inner: Arc<Mutex<BrokerInner>>, running_flag: Arc<AtomicBo
             }
         };
 
-        if let Some(mut live) = recycle_live {
-            let _ = write_command(&mut live.writer, &MediaCommand::Shutdown);
-            if !live.child.wait_timeout(Duration::from_millis(1500)) {
-                live.child.kill(1);
-                let _ = live.child.wait_timeout(Duration::from_millis(500));
-            }
-            if let Some(rt) = live.reader_thread.take() {
-                let _ = rt.join();
-            }
+        if let Some(live) = recycle_live {
+            reap_live_utility(live, SHUTDOWN_IDLE_GRACEFUL_WAIT, true);
             break;
         }
     }
@@ -1639,5 +1700,44 @@ fn broker_reader_loop(
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn join_thread_bounded_returns_true_when_thread_exits_in_time() {
+        let handle = thread::spawn(|| {});
+        assert!(join_thread_bounded(handle, Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn join_thread_bounded_stops_waiting_after_timeout() {
+        let (done_tx, done_rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            let _ = done_rx.recv_timeout(Duration::from_secs(2));
+        });
+        let start = Instant::now();
+        let joined = join_thread_bounded(handle, Duration::from_millis(80));
+        let elapsed = start.elapsed();
+        let _ = done_tx.send(());
+        assert!(!joined, "expected bounded timeout when thread is still blocked");
+        assert!(
+            elapsed < Duration::from_millis(500),
+            "bounded join exceeded timeout guard: {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn idle_broker_shutdown_is_bounded_and_idempotent() {
+        let broker = MediaBroker::new(PathBuf::from("helix-servo-nonexistent.exe"));
+        let start = Instant::now();
+        broker.shutdown();
+        broker.shutdown();
+        let elapsed = start.elapsed();
+        assert!(!broker.stats().running);
+        assert!(elapsed < Duration::from_millis(200));
     }
 }

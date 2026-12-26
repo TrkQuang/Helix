@@ -54,16 +54,26 @@ mod imp {
         WindowRenderingContext,
     };
     use winit::application::ApplicationHandler;
-    use winit::dpi::LogicalSize;
+    use winit::dpi::{LogicalPosition, LogicalSize};
     use winit::event::{ElementState, Ime, WindowEvent};
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-    use winit::keyboard::{Key, ModifiersState, NamedKey};
+    use winit::keyboard::{Key, ModifiersState, NamedKey, NativeKey};
     use winit::window::{CursorIcon, Icon, ResizeDirection, Window, WindowId};
 
+    use crate::chrome::devtools::{
+        DevToolsAction, DevToolsInputFocus, DevToolsNetworkEntry, DevToolsNetworkStatus,
+        DevToolsState,
+    };
+    use crate::chrome::scrollbar::{ScrollbarAxis, ScrollbarMetrics, ScrollbarState, STRIP_RESERVE_CSS};
     use crate::chrome::{
         helix_icon_rgba_64, rasterize_chrome_rgba, resolve_omnibox_with_search_base,
         write_png_rgba, ActiveOverlay, BrowserChromeState, ChromeAction, CursorHint, KeyCode,
         Modifiers, ResizeEdge, WindowCommand, DEFAULT_CHROME_HEIGHT, NEW_TAB_URL,
+    };
+    use crate::downloads::DownloadManager;
+    use crate::ime::{
+        ImeAction, ImeCompositionState, ImeFocusKind, ImeInputEvent, KeyTextDecision,
+        VK_PACKET,
     };
     use crate::user_data::{
         resolve_profile_dir, resolve_startup_tabs, SessionSnapshot, UserProfileStore,
@@ -491,6 +501,16 @@ mod imp {
         find_index: usize,
         timing_enabled: bool,
         pending_timing: Option<(&'static str, Instant)>,
+        ime: ImeCompositionState,
+        scrollbar: ScrollbarState,
+        scrollbar_rx: Option<std::sync::mpsc::Receiver<String>>,
+        scrollbar_dirty: bool,
+        last_scrollbar_poll: Instant,
+        devtools: DevToolsState,
+        devtools_rx: Option<(u64, &'static str, std::sync::mpsc::Receiver<Result<String, String>>)>,
+        downloads: DownloadManager,
+        pre_fullscreen_maximized: bool,
+        scrollbar_strip_buf: Vec<u8>,
     }
 
     impl HelixServoWindowApp {
@@ -501,14 +521,258 @@ mod imp {
         }
 
         fn chrome_height_phys(&self) -> u32 {
-            (f64::from(self.chrome.height) * self.scale()).round() as u32
+            if self.chrome.is_fullscreen {
+                0
+            } else {
+                (f64::from(self.chrome.height) * self.scale()).round() as u32
+            }
+        }
+
+        fn devtools_height_phys(&self, win_h: u32) -> u32 {
+            let scale = self.scale() as f32;
+            let chrome_css = if self.chrome.is_fullscreen {
+                0.0
+            } else {
+                self.chrome.height
+            };
+            let win_h_css = win_h as f32 / scale.max(0.5);
+            (self.devtools.effective_height(win_h_css, chrome_css) * scale).round() as u32
         }
 
         fn content_phys_size(&self, win_w: u32, win_h: u32) -> (u32, u32) {
-            (
-                win_w.max(1),
-                win_h.saturating_sub(self.chrome_height_phys()).max(1),
-            )
+            let reserved = self
+                .chrome_height_phys()
+                .saturating_add(self.devtools_height_phys(win_h));
+            (win_w.max(1), win_h.saturating_sub(reserved).max(1))
+        }
+
+        fn current_ime_focus(&self) -> ImeFocusKind {
+            if self.chrome.address_focused {
+                ImeFocusKind::AddressBar
+            } else if self.chrome.find_bar_open {
+                ImeFocusKind::FindBar
+            } else if self.devtools.open && self.devtools.focused_input != DevToolsInputFocus::None
+            {
+                ImeFocusKind::DevToolsConsole
+            } else if self.focus == FocusTarget::WebContent && !self.chrome.is_new_tab {
+                ImeFocusKind::WebContent
+            } else {
+                ImeFocusKind::None
+            }
+        }
+
+        fn sync_ime_focus(&mut self) {
+            let next = self.current_ime_focus();
+            let actions = self.ime.on_focus_change(next);
+            self.apply_ime_actions_no_loop(actions);
+            if let Some(ref win) = self.window {
+                win.set_ime_allowed(self.ime.should_allow_os_ime());
+                if next == ImeFocusKind::WebContent {
+                    if let Some((rx, ry, rw, rh)) = self.ime.web_ime_rect() {
+                        let scale = self.scale();
+                        let top = f64::from(self.chrome_height_phys());
+                        win.set_ime_cursor_area(
+                            dpi::PhysicalPosition::new(f64::from(rx), f64::from(ry) + top),
+                            dpi::PhysicalSize::new(f64::from(rw.max(1)), f64::from(rh.max(16))),
+                        );
+                        let _ = scale;
+                    }
+                } else if next == ImeFocusKind::AddressBar {
+                    let (w, _) = self.dimensions();
+                    let lay = self.chrome.layout(w);
+                    win.set_ime_cursor_area(
+                        LogicalPosition::new(f64::from(lay.address_bar.x + 36.0), f64::from(lay.address_bar.y + lay.address_bar.h)),
+                        LogicalSize::new(12.0, 20.0),
+                    );
+                }
+            }
+        }
+
+        fn apply_ime_actions_no_loop(&mut self, actions: Vec<ImeAction>) {
+            let mut need_redraw = false;
+            for act in actions {
+                match act {
+                    ImeAction::ChromePreeditUpdate { target, text, cursor } => {
+                        match target {
+                            ImeFocusKind::AddressBar => {
+                                self.chrome.address_preedit = Some(text);
+                                self.chrome.address_preedit_cursor = cursor;
+                            }
+                            ImeFocusKind::FindBar => {
+                                self.chrome.find_preedit = Some(text);
+                            }
+                            ImeFocusKind::DevToolsConsole => {
+                                let _ = self.devtools.set_preedit(Some(text), cursor);
+                            }
+                            _ => {}
+                        }
+                        need_redraw = true;
+                    }
+                    ImeAction::ChromePreeditClear { target } => {
+                        match target {
+                            ImeFocusKind::AddressBar => {
+                                self.chrome.address_preedit = None;
+                                self.chrome.address_preedit_cursor = None;
+                            }
+                            ImeFocusKind::FindBar => {
+                                self.chrome.find_preedit = None;
+                            }
+                            ImeFocusKind::DevToolsConsole => {
+                                let _ = self.devtools.set_preedit(None, None);
+                            }
+                            _ => {}
+                        }
+                        need_redraw = true;
+                    }
+                    ImeAction::ChromeCommit { target, text } => {
+                        match target {
+                            ImeFocusKind::AddressBar => {
+                                self.chrome.address_preedit = None;
+                                self.chrome.address_preedit_cursor = None;
+                                let _ = self.chrome.handle_address_key(
+                                    &KeyCode::Other,
+                                    Some(&text),
+                                    Modifiers::default(),
+                                );
+                            }
+                            ImeFocusKind::FindBar => {
+                                self.chrome.find_preedit = None;
+                                if let Some(crate::ChromeAction::FindQueryChanged(_)) =
+                                    self.chrome.handle_find_key(
+                                        &KeyCode::Other,
+                                        Some(&text),
+                                        Modifiers::default(),
+                                    )
+                                {
+                                    self.find_index = 0;
+                                    self.start_find();
+                                }
+                            }
+                            ImeFocusKind::DevToolsConsole => {
+                                let _ = self.devtools.commit_ime(&text);
+                            }
+                            _ => {}
+                        }
+                        need_redraw = true;
+                    }
+                    ImeAction::ServoComposition { state, data } => {
+                        if let Some(ref shell) = self.shell {
+                            shell.forward_ime_composition(state, data);
+                        }
+                    }
+                    ImeAction::ServoCommit(text) => {
+                        if let Some(ref shell) = self.shell {
+                            shell.forward_ime_commit(text);
+                        }
+                    }
+                    ImeAction::ServoDismiss => {
+                        if let Some(ref shell) = self.shell {
+                            shell.forward_ime_dismiss();
+                        }
+                    }
+                    ImeAction::None => {}
+                }
+            }
+            if need_redraw {
+                self.redraw();
+            }
+        }
+
+        fn set_fullscreen_mode(&mut self, next: bool) {
+            if self.chrome.is_fullscreen == next {
+                return;
+            }
+            if next {
+                self.pre_fullscreen_maximized = self
+                    .window
+                    .as_ref()
+                    .is_some_and(|w| w.is_maximized());
+                self.chrome.is_fullscreen = true;
+                self.chrome.overlay = ActiveOverlay::None;
+                self.chrome.address_focused = false;
+                self.chrome.close_shields_panel();
+            } else {
+                self.chrome.is_fullscreen = false;
+            }
+            self.chrome.recompute_height();
+            if let Some(ref win) = self.window {
+                win.set_fullscreen(if next {
+                    Some(winit::window::Fullscreen::Borderless(None))
+                } else {
+                    None
+                });
+                if !next && self.pre_fullscreen_maximized {
+                    win.set_maximized(true);
+                }
+            }
+            self.sync_resize();
+            self.redraw();
+        }
+
+        fn dispatch_devtools_action(
+            &mut self,
+            event_loop: &ActiveEventLoop,
+            action: DevToolsAction,
+        ) {
+            match action {
+                DevToolsAction::RedrawOnly => self.redraw(),
+                DevToolsAction::Close => {
+                    self.devtools.close();
+                    self.focus = FocusTarget::WebContent;
+                    if let Some(ref shell) = self.shell {
+                        shell.set_content_focused(true);
+                    }
+                    self.sync_resize();
+                    self.sync_ime_focus();
+                    self.redraw();
+                }
+                DevToolsAction::ReloadPage => {
+                    self.apply_chrome_action(event_loop, ChromeAction::Reload);
+                }
+                DevToolsAction::ClearConsole | DevToolsAction::ClearNetwork => self.redraw(),
+                DevToolsAction::EvalJs { tab_id, expression } => {
+                    if let Some(ref shell) = self.shell {
+                        if let Some(rx) = shell.evaluate_js_async(expression) {
+                            self.devtools_rx = Some((tab_id, "eval", rx));
+                        }
+                    }
+                    self.redraw();
+                }
+                DevToolsAction::RefreshDom { tab_id } => {
+                    if let Some(ref shell) = self.shell {
+                        if let Some(rx) = shell.evaluate_js_async(DevToolsState::build_snapshot_js())
+                        {
+                            self.devtools_rx = Some((tab_id, "snapshot", rx));
+                        }
+                    }
+                    self.redraw();
+                }
+                DevToolsAction::InspectElement { tab_id, selector } => {
+                    if let Some(ref shell) = self.shell {
+                        if let Some(rx) =
+                            shell.evaluate_js_async(DevToolsState::build_inspect_js(&selector))
+                        {
+                            self.devtools_rx = Some((tab_id, "inspect", rx));
+                        }
+                    }
+                    self.redraw();
+                }
+                DevToolsAction::ApplyInlineStyle {
+                    tab_id,
+                    selector,
+                    property,
+                    value,
+                } => {
+                    if let Some(ref shell) = self.shell {
+                        if let Some(rx) = shell.evaluate_js_async(
+                            DevToolsState::build_set_style_js(&selector, &property, &value),
+                        ) {
+                            self.devtools_rx = Some((tab_id, "style", rx));
+                        }
+                    }
+                    self.redraw();
+                }
+            }
         }
 
         fn edge_at_cursor(&self) -> Option<ResizeEdge> {
@@ -651,6 +915,8 @@ mod imp {
         fn process_shell_events(&mut self) -> bool {
             let mut needs_redraw = false;
             let mut want_shields_sync = false;
+            let mut pending_fullscreen: Option<bool> = None;
+            let chrome_top_px = f64::from(self.chrome_height_phys());
             {
                 let Some(ref mut shell) = self.shell else {
                     return false;
@@ -686,6 +952,63 @@ mod imp {
                                 self.console_lines
                                     .push(format!("[{tab_id} console.{level}] {message}"));
                             }
+                            self.devtools.record_console(tab_id.0, &level, message);
+                            if self.devtools.open {
+                                needs_redraw = true;
+                            }
+                        }
+                        ServoTabEvent::NetworkEvent {
+                            tab_id,
+                            method,
+                            url,
+                            resource_type,
+                            blocked,
+                            rule,
+                            timestamp_ms,
+                        } => {
+                            self.devtools.record_network(
+                                tab_id.0,
+                                DevToolsNetworkEntry {
+                                    method,
+                                    url,
+                                    resource_type,
+                                    status: if blocked {
+                                        DevToolsNetworkStatus::Blocked
+                                    } else {
+                                        DevToolsNetworkStatus::Allowed
+                                    },
+                                    matched_rule: rule,
+                                    elapsed_ms: timestamp_ms,
+                                },
+                            );
+                            if self.devtools.open {
+                                needs_redraw = true;
+                            }
+                        }
+                        ServoTabEvent::FullscreenChanged { is_fullscreen, .. } => {
+                            pending_fullscreen = Some(is_fullscreen);
+                            needs_redraw = true;
+                        }
+                        ServoTabEvent::ImeControlChanged { rect, .. } => {
+                            self.ime.set_web_ime_rect(rect);
+                            if let Some(ref win) = self.window {
+                                if let Some((rx, ry, rw, rh)) = rect {
+                                    win.set_ime_cursor_area(
+                                        dpi::PhysicalPosition::new(
+                                            f64::from(rx),
+                                            f64::from(ry) + chrome_top_px,
+                                        ),
+                                        dpi::PhysicalSize::new(
+                                            f64::from(rw.max(1)),
+                                            f64::from(rh.max(16)),
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                        ServoTabEvent::DevToolsServerStarted { port } => {
+                            self.devtools.set_remote_devtools(Some(port), true);
+                            needs_redraw = true;
                         }
                         ServoTabEvent::NavigationDenied {
                             tab_id,
@@ -696,6 +1019,7 @@ mod imp {
                                 .push(format!("{tab_id} denied '{url}': {reason}"));
                         }
                         ServoTabEvent::Closed { tab_id } => {
+                            self.devtools.remove_tab(tab_id.0);
                             shell.close_tab(tab_id);
                             if shell.tabs.is_empty() {
                                 let _ = shell.open_tab(NEW_TAB_URL, true);
@@ -704,6 +1028,7 @@ mod imp {
                         }
                         ServoTabEvent::UrlChanged { .. } => {
                             self.shields_dirty = true;
+                            self.scrollbar_dirty = true;
                         }
                         ServoTabEvent::ShieldsBlocked { .. } => {
                             self.shields_dirty = true;
@@ -713,6 +1038,7 @@ mod imp {
                             tab_id,
                             status: TabLoadStatus::Complete,
                         } => {
+                            self.scrollbar_dirty = true;
                             if let Some(tab) = shell.tabs.get(tab_id) {
                                 let is_priv = self.profile.private_mode || tab.is_private;
                                 self.profile.history.record_visit(
@@ -729,9 +1055,18 @@ mod imp {
                             self.chrome.status_message =
                                 Some(format!("Tab {tab_id} crashed ({reason}) - press Ctrl+R"));
                         }
-                        ServoTabEvent::DownloadUnsupported { .. } => {
-                            self.chrome.status_message =
-                                Some(String::from("Downloads not yet wired in engine"));
+                        ServoTabEvent::DownloadUnsupported { url, .. } => {
+                            match self.downloads.start(&url) {
+                                Ok(id) => {
+                                    self.chrome.status_message =
+                                        Some(format!("Downloading (#{id})"));
+                                }
+                                Err(err) => {
+                                    self.chrome.status_message =
+                                        Some(format!("Download blocked: {err}"));
+                                }
+                            }
+                            self.downloads.sync_to_store(&mut self.profile.downloads);
                         }
                         _ => {}
                     }
@@ -747,6 +1082,9 @@ mod imp {
                 if self.shields_dirty {
                     want_shields_sync = true;
                 }
+            }
+            if let Some(is_fs) = pending_fullscreen {
+                self.set_fullscreen_mode(is_fs);
             }
             if want_shields_sync {
                 self.sync_shields_panel_snapshot();
@@ -849,14 +1187,20 @@ mod imp {
                         {
                             self.last_composite = None;
                         }
+                        if let Some(id) = shell.tabs.active_tab_id() {
+                            self.devtools.set_active_tab_id(id.0);
+                        }
+                        self.scrollbar_dirty = true;
                         self.shields_dirty = true;
                     }
                     ChromeAction::CloseTab(idx) => {
                         if let Some(id) = shell.tabs.tabs().get(idx).map(|t| t.id) {
+                            self.devtools.remove_tab(id.0);
                             if shell.close_tab(id).is_none() {
                                 let _ = shell.open_tab(NEW_TAB_URL, true);
                             }
                             self.last_rgba = None;
+                            self.scrollbar_dirty = true;
                             self.shields_dirty = true;
                         }
                     }
@@ -1116,14 +1460,30 @@ mod imp {
                 }
                 BrowserShortcut::ToggleFullscreen => {
                     let next = !self.chrome.is_fullscreen;
-                    self.chrome.is_fullscreen = next;
-                    if let Some(ref win) = self.window {
-                        win.set_fullscreen(if next {
-                            Some(winit::window::Fullscreen::Borderless(None))
-                        } else {
-                            None
-                        });
+                    self.set_fullscreen_mode(next);
+                }
+                BrowserShortcut::ToggleDevTools => {
+                    if let Some(ref shell) = self.shell {
+                        if let Some(id) = shell.tabs.active_tab_id() {
+                            self.devtools.set_active_tab_id(id.0);
+                        }
                     }
+                    let opened = self.devtools.toggle();
+                    if opened {
+                        self.focus = FocusTarget::BrowserChrome;
+                        self.devtools.focused_input = DevToolsInputFocus::Console;
+                        if let Some(ref shell) = self.shell {
+                            shell.set_content_focused(false);
+                        }
+                    } else {
+                        self.focus = FocusTarget::WebContent;
+                        self.devtools.focused_input = DevToolsInputFocus::None;
+                        if let Some(ref shell) = self.shell {
+                            shell.set_content_focused(true);
+                        }
+                    }
+                    self.sync_resize();
+                    self.sync_ime_focus();
                 }
                 BrowserShortcut::ToggleShieldsPanel => {
                     if self.chrome.find_bar_open {
@@ -1147,7 +1507,12 @@ mod imp {
                     }
                 }
                 BrowserShortcut::Escape => {
-                    if self.chrome.address_focused
+                    if self.ime.is_composing() {
+                        let acts = self.ime.on_escape_key();
+                        self.apply_ime_actions_no_loop(acts);
+                    } else if self.chrome.is_fullscreen {
+                        self.set_fullscreen_mode(false);
+                    } else if self.chrome.address_focused
                         || self.chrome.overlay == ActiveOverlay::Suggestions
                     {
                         self.reset_focus();
@@ -1181,7 +1546,22 @@ mod imp {
                         | BrowserShortcut::RestoreClosedTab
                 ) {
                     shell.set_active_zoom(self.profile.settings.zoom_factor());
+                    if let Some(id) = shell.tabs.active_tab_id() {
+                        self.devtools.set_active_tab_id(id.0);
+                    }
+                    self.scrollbar_dirty = true;
                 }
+            }
+            if matches!(
+                sc,
+                BrowserShortcut::NextTab
+                    | BrowserShortcut::PrevTab
+                    | BrowserShortcut::SelectTabNumber(_)
+                    | BrowserShortcut::RestoreClosedTab
+            ) {
+                let next = self.current_ime_focus();
+                let acts = self.ime.on_tab_switch(next);
+                self.apply_ime_actions_no_loop(acts);
             }
             if self.shields_dirty {
                 self.sync_shields_panel_snapshot();
@@ -1231,7 +1611,6 @@ mod imp {
                 self.gpu_presenter.is_some() && !self.chrome.is_new_tab && popup.is_none();
             self.chrome
                 .render_into(&mut self.frame, sz.width, sz.height, scale, strip_only);
-            let frame_rgba = &self.frame;
             let overlay_rect = if let Some(r) = popup {
                 let ox = (r.x * scale).round().max(0.0) as u32;
                 let oy = (r.y * scale).round().max(0.0) as u32;
@@ -1244,20 +1623,104 @@ mod imp {
                 None
             };
 
+            let devtools_h_px = self.devtools_height_phys(sz.height);
+            if self.gpu_presenter.is_some() {
+                if devtools_h_px > 0 && !self.chrome.is_new_tab {
+                    self.devtools.paint(
+                        &mut self.frame,
+                        sz.width,
+                        sz.height,
+                        scale,
+                        self.chrome.light,
+                        if self.chrome.is_fullscreen {
+                            0.0
+                        } else {
+                            self.chrome.height
+                        },
+                    );
+                }
+            }
             if let Some(ref mut gpu) = self.gpu_presenter {
                 #[cfg(windows)]
                 if !gpu.check_device_ok() {
                     eprintln!("RENDER_GPU_DEVICE_REMOVED: detected device loss during present");
                 }
+                let content_h_px = sz
+                    .height
+                    .saturating_sub(chrome_h_px)
+                    .saturating_sub(devtools_h_px);
                 gpu.present_frame(
                     self.shell.as_mut(),
-                    frame_rgba,
+                    &self.frame,
                     sz.width,
                     sz.height,
                     chrome_h_px,
                     overlay_rect,
                     self.chrome.is_new_tab,
                 );
+                if !self.chrome.is_new_tab && (devtools_h_px > 0 || self.scrollbar.is_visible(ScrollbarAxis::Vertical) || self.scrollbar.is_visible(ScrollbarAxis::Horizontal)) {
+                    let _ = gpu.window_rc.make_current();
+                    if devtools_h_px > 0 {
+                        let dy = sz.height.saturating_sub(devtools_h_px);
+                        gpu.upload_chrome_texture(&self.frame, sz.width, sz.height);
+                        gpu.blit_chrome_subrect(sz.width, sz.height, 0, dy, sz.width, devtools_h_px);
+                    }
+                    if content_h_px > 0 && self.scrollbar.is_visible(ScrollbarAxis::Vertical) {
+                        let sw = (STRIP_RESERVE_CSS * scale).ceil().max(1.0) as u32;
+                        let sw = sw.min(sz.width);
+                        let buf_len = (sw as usize) * (content_h_px as usize) * 4;
+                        self.scrollbar_strip_buf.clear();
+                        self.scrollbar_strip_buf.resize(buf_len, 0);
+                        self.scrollbar.paint_vertical_strip(
+                            &mut self.scrollbar_strip_buf,
+                            sw,
+                            content_h_px,
+                            scale,
+                            self.chrome.light,
+                        );
+                        let sx = sz.width.saturating_sub(sw);
+                        let y_top = sz.height.saturating_sub(chrome_h_px) as i32;
+                        let y_bot = devtools_h_px as i32;
+                        gpu.gl.bind_buffer(gl::PIXEL_UNPACK_BUFFER, 0);
+                        gpu.gl.bind_texture(gl::TEXTURE_2D, gpu.chrome_tex);
+                        gpu.gl.tex_image_2d(
+                            gl::TEXTURE_2D,
+                            0,
+                            gl::RGBA as i32,
+                            sw as i32,
+                            content_h_px as i32,
+                            0,
+                            gl::RGBA,
+                            gl::UNSIGNED_BYTE,
+                            Some(&self.scrollbar_strip_buf),
+                        );
+                        gpu.chrome_tex_size = (sw, content_h_px);
+                        gpu.gl.bind_texture(gl::TEXTURE_2D, 0);
+                        gpu.gl.bind_framebuffer(gl::READ_FRAMEBUFFER, gpu.chrome_fbo);
+                        gpu.gl.framebuffer_texture_2d(
+                            gl::READ_FRAMEBUFFER,
+                            gl::COLOR_ATTACHMENT0,
+                            gl::TEXTURE_2D,
+                            gpu.chrome_tex,
+                            0,
+                        );
+                        gpu.gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, 0);
+                        gpu.gl.blit_framebuffer(
+                            0,
+                            content_h_px as i32,
+                            sw as i32,
+                            0,
+                            sx as i32,
+                            y_bot,
+                            sz.width as i32,
+                            y_top,
+                            gl::COLOR_BUFFER_BIT,
+                            gl::NEAREST,
+                        );
+                        gpu.gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
+                    }
+                    gpu.window_rc.present();
+                }
                 if let Some(ref mut shell) = self.shell {
                     shell.record_gpu_frame_presented();
                 }
@@ -1273,6 +1736,7 @@ mod imp {
                 }
             }
 
+            let frame_rgba = &self.frame;
             let mut cpu_frame = frame_rgba.clone();
             if !self.chrome.is_new_tab {
                 if let Some((src_w, src_h, ref src_rgba)) = self.last_rgba {
@@ -1303,6 +1767,41 @@ mod imp {
                             cpu_frame[start..end].copy_from_slice(&frame_rgba[start..end]);
                         }
                     }
+                }
+                let devtools_h_px = self.devtools_height_phys(sz.height);
+                let content_h_px = sz
+                    .height
+                    .saturating_sub(chrome_h_px)
+                    .saturating_sub(devtools_h_px);
+                if content_h_px > 0
+                    && (self.scrollbar.is_visible(ScrollbarAxis::Vertical)
+                        || self.scrollbar.is_visible(ScrollbarAxis::Horizontal))
+                {
+                    let start = (chrome_h_px as usize) * (sz.width as usize) * 4;
+                    let len = (content_h_px as usize) * (sz.width as usize) * 4;
+                    if start + len <= cpu_frame.len() {
+                        self.scrollbar.paint_overlay(
+                            &mut cpu_frame[start..start + len],
+                            sz.width,
+                            content_h_px,
+                            scale,
+                            self.chrome.light,
+                        );
+                    }
+                }
+                if devtools_h_px > 0 {
+                    self.devtools.paint(
+                        &mut cpu_frame,
+                        sz.width,
+                        sz.height,
+                        scale,
+                        self.chrome.light,
+                        if self.chrome.is_fullscreen {
+                            0.0
+                        } else {
+                            self.chrome.height
+                        },
+                    );
                 }
             }
 
@@ -1470,6 +1969,7 @@ mod imp {
             let mut shell = shell;
             shell.set_hidpi_scale_factor(scale);
             shell.resize_content(cw, ch);
+            window.set_ime_allowed(true);
             self.window = Some(window);
 
             let (urls, target_active) = resolve_startup_tabs(&self.config, &self.profile);
@@ -1555,6 +2055,48 @@ mod imp {
                         (s.width, s.height)
                     });
                     let scale = self.scale();
+                    let win_w_css = win_sz.0 as f32 / scale as f32;
+                    let win_h_css = win_sz.1 as f32 / scale as f32;
+                    let px_css = (position.x / scale) as f32;
+                    let py_css = (position.y / scale) as f32;
+                    let chrome_css = if self.chrome.is_fullscreen {
+                        0.0
+                    } else {
+                        self.chrome.height
+                    };
+                    if self.devtools.open
+                        && self
+                            .devtools
+                            .handle_pointer_move(win_w_css, win_h_css, chrome_css, px_css, py_css)
+                    {
+                        if self.devtools.resizing {
+                            self.sync_resize();
+                        }
+                        self.redraw();
+                        return;
+                    }
+                    let devtools_h_px = self.devtools_height_phys(win_sz.1);
+                    let content_h_css = (win_sz
+                        .1
+                        .saturating_sub(self.chrome_height_phys())
+                        .saturating_sub(devtools_h_px)) as f32
+                        / scale as f32;
+                    if !self.chrome.is_new_tab && content_h_css > 0.0 {
+                        let local_y_css =
+                            ((position.y - f64::from(self.chrome_height_phys())) / scale) as f32;
+                        if let Some((tx, ty)) = self.scrollbar.on_pointer_move(
+                            win_w_css,
+                            content_h_css,
+                            px_css,
+                            local_y_css,
+                        ) {
+                            if let Some(ref shell) = self.shell {
+                                shell.scroll_active_to(tx, ty);
+                            }
+                            self.redraw();
+                            return;
+                        }
+                    }
                     match route_pointer(
                         position.x,
                         position.y,
@@ -1609,9 +2151,13 @@ mod imp {
                     }
                 }
                 WindowEvent::MouseInput { state, button, .. } => {
-                    if state == ElementState::Released && self.chrome.pressed.take().is_some() {
-                        self.redraw();
-                        return;
+                    if state == ElementState::Released {
+                        self.scrollbar.on_pointer_up();
+                        self.devtools.handle_pointer_up();
+                        if self.chrome.pressed.take().is_some() {
+                            self.redraw();
+                            return;
+                        }
                     }
                     if state == ElementState::Pressed && button == winit::event::MouseButton::Left {
                         if let Some(edge) = self.edge_at_cursor() {
@@ -1623,6 +2169,71 @@ mod imp {
                         let s = w.inner_size();
                         (s.width, s.height)
                     });
+                    let scale = self.scale();
+                    let win_w_css = win_sz.0 as f32 / scale as f32;
+                    let win_h_css = win_sz.1 as f32 / scale as f32;
+                    let px_css = (self.cursor_phys.0 / scale) as f32;
+                    let py_css = (self.cursor_phys.1 / scale) as f32;
+                    let chrome_css = if self.chrome.is_fullscreen {
+                        0.0
+                    } else {
+                        self.chrome.height
+                    };
+                    if state == ElementState::Pressed
+                        && button == winit::event::MouseButton::Left
+                        && self.devtools.open
+                    {
+                        if let Some(act) =
+                            self.devtools
+                                .handle_click(win_w_css, win_h_css, chrome_css, px_css, py_css)
+                        {
+                            self.focus = FocusTarget::BrowserChrome;
+                            self.chrome.address_focused = false;
+                            if let Some(ref shell) = self.shell {
+                                shell.set_content_focused(false);
+                            }
+                            self.dispatch_devtools_action(event_loop, act);
+                            self.sync_ime_focus();
+                            return;
+                        }
+                    }
+                    let devtools_h_px = self.devtools_height_phys(win_sz.1);
+                    let content_h_css = (win_sz
+                        .1
+                        .saturating_sub(self.chrome_height_phys())
+                        .saturating_sub(devtools_h_px)) as f32
+                        / scale as f32;
+                    if state == ElementState::Pressed
+                        && button == winit::event::MouseButton::Left
+                        && !self.chrome.is_new_tab
+                        && self.chrome.overlay == ActiveOverlay::None
+                        && content_h_css > 0.0
+                    {
+                        let local_y_css = ((self.cursor_phys.1
+                            - f64::from(self.chrome_height_phys()))
+                            / scale) as f32;
+                        if self.scrollbar.hit_test_physical(
+                            win_sz.0,
+                            (content_h_css * scale as f32).round() as u32,
+                            self.cursor_phys.0,
+                            self.cursor_phys.1 - f64::from(self.chrome_height_phys()),
+                            scale,
+                        ).is_some()
+                        {
+                            if let Some((tx, ty)) = self.scrollbar.on_pointer_down(
+                                win_w_css,
+                                content_h_css,
+                                px_css,
+                                local_y_css,
+                            ) {
+                                if let Some(ref shell) = self.shell {
+                                    shell.scroll_active_to(tx, ty);
+                                }
+                            }
+                            self.redraw();
+                            return;
+                        }
+                    }
 
                     match route_pointer(
                         self.cursor_phys.0,
@@ -1653,12 +2264,12 @@ mod imp {
                     }
                 }
                 WindowEvent::MouseWheel { delta, .. } => {
+                    let down = match delta {
+                        winit::event::MouseScrollDelta::LineDelta(_, y) => y < 0.,
+                        winit::event::MouseScrollDelta::PixelDelta(p) => p.y < 0.,
+                    };
                     if self.chrome.overlay == ActiveOverlay::MainMenu {
                         let (w, h) = self.dimensions();
-                        let down = match delta {
-                            winit::event::MouseScrollDelta::LineDelta(_, y) => y < 0.,
-                            winit::event::MouseScrollDelta::PixelDelta(p) => p.y < 0.,
-                        };
                         self.chrome.panel.scroll(down, w, h);
                         self.redraw();
                         return;
@@ -1667,6 +2278,24 @@ mod imp {
                         let s = w.inner_size();
                         (s.width, s.height)
                     });
+                    let scale = self.scale();
+                    if self.devtools.open
+                        && self.devtools.handle_scroll(
+                            win_sz.0 as f32 / scale as f32,
+                            win_sz.1 as f32 / scale as f32,
+                            if self.chrome.is_fullscreen {
+                                0.0
+                            } else {
+                                self.chrome.height
+                            },
+                            (self.cursor_phys.0 / scale) as f32,
+                            (self.cursor_phys.1 / scale) as f32,
+                            if down { 3 } else { -3 },
+                        )
+                    {
+                        self.redraw();
+                        return;
+                    }
                     if let PointerRoute::WebContent { local_x, local_y } = route_pointer(
                         self.cursor_phys.0,
                         self.cursor_phys.1,
@@ -1678,35 +2307,97 @@ mod imp {
                     ) {
                         if let Some(ref shell) = self.shell {
                             shell.forward_wheel(delta, self.modifiers, local_x, local_y);
+                            self.scrollbar_dirty = true;
                         }
                     }
                 }
                 WindowEvent::ModifiersChanged(mods) => {
                     self.modifiers = mods.state();
                 }
-                WindowEvent::Ime(Ime::Commit(text)) => {
-                    if self.chrome.address_focused {
-                        if let Some(act) = self.chrome.handle_address_key(
-                            &KeyCode::Other,
-                            Some(&text),
-                            Modifiers::default(),
-                        ) {
-                            self.apply_chrome_action(event_loop, act);
-                        }
-                        return;
-                    }
-                    if self.focus == FocusTarget::WebContent && !self.chrome.address_focused {
-                        if let Some(ref shell) = self.shell {
-                            shell.forward_ime_commit(text);
-                        }
-                    }
+                WindowEvent::Ime(ime_ev) => {
+                    let mapped = match ime_ev {
+                        Ime::Enabled => ImeInputEvent::Enabled,
+                        Ime::Preedit(text, cursor) => ImeInputEvent::Preedit { text, cursor },
+                        Ime::Commit(text) => ImeInputEvent::Commit(text),
+                        Ime::Disabled => ImeInputEvent::Disabled,
+                    };
+                    let next_focus = self.current_ime_focus();
+                    let _ = self.ime.on_focus_change(next_focus);
+                    let actions = self.ime.handle_ime_event(mapped);
+                    self.apply_ime_actions_no_loop(actions);
                 }
                 WindowEvent::KeyboardInput { event, .. } => {
                     let mods = map_runtime_modifiers(self.modifiers);
                     let key = map_runtime_key(&event.logical_key);
+                    let native_vk = match &event.logical_key {
+                        Key::Unidentified(NativeKey::Windows(vk)) => Some(*vk),
+                        _ => None,
+                    };
                     if event.state == ElementState::Pressed {
-                        if self.chrome_key(event_loop, &key, &event.logical_key, mods) {
+                        self.ime.clear_commit_guard();
+                        if self.ime.is_composing() && key == KeyCode::Escape {
+                            let acts = self.ime.on_escape_key();
+                            self.apply_ime_actions_no_loop(acts);
                             return;
+                        }
+                        if self.devtools.open
+                            && self.devtools.focused_input != DevToolsInputFocus::None
+                            && crate::match_browser_shortcut(&key, mods).is_none()
+                        {
+                            if let KeyTextDecision::ForwardText(txt) =
+                                self.ime.resolve_key_text_fallback(
+                                    matches!(event.logical_key, Key::Character(_)),
+                                    native_vk,
+                                    event.text.as_deref(),
+                                    true,
+                                    mods.ctrl,
+                                    mods.alt,
+                                    mods.logo,
+                                )
+                            {
+                                let _ = self.devtools.commit_ime(&txt);
+                                self.redraw();
+                                return;
+                            }
+                            if let Some(act) =
+                                self.devtools
+                                    .handle_key(&key, event.text.as_deref(), mods)
+                            {
+                                self.dispatch_devtools_action(event_loop, act);
+                                return;
+                            }
+                        }
+                        if self.chrome_key(event_loop, &key, &event.logical_key, mods) {
+                            self.sync_ime_focus();
+                            return;
+                        }
+                        let vk_decision = if native_vk == Some(VK_PACKET)
+                            || native_vk == Some(crate::ime::VK_PROCESSKEY)
+                        {
+                            self.ime.resolve_key_text_fallback(
+                                matches!(event.logical_key, Key::Character(_)),
+                                native_vk,
+                                event.text.as_deref(),
+                                true,
+                                mods.ctrl,
+                                mods.alt,
+                                mods.logo,
+                            )
+                        } else {
+                            KeyTextDecision::ForwardKey
+                        };
+                        match vk_decision {
+                            KeyTextDecision::Suppress => return,
+                            KeyTextDecision::ForwardText(txt) => {
+                                let target = self.current_ime_focus();
+                                self.apply_ime_actions_no_loop(vec![if target == ImeFocusKind::WebContent {
+                                    ImeAction::ServoCommit(txt)
+                                } else {
+                                    ImeAction::ChromeCommit { target, text: txt }
+                                }]);
+                                return;
+                            }
+                            KeyTextDecision::ForwardKey => {}
                         }
                         match route_key_down(
                             &key,
@@ -1716,7 +2407,10 @@ mod imp {
                             false,
                             self.chrome.is_new_tab,
                         ) {
-                            KeyRoute::Shortcut(sc) => self.apply_shortcut(event_loop, sc),
+                            KeyRoute::Shortcut(sc) => {
+                                self.apply_shortcut(event_loop, sc);
+                                self.sync_ime_focus();
+                            }
                             KeyRoute::Chrome => {
                                 let act = if self.chrome.find_bar_open
                                     && !self.chrome.address_focused
@@ -1733,21 +2427,38 @@ mod imp {
                                 if let Some(act) = act {
                                     self.apply_chrome_action(event_loop, act);
                                 }
+                                self.sync_ime_focus();
                             }
                             KeyRoute::WebContent => {
                                 if let Some(ref shell) = self.shell {
-                                    shell.forward_key(
-                                        &event.logical_key,
-                                        event.state,
-                                        self.modifiers,
-                                        event.repeat,
-                                    );
+                                    if let Some(txt) = event
+                                        .text
+                                        .as_deref()
+                                        .filter(|s| {
+                                            !s.is_empty()
+                                                && !mods.ctrl
+                                                && !mods.alt
+                                                && !mods.logo
+                                                && s.chars().any(|c| !c.is_ascii() && !c.is_control())
+                                        })
+                                    {
+                                        shell.forward_ime_commit(txt.to_owned());
+                                    } else {
+                                        shell.forward_key(
+                                            &event.logical_key,
+                                            event.state,
+                                            self.modifiers,
+                                            event.repeat,
+                                        );
+                                    }
                                 }
                             }
                         }
                     } else if self.focus == FocusTarget::WebContent
                         && !self.chrome.address_focused
                         && !self.chrome.is_new_tab
+                        && native_vk != Some(VK_PACKET)
+                        && native_vk != Some(crate::ime::VK_PROCESSKEY)
                         && crate::match_browser_shortcut(&key, mods).is_none()
                     {
                         if let Some(ref shell) = self.shell {
@@ -1778,6 +2489,48 @@ mod imp {
             let mut want_redraw = self.process_shell_events();
             let (_, h) = self.dimensions();
             want_redraw |= self.chrome.update_suggestions(&self.profile, h);
+            if self.downloads.poll_updates() {
+                self.downloads.sync_to_store(&mut self.profile.downloads);
+                want_redraw = true;
+            }
+            if let Some(Ok(json)) = self.scrollbar_rx.as_ref().and_then(|rx| rx.try_recv().ok()).map(Ok::<String, ()>) {
+                if let Some(metrics) = ScrollbarMetrics::from_json(&json) {
+                    self.scrollbar.update_metrics(metrics);
+                    want_redraw = true;
+                }
+                self.scrollbar_rx = None;
+            }
+            if !self.chrome.is_new_tab
+                && self.scrollbar_rx.is_none()
+                && (self.scrollbar_dirty
+                    || self.last_scrollbar_poll.elapsed() >= Duration::from_millis(250))
+            {
+                if let Some(ref shell) = self.shell {
+                    self.scrollbar_rx = shell.query_scrollbar_metrics();
+                }
+                self.scrollbar_dirty = false;
+                self.last_scrollbar_poll = Instant::now();
+            }
+            if let Some((tab_id, kind, res)) = self
+                .devtools_rx
+                .as_ref()
+                .and_then(|(id, k, rx)| rx.try_recv().ok().map(|r| (*id, *k, r)))
+            {
+                match (kind, res) {
+                    ("eval", Ok(val)) => self.devtools.record_console(tab_id, "result", val),
+                    ("eval", Err(err)) => self.devtools.record_console(tab_id, "error", err),
+                    ("snapshot", Ok(json)) => {
+                        let _ = self.devtools.apply_dom_snapshot_json(tab_id, &json);
+                    }
+                    ("inspect", Ok(json)) => {
+                        let _ = self.devtools.apply_element_details_json(tab_id, &json);
+                    }
+                    ("style", Err(err)) => self.devtools.record_console(tab_id, "error", err),
+                    _ => {}
+                }
+                self.devtools_rx = None;
+                want_redraw = true;
+            }
             if let Some(status) = self.find_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
                 self.chrome.find_status = status;
                 self.find_rx = None;
@@ -1826,7 +2579,12 @@ mod imp {
         });
 
         let profile_dir = resolve_profile_dir(config.user_data_dir.as_deref());
-        let profile = UserProfileStore::open(profile_dir, config.private_browsing);
+        let profile = UserProfileStore::open(profile_dir.clone(), config.private_browsing);
+        let default_dl_dir = std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .map_or_else(std::env::temp_dir, |h| h.join("Downloads"));
+        let mut downloads = DownloadManager::new(profile_dir, default_dl_dir, config.private_browsing);
+        let _ = downloads.load_from_profile_dir();
         let mut app = HelixServoWindowApp {
             config: config.clone(),
             shell: None,
@@ -1863,6 +2621,16 @@ mod imp {
             find_index: 0,
             timing_enabled: std::env::var_os("HELIX_UI_TIMINGS").is_some(),
             pending_timing: None,
+            ime: ImeCompositionState::new(),
+            scrollbar: ScrollbarState::default(),
+            scrollbar_rx: None,
+            scrollbar_dirty: true,
+            last_scrollbar_poll: Instant::now(),
+            devtools: DevToolsState::new(),
+            devtools_rx: None,
+            downloads,
+            pre_fullscreen_maximized: false,
+            scrollbar_strip_buf: Vec::new(),
         };
 
         event_loop
@@ -2230,6 +2998,7 @@ mod imp {
             Key::Named(NamedKey::PageDown) => KeyCode::PageDown,
             Key::Named(NamedKey::F5) => KeyCode::F5,
             Key::Named(NamedKey::F11) => KeyCode::F11,
+            Key::Named(NamedKey::F12) => KeyCode::F12,
             _ => KeyCode::Other,
         }
     }

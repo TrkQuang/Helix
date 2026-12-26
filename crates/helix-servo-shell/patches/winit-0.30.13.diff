@@ -1,0 +1,208 @@
+﻿diff --git "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs" "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs"
+index 6d60c1c..2da3d7d 100644
+--- "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs"
++++ "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs"
+@@ -18,7 +18,7 @@ use crate::utils::Lazy;
+ 
+ use windows_sys::Win32::Devices::HumanInterfaceDevice::MOUSE_MOVE_RELATIVE;
+ use windows_sys::Win32::Foundation::{
+-    GetLastError, FALSE, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_FAILED, WPARAM,
++    GetLastError, FALSE, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WAIT_FAILED, WPARAM,
+ };
+ use windows_sys::Win32::Graphics::Gdi::{
+     GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, RedrawWindow, ScreenToClient,
+@@ -49,16 +49,18 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
+     CREATESTRUCTW, GIDC_ARRIVAL, GIDC_REMOVAL, GWL_STYLE, GWL_USERDATA, HTCAPTION, HTCLIENT,
+     MINMAXINFO, MNC_CLOSE, MSG, MWMO_INPUTAVAILABLE, NCCALCSIZE_PARAMS, PM_REMOVE, PT_PEN,
+     PT_TOUCH, QS_ALLINPUT, RI_MOUSE_HWHEEL, RI_MOUSE_WHEEL, SC_MINIMIZE, SC_RESTORE,
+-    SIZE_MAXIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WHEEL_DELTA, WINDOWPOS,
++    SIZE_MAXIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, UNICODE_NOCHAR,
++    WHEEL_DELTA, WINDOWPOS,
+     WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT,
+-    WMSZ_TOPRIGHT, WM_CAPTURECHANGED, WM_CLOSE, WM_CREATE, WM_DESTROY, WM_DPICHANGED,
++    WMSZ_TOPRIGHT, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_CREATE, WM_DESTROY, WM_DPICHANGED,
+     WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
+     WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_INPUT, WM_INPUT_DEVICE_CHANGE, WM_KEYDOWN,
+     WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+     WM_MENUCHAR, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCACTIVATE, WM_NCCALCSIZE,
+     WM_NCCREATE, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_PAINT, WM_POINTERDOWN, WM_POINTERUP,
+     WM_POINTERUPDATE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFOCUS, WM_SETTINGCHANGE,
+-    WM_SIZE, WM_SIZING, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TOUCH, WM_WINDOWPOSCHANGED,
++    WM_SIZE, WM_SIZING, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TOUCH, WM_UNICHAR,
++    WM_WINDOWPOSCHANGED,
+     WM_WINDOWPOSCHANGING, WM_XBUTTONDOWN, WM_XBUTTONUP, WNDCLASSEXW, WS_EX_LAYERED,
+     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPED, WS_POPUP, WS_VISIBLE,
+ };
+@@ -1511,9 +1513,12 @@ unsafe fn public_window_callback_inner(
+         },
+ 
+         WM_IME_STARTCOMPOSITION => {
+-            let ime_allowed = userdata.window_state_lock().ime_allowed;
++            let mut w = userdata.window_state_lock();
++            w.pending_high_surrogate = None;
++            let ime_allowed = w.ime_allowed;
+             if ime_allowed {
+-                userdata.window_state_lock().ime_state = ImeState::Enabled;
++                w.ime_state = ImeState::Enabled;
++                drop(w);
+ 
+                 userdata.send_event(Event::WindowEvent {
+                     window_id: RootWindowId(WindowId(window)),
+@@ -1600,7 +1605,10 @@ unsafe fn public_window_callback_inner(
+                     }
+                 }
+ 
+-                userdata.window_state_lock().ime_state = ImeState::Disabled;
++                let mut w = userdata.window_state_lock();
++                w.ime_state = ImeState::Disabled;
++                w.pending_high_surrogate = None;
++                drop(w);
+ 
+                 userdata.send_event(Event::WindowEvent {
+                     window_id: RootWindowId(WindowId(window)),
+@@ -1611,6 +1619,66 @@ unsafe fn public_window_callback_inner(
+             result = ProcResult::DefWindowProc(wparam);
+         },
+ 
++        WM_CHAR => {
++            // Only handle orphan `WM_CHAR` messages that `KeyEventBuilder` did not pair with a
++            // preceding `WM_KEYDOWN` (e.g. EVKey/UniKey `WM_CHAR` mode, TSF, Windows Emoji Picker).
++            // Gate out active IME composition states so we never double-fire alongside GCS_RESULTSTR.
++            if matches!(result, ProcResult::DefWindowProc(_)) {
++                let mut w = userdata.window_state_lock();
++                let should_emit = w.ime_allowed && w.ime_state == ImeState::Disabled;
++                if should_emit {
++                    let unit = wparam as u32;
++                    let committed = if (0xD800..=0xDBFF).contains(&unit) {
++                        w.pending_high_surrogate = Some(unit as u16);
++                        None
++                    } else if (0xDC00..=0xDFFF).contains(&unit) {
++                        w.pending_high_surrogate.take().and_then(|high| {
++                            let hi = u32::from(high) - 0xD800;
++                            let lo = unit - 0xDC00;
++                            char::from_u32(0x10000 + (hi << 10) + lo)
++                        })
++                    } else {
++                        w.pending_high_surrogate = None;
++                        char::from_u32(unit).filter(|ch| !ch.is_control())
++                    };
++                    drop(w);
++                    if let Some(ch) = committed {
++                        let mut buf = [0u8; 4];
++                        let s = ch.encode_utf8(&mut buf).to_owned();
++                        userdata.send_event(Event::WindowEvent {
++                            window_id: RootWindowId(WindowId(window)),
++                            event: WindowEvent::Ime(Ime::Commit(s)),
++                        });
++                    }
++                    result = ProcResult::Value(0);
++                } else {
++                    w.pending_high_surrogate = None;
++                }
++            }
++        },
++
++        WM_UNICHAR => {
++            if wparam as u32 == UNICODE_NOCHAR {
++                result = ProcResult::Value(TRUE as isize);
++            } else {
++                let mut w = userdata.window_state_lock();
++                w.pending_high_surrogate = None;
++                let should_emit = w.ime_allowed && w.ime_state == ImeState::Disabled;
++                drop(w);
++                if should_emit {
++                    if let Some(ch) = char::from_u32(wparam as u32).filter(|ch| !ch.is_control()) {
++                        let mut buf = [0u8; 4];
++                        let s = ch.encode_utf8(&mut buf).to_owned();
++                        userdata.send_event(Event::WindowEvent {
++                            window_id: RootWindowId(WindowId(window)),
++                            event: WindowEvent::Ime(Ime::Commit(s)),
++                        });
++                    }
++                }
++                result = ProcResult::Value(0);
++            }
++        },
++
+         WM_IME_SETCONTEXT => {
+             // IME UI visibility flags are in lparam.
+             let lparam = lparam & !(ISC_SHOWUICOMPOSITIONWINDOW as isize);
+@@ -2151,7 +2219,11 @@ unsafe fn public_window_callback_inner(
+         },
+ 
+         WM_KILLFOCUS => {
+-            let active_focus_changed = userdata.window_state_lock().set_focused(false);
++            let active_focus_changed = {
++                let mut w = userdata.window_state_lock();
++                w.pending_high_surrogate = None;
++                w.set_focused(false)
++            };
+             if active_focus_changed {
+                 unsafe { lose_active_focus(window, userdata) };
+             }
+diff --git "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs" "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs"
+index 9c10949..2a7e565 100644
+--- "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs"
++++ "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs"
+@@ -14,8 +14,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+     VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END, VK_F4, VK_HOME, VK_INSERT,
+     VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_MULTIPLY, VK_NEXT, VK_NUMLOCK,
+     VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7,
+-    VK_NUMPAD8, VK_NUMPAD9, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT,
+-    VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SUBTRACT, VK_UP,
++    VK_NUMPAD8, VK_NUMPAD9, VK_PACKET, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU,
++    VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SUBTRACT, VK_UP,
+ };
+ use windows_sys::Win32::UI::TextServices::HKL;
+ use windows_sys::Win32::UI::WindowsAndMessaging::{
+@@ -238,10 +238,10 @@ impl KeyEventBuilder {
+                             mod_state.contains(WindowsModifiers::CONTROL)
+                         };
+ 
+-                        // If Ctrl is not pressed, just use the text with all
+-                        // modifiers because that already consumed the dead key. Otherwise,
+-                        // we would interpret the character incorrectly, missing the dead key.
+-                        if !ctrl_on {
++                        // If Ctrl is not pressed (or this is a synthetic VK_PACKET Unicode
++                        // keystroke from e.g. UniKey/EVKey), just use the text with all
++                        // modifiers because that already consumed the dead key / Unicode unit.
++                        if !ctrl_on || event_info.vkey == VK_PACKET {
+                             event_info.text = PartialText::System(event_info.utf16parts.clone());
+                         } else {
+                             let mod_no_ctrl = mod_state.remove_only_ctrl();
+@@ -541,9 +541,12 @@ impl PartialKeyEventInfo {
+ 
+         let logical_key = if let Some(key) = code_as_key.clone() {
+             PartialLogicalKey::This(key)
+-        } else if is_pressed && key_is_char && !mods.contains(WindowsModifiers::CONTROL) {
++        } else if is_pressed
++            && (vkey == VK_PACKET || (key_is_char && !mods.contains(WindowsModifiers::CONTROL)))
++        {
+             // In some cases we want to use the UNICHAR text for logical_key in order to allow
+-            // dead keys to have an effect on the character reported by `logical_key`.
++            // dead keys and synthetic VK_PACKET Unicode events (e.g. UniKey/EVKey) to determine
++            // the character reported by `logical_key`.
+             PartialLogicalKey::TextOr(preliminary_logical_key)
+         } else {
+             PartialLogicalKey::This(preliminary_logical_key)
+diff --git "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs" "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs"
+index 8e24a4f..6cd77d9 100644
+--- "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs"
++++ "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs"
+@@ -45,6 +45,8 @@ pub(crate) struct WindowState {
+ 
+     pub ime_state: ImeState,
+     pub ime_allowed: bool,
++    /// Buffered UTF-16 high surrogate for orphan `WM_CHAR` messages (e.g. emoji/non-BMP input).
++    pub pending_high_surrogate: Option<u16>,
+ 
+     // Used by WM_NCACTIVATE, WM_SETFOCUS and WM_KILLFOCUS
+     pub is_active: bool,
+@@ -169,6 +171,7 @@ impl WindowState {
+ 
+             ime_state: ImeState::Disabled,
+             ime_allowed: false,
++            pending_high_surrogate: None,
+ 
+             is_active: false,
+             is_focused: false,

@@ -438,8 +438,12 @@ impl TabRegistry {
             | ServoTabEvent::Crashed { tab_id, .. }
             | ServoTabEvent::ConsoleMessage { tab_id, .. }
             | ServoTabEvent::DownloadUnsupported { tab_id, .. }
-            | ServoTabEvent::ShieldsBlocked { tab_id, .. } => *tab_id,
+            | ServoTabEvent::ShieldsBlocked { tab_id, .. }
+            | ServoTabEvent::NetworkEvent { tab_id, .. }
+            | ServoTabEvent::FullscreenChanged { tab_id, .. }
+            | ServoTabEvent::ImeControlChanged { tab_id, .. } => *tab_id,
             ServoTabEvent::NewTabRequested { parent_tab_id, .. } => *parent_tab_id,
+            ServoTabEvent::DevToolsServerStarted { .. } => return true,
         };
         if self.is_destroyed(target_id) {
             return false;
@@ -532,7 +536,11 @@ impl TabRegistry {
                 ServoTabEvent::NewTabRequested { .. }
                 | ServoTabEvent::Closed { .. }
                 | ServoTabEvent::ConsoleMessage { .. }
-                | ServoTabEvent::DownloadUnsupported { .. } => {}
+                | ServoTabEvent::DownloadUnsupported { .. }
+                | ServoTabEvent::NetworkEvent { .. }
+                | ServoTabEvent::FullscreenChanged { .. }
+                | ServoTabEvent::ImeControlChanged { .. }
+                | ServoTabEvent::DevToolsServerStarted { .. } => {}
             }
         }
         if reset_blocked {

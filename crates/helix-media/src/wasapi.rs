@@ -25,8 +25,19 @@ const WAVE_FORMAT_EXTENSIBLE_TAG: u16 = 0xFFFE;
 use crate::error::MediaError;
 
 const MAX_PCM_QUEUE_SAMPLES: usize = 48_000 * 2 * 2; // ~2 seconds of stereo 48kHz float32
+/// High-water mark for buffered PCM ahead of WASAPI (`4x` the 100 ms ring buffer).
+/// Keeping the producer below this threshold prevents `push_samples_for_generation()`
+/// from blocking the video decode thread on clips longer than 2 seconds.
+pub const AUDIO_HIGH_WATER_MS: f64 = 400.0;
 const PREBUFFER_TARGET_MS: u64 = 40;
 const PREBUFFER_MAX_WAIT_MS: u64 = 120;
+
+/// Returns `true` when the decoder should read and push another audio chunk.
+///
+/// Rejects `NaN`/infinite inputs safely so corrupted telemetry cannot spin-read.
+pub fn should_read_more_audio(queued_ms: f64, high_water_ms: f64) -> bool {
+    queued_ms.is_finite() && high_water_ms.is_finite() && queued_ms < high_water_ms
+}
 
 /// Quyết định có ghi nhận `underrun` khi đệm im lặng vào WASAPI ring buffer hay không.
 ///
@@ -248,6 +259,23 @@ impl WasapiAudioOutput {
     /// Số mẫu PCM đang nằm trong hàng đợi (dùng cho kiểm thử từ chối mẫu cũ).
     pub fn queued_sample_count(&self) -> usize {
         self.state.0.lock().map_or(0, |st| st.pcm_queue.len())
+    }
+
+    /// Thời lượng PCM đang nằm trong hàng đợi (ms) tính theo sample rate và số kênh thiết bị.
+    pub fn queued_duration_ms(&self) -> f64 {
+        self.state.0.lock().map_or(0.0, |st| {
+            let samples_per_sec =
+                f64::from(st.device_rate.max(1)) * f64::from(st.device_channels.max(1));
+            (st.pcm_queue.len() as f64) * 1000.0 / samples_per_sec
+        })
+    }
+
+    /// Returns `true` if queued PCM duration is below [`AUDIO_HIGH_WATER_MS`].
+    ///
+    /// Prevents head-of-line blocking on `MAX_PCM_QUEUE_SAMPLES` during long or seek-loop
+    /// playback while retaining 4x WASAPI hardware-buffer headroom against underruns.
+    pub fn needs_more_audio(&self) -> bool {
+        should_read_more_audio(self.queued_duration_ms(), AUDIO_HIGH_WATER_MS)
     }
 
     /// Pauses audio playback immediately.

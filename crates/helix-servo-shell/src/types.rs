@@ -431,12 +431,48 @@ pub enum ServoTabEvent {
         /// Matching filter rule text, when provided by the engine.
         rule: Option<String>,
     },
-    /// File download requested (not yet implemented in Phase 13.1).
+    /// File download requested (fallback when streaming download is unavailable).
     DownloadUnsupported {
         /// Originating tab.
         tab_id: ServoTabId,
         /// Target URL.
         url: String,
+    },
+    /// Resource request telemetry emitted for the DevTools Network panel.
+    NetworkEvent {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// HTTP method (`GET`, `POST`, etc.).
+        method: String,
+        /// Requested URL.
+        url: String,
+        /// Normalized resource type label.
+        resource_type: String,
+        /// True when cancelled by Helix Shields.
+        blocked: bool,
+        /// Matching filter rule text when blocked.
+        rule: Option<String>,
+        /// Relative launch timestamp in milliseconds.
+        timestamp_ms: u64,
+    },
+    /// Page entered or exited HTML Fullscreen API state.
+    FullscreenChanged {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// True when page entered fullscreen.
+        is_fullscreen: bool,
+    },
+    /// Servo requested showing or hiding the platform IME for a focused editable element.
+    ImeControlChanged {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Target caret rectangle `(x, y, width, height)` in device pixels, or `None` when hidden.
+        rect: Option<(i32, i32, i32, i32)>,
+    },
+    /// Authenticated loopback Servo DevTools server started.
+    DevToolsServerStarted {
+        /// Loopback listening port (`127.0.0.1:<port>`).
+        port: u16,
     },
 }
 

@@ -7,10 +7,12 @@
 #![forbid(unsafe_code)]
 
 pub mod chrome;
+pub mod downloads;
 #[cfg(feature = "servo-engine")]
 mod engine;
 #[cfg(all(feature = "servo-engine", windows))]
 pub mod gpu_media;
+pub mod ime;
 pub mod input;
 #[cfg(feature = "servo-engine")]
 pub mod media_backend;
@@ -22,9 +24,23 @@ pub mod types;
 pub mod user_data;
 pub mod window;
 
+pub use chrome::devtools::{
+    DevToolsAction, DevToolsBoxMetrics, DevToolsConsoleEntry, DevToolsConsoleLevel,
+    DevToolsDomNode, DevToolsElementDetails, DevToolsHitTarget, DevToolsInputFocus,
+    DevToolsInputState, DevToolsLayout, DevToolsNetworkEntry, DevToolsNetworkStatus, DevToolsState,
+    DevToolsTab, TabDevToolsData,
+};
 pub use chrome::{
     BrowserChromeState, ChromeAction, ChromeHitTarget, CursorHint, KeyCode, Modifiers, ResizeEdge,
     TabUiInfo, WindowCommand, DEFAULT_CHROME_HEIGHT, NEW_TAB_TITLE, NEW_TAB_URL,
+};
+pub use downloads::{
+    allocate_unique_path, filename_from_url, parse_content_disposition_filename,
+    validate_download_url, DownloadManager, DownloadRecord, TransferState,
+};
+pub use ime::{
+    apply_preedit_display, normalize_input_text, ImeAction, ImeCompositionState, ImeFocusKind,
+    ImeInputEvent, KeyTextDecision, PreeditDisplay, ServoCompState, VK_PACKET, VK_PROCESSKEY,
 };
 
 pub use input::{

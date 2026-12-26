@@ -40,7 +40,7 @@ ipc-channel = { version = "0.23.2", optional = true }
 malloc_size_of = { version = "=0.9.0", package = "servo-malloc-size-of", optional = true }
 raw-window-handle = { version = "0.6", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"], optional = true }
-servo = { version = "=0.9.0", default-features = false, features = ["aws-lc-rs", "bundled", "js_jit", "harfrust", "multiprocess"], optional = true }
+servo = { version = "=0.9.0", default-features = false, features = ["aws-lc-rs", "brotli-compression-stream", "bundled", "devtools", "js_jit", "harfrust", "multiprocess"], optional = true }
 servo-base = { version = "=0.9.0", optional = true }
 servo-constellation = { version = "=0.9.0", default-features = false, features = ["multiprocess"], optional = true }
 servo-media = { version = "=0.9.0", optional = true }
@@ -65,6 +65,7 @@ ipc-channel = { path = "patches/ipc-channel-0.23.2" }
 servo-constellation = { path = "patches/servo-constellation-0.9.0" }
 servo-net = { path = "patches/servo-net-0.9.0" }
 servo-paint = { path = "patches/servo-paint-0.9.0" }
+winit = { path = "patches/winit-0.30.13" }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -17,13 +17,14 @@ mod windows_sandbox;
 #[cfg(not(windows))]
 pub use fallback::{
     apply_renderer_self_hardening, current_pid, enumerate_child_pids, query_child_process_memory,
-    query_current_process_memory, query_process_memory_detailed, WindowsJobObject,
+    query_current_process_memory, query_process_memory_detailed, query_wheel_scroll_lines,
+    WindowsJobObject,
 };
 #[cfg(windows)]
 pub use windows_sandbox::{
     apply_renderer_self_hardening, current_pid, enumerate_child_pids, probe_restricted_token,
     query_child_process_memory, query_current_process_memory, query_process_memory_detailed,
-    WindowsJobObject,
+    query_wheel_scroll_lines, WindowsJobObject,
 };
 
 pub use appcontainer::{

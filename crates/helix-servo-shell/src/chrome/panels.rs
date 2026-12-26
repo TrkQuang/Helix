@@ -44,6 +44,13 @@ pub enum Command {
     ForgetHistory,
     Reclaim,
     ClearDownloads,
+    DownloadStart(String),
+    DownloadPause(u64),
+    DownloadResume(u64),
+    DownloadCancel(u64),
+    DownloadRetry(u64),
+    DownloadOpen(u64),
+    DownloadReveal(u64),
 }
 
 #[derive(Clone, Debug)]
@@ -154,6 +161,12 @@ impl Panel {
                     "Find in page",
                     "Ctrl+F",
                     crate::BrowserShortcut::FindInPage,
+                );
+                self.key(
+                    Icon::More,
+                    "Developer tools",
+                    "F12",
+                    crate::BrowserShortcut::ToggleDevTools,
                 );
                 self.group();
                 self.link(Icon::Settings, "Settings", "Ctrl+,", Settings);
@@ -268,7 +281,27 @@ impl Panel {
                     self.group();
                 }
                 for d in profile.downloads.list().iter().rev() {
-                    self.add(Icon::Download, &d.filename, d.state.label(), None);
+                    let action = match d.state {
+                        crate::DownloadState::Completed => Some(DownloadOpen(d.id)),
+                        crate::DownloadState::Active => Some(DownloadCancel(d.id)),
+                        crate::DownloadState::Failed | crate::DownloadState::Cancelled => {
+                            Some(DownloadRetry(d.id))
+                        }
+                    };
+                    let hint = match d.state {
+                        crate::DownloadState::Completed => "Open",
+                        crate::DownloadState::Active => "Cancel",
+                        crate::DownloadState::Failed | crate::DownloadState::Cancelled => "Retry",
+                    };
+                    self.add(Icon::Download, &d.filename, hint, action);
+                    if d.state == crate::DownloadState::Completed {
+                        self.add(
+                            Icon::Folder,
+                            &format!("Reveal: {}", d.filename),
+                            "Explorer",
+                            Some(DownloadReveal(d.id)),
+                        );
+                    }
                 }
                 (
                     "Downloads",

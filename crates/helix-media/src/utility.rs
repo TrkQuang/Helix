@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use helix_sandbox::apply_renderer_self_hardening;
 
-use crate::clock::{AvSyncClock, SyncDecision};
+use crate::clock::{AvSyncClock, SyncDecision, LATE_DROP_THRESHOLD_MS};
 use crate::error::MediaError;
 use crate::limits::{MediaLimits, MAX_STREAM_BUFFER_BYTES};
 use crate::pipe::{DualPipeServer, PipeReader, PipeWriter};
@@ -23,7 +23,7 @@ use crate::protocol::{
 };
 use crate::wasapi::WasapiAudioOutput;
 use crate::wmf::d3d11::D3d11VideoContext;
-use crate::wmf::decoder::WmfSourceDecoder;
+use crate::wmf::decoder::{PacedVideoFrame, WmfSourceDecoder};
 use crate::wmf::memory_stream::MemoryStreamHandle;
 use crate::wmf::probe::probe_host_codecs;
 use crate::wmf::shared_texture::{
@@ -925,6 +925,7 @@ fn player_worker_main(
                                     *cursor = (*cursor + 1) % ring.len();
                                     let frame_pts_ms = pts_ms as f64;
                                     if (frame_pts_ms - anchor_ms).abs() > 60.0 {
+                                        anchor_ms = frame_pts_ms;
                                         clock.reset_to_ms(frame_pts_ms);
                                         if let Some(ref a) = audio_out {
                                             a.reanchor_base_pts_ms(frame_pts_ms);
@@ -949,6 +950,7 @@ fn player_worker_main(
                                 decoded_frames += 1;
                                 let frame_pts_ms = f.pts_ms as f64;
                                 if (frame_pts_ms - anchor_ms).abs() > 60.0 {
+                                    anchor_ms = frame_pts_ms;
                                     clock.reset_to_ms(frame_pts_ms);
                                     if let Some(ref a) = audio_out {
                                         a.reanchor_base_pts_ms(frame_pts_ms);
@@ -1032,10 +1034,11 @@ fn player_worker_main(
             continue;
         }
 
-        // Keep WASAPI fed ahead of video frames (up to 4 chunks per video frame iteration)
-        // to prevent debug-build decode pauses from causing audio underruns and drift.
+        // Keep WASAPI fed ahead of video frames (up to 4 chunks per video frame iteration),
+        // stopping once the bounded high-water mark (400 ms) is reached so `push_samples`
+        // never blocks the video decode loop on clips longer than the 2 s queue ceiling.
         for _ in 0..4 {
-            if audio_eof {
+            if audio_eof || audio_out.as_ref().is_some_and(|a| !a.needs_more_audio()) {
                 break;
             }
             match decoder.read_next_audio_chunk() {
@@ -1152,13 +1155,39 @@ fn player_worker_main(
                     }
                 }
             } else {
-                match decoder.read_next_video_frame() {
-                    Ok(Some(frame)) => {
+                let audio_clk = audio_out.as_ref().and_then(WasapiAudioOutput::clock_ms);
+                // Always decode and present the first post-seek frame cleanly before allowing
+                // early readback skipping on genuinely late frames.
+                let skip_ref_clk = if clock.is_discontinuity() {
+                    None
+                } else {
+                    Some(audio_clk.unwrap_or_else(|| clock.monotonic_ms()))
+                };
+                match decoder.read_next_video_frame_paced(skip_ref_clk, LATE_DROP_THRESHOLD_MS) {
+                    Ok(Some(PacedVideoFrame::DroppedLate { pts_ms })) => {
+                        decoded_frames += 1;
+                        let _ = clock.evaluate_video_frame_gen(
+                            pts_ms as f64,
+                            seek_generation,
+                            audio_clk,
+                        );
+                        if last_pos_emit.elapsed() >= Duration::from_millis(100) {
+                            last_pos_emit = Instant::now();
+                            let pos_s = audio_clk.unwrap_or(pts_ms as f64) / 1000.0;
+                            let _ = send_event(
+                                &out,
+                                &MediaEvent::Position {
+                                    player_id,
+                                    position_secs: pos_s.max(0.0),
+                                },
+                            );
+                        }
+                    }
+                    Ok(Some(PacedVideoFrame::Frame(frame))) => {
                         decoded_frames += 1;
                         if decoded_frames == 1 {
                             first_frame_ms = start_all.elapsed().as_secs_f64() * 1000.0;
                         }
-                        let audio_clk = audio_out.as_ref().and_then(WasapiAudioOutput::clock_ms);
                         match clock.evaluate_video_frame_gen(
                             frame.pts_ms as f64,
                             seek_generation,

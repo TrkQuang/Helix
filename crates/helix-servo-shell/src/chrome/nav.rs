@@ -289,6 +289,41 @@ fn address_window(state: &BrowserChromeState, width: f32) -> usize {
 
 fn paint_editor(c: &mut Canvas<'_>, state: &BrowserChromeState, area: UiRect) {
     let p = c.p;
+    if let Some(ref preedit) = state.address_preedit {
+        if !preedit.is_empty() {
+            let sel = state.selection();
+            let disp = crate::ime::apply_preedit_display(
+                &state.address_text,
+                (sel.start, sel.end),
+                preedit,
+                state.address_preedit_cursor,
+            );
+            let s = disp.text;
+            let x = |i: usize| {
+                let n = i.min(s.len());
+                if n > ADDRESS_LIMIT {
+                    area.x + area.w
+                } else {
+                    area.x + measure(&s[..n], BODY_TEXT, REGULAR).min(area.w)
+                }
+            };
+            if let Some((ul_s, ul_e)) = disp.underline_range {
+                let ul_left = x(ul_s);
+                let ul_right = x(ul_e);
+                c.rect(
+                    UiRect::new(ul_left, area.y + area.h - 7.0, (ul_right - ul_left).max(1.0), 1.5),
+                    p.accent,
+                );
+            }
+            let caret = (x(disp.caret_utf8) - 0.5).max(area.x);
+            c.rect(
+                UiRect::new(caret, area.y + 7.0, 1.0, area.h - 14.0),
+                p.accent,
+            );
+            c.text(&s, area, BODY_TEXT, REGULAR, p.text);
+            return;
+        }
+    }
     let offset = address_window(state, area.w);
     let s = &state.address_text[offset..];
     let selection = state.selection();

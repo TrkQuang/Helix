@@ -158,19 +158,53 @@ impl HelixServoWindowApp {
                 self.show_page(Page::History);
             }
             ClearDownloads => {
-                let done: Vec<_> = self
-                    .profile
-                    .downloads
-                    .list()
-                    .iter()
-                    .filter(|d| d.state != crate::DownloadState::Active)
-                    .map(|d| d.id)
-                    .collect();
-                for id in done {
-                    self.profile.downloads.remove(id);
-                }
+                let _ = self.downloads.clear_completed();
+                self.downloads.sync_to_store(&mut self.profile.downloads);
+                let _ = self.downloads.save_to_profile_dir();
                 let _ = self.profile.save_downloads();
                 self.show_page(Page::Downloads);
+            }
+            DownloadStart(url) => {
+                match self.downloads.start(&url) {
+                    Ok(id) => {
+                        self.chrome.status_message = Some(format!("Downloading (#{id})"));
+                    }
+                    Err(err) => {
+                        self.chrome.status_message = Some(format!("Download blocked: {err}"));
+                    }
+                }
+                self.downloads.sync_to_store(&mut self.profile.downloads);
+                self.show_page(Page::Downloads);
+            }
+            DownloadPause(id) => {
+                let _ = self.downloads.pause(id);
+                self.downloads.sync_to_store(&mut self.profile.downloads);
+                self.show_page(Page::Downloads);
+            }
+            DownloadResume(id) => {
+                let _ = self.downloads.resume(id);
+                self.downloads.sync_to_store(&mut self.profile.downloads);
+                self.show_page(Page::Downloads);
+            }
+            DownloadCancel(id) => {
+                let _ = self.downloads.cancel(id);
+                self.downloads.sync_to_store(&mut self.profile.downloads);
+                self.show_page(Page::Downloads);
+            }
+            DownloadRetry(id) => {
+                let _ = self.downloads.retry(id);
+                self.downloads.sync_to_store(&mut self.profile.downloads);
+                self.show_page(Page::Downloads);
+            }
+            DownloadOpen(id) => {
+                if let Err(err) = self.downloads.open_file(id) {
+                    self.chrome.status_message = Some(format!("Open failed: {err}"));
+                }
+            }
+            DownloadReveal(id) => {
+                if let Err(err) = self.downloads.reveal_in_explorer(id) {
+                    self.chrome.status_message = Some(format!("Reveal failed: {err}"));
+                }
             }
             Reclaim => sh.reclaim_memory(),
             _ => {

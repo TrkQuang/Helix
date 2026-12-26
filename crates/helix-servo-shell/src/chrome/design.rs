@@ -227,10 +227,97 @@ struct TextStyle {
     baseline: f32,
 }
 
+/// Returns `true` when `ch` is a Unicode Combining Diacritical Mark (`U+0300..=U+036F`).
+pub const fn is_combining_mark(ch: char) -> bool {
+    matches!(ch, '\u{0300}'..='\u{036f}')
+}
+
+/// Converts an 8-bit sRGB channel value (`0..=255`) into linear light (`0.0..=1.0`).
+pub fn srgb_to_linear(value: u8) -> f32 {
+    let v = f32::from(value) / 255.0;
+    if v <= 0.040_45 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Converts a linear light value (`0.0..=1.0`) back into an 8-bit sRGB channel (`0..=255`).
+pub fn linear_to_srgb(linear: f32) -> u8 {
+    let l = linear.clamp(0.0, 1.0);
+    let s = if l <= 0.003_130_8 {
+        l * 12.92
+    } else {
+        1.055_f32.mul_add(l.powf(1.0 / 2.4), -0.055)
+    };
+    (s * 255.0).round().clamp(0.0, 255.0) as u8
+}
+
+/// Gamma-aware linear-RGB glyph compositing of `fg` over `bg` with `coverage` (`0..=255`).
+///
+/// For opaque backgrounds (`bg.a == 255`), blends exact linear light channels and returns an
+/// opaque sRGB color. For translucent/transparent backgrounds, preserves `tiny_skia` premultiplied
+/// alpha invariants (`c <= a`).
+pub fn blend_srgb_gamma(bg: Color, fg: Color, coverage: u8) -> Color {
+    if coverage == 0 || fg.a == 0 {
+        return bg;
+    }
+    let src_a = (f32::from(coverage) * f32::from(fg.a)) / (255.0 * 255.0);
+    if bg.a == 255 {
+        let inv = 1.0 - src_a;
+        let blend_ch = |b: u8, f: u8| -> u8 {
+            let bl = srgb_to_linear(b);
+            let fl = srgb_to_linear(f);
+            linear_to_srgb(fl.mul_add(src_a, bl * inv))
+        };
+        return Color::rgba(
+            blend_ch(bg.r, fg.r),
+            blend_ch(bg.g, fg.g),
+            blend_ch(bg.b, fg.b),
+            255,
+        );
+    }
+
+    let dst_a = f32::from(bg.a) / 255.0;
+    let out_a = src_a + dst_a * (1.0 - src_a);
+    let out_a_u8 = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
+    if out_a_u8 == 0 {
+        return Color::TRANSPARENT;
+    }
+    let blend_premul = |b: u8, f: u8| -> u8 {
+        let straight_bg = if dst_a > 0.0 {
+            (f32::from(b) / dst_a).round().clamp(0.0, 255.0) as u8
+        } else {
+            0
+        };
+        let bl = srgb_to_linear(straight_bg);
+        let fl = srgb_to_linear(f);
+        let straight_out_lin = (fl * src_a + bl * dst_a * (1.0 - src_a)) / out_a;
+        let straight_out = f32::from(linear_to_srgb(straight_out_lin));
+        (straight_out * out_a)
+            .round()
+            .clamp(0.0, f32::from(out_a_u8)) as u8
+    };
+    Color::rgba(
+        blend_premul(bg.r, fg.r),
+        blend_premul(bg.g, fg.g),
+        blend_premul(bg.b, fg.b),
+        out_a_u8,
+    )
+}
+
+/// Snaps a text baseline Y coordinate to the nearest integer physical pixel.
+pub fn snap_baseline_px(rect_y: f32, rect_h: f32, scale: f32, baseline_offset_px: f32) -> i32 {
+    ((rect_y + rect_h * 0.5) * scale + baseline_offset_px).round() as i32
+}
+
 fn scaler(font: Font, ppem: f32) -> ScalerFont {
+    // Enable symmetric rendering bit (`skrifa 0.49` `HintOptions::with_symmetric_rendering`)
+    // paired with linear-RGB gamma-aware blending in `Canvas::blit` for balanced horizontal
+    // stems and crisp Vietnamese diacritics in both Light and Dark themes.
     let options = HintOptions::interpreter()
         .with_target(RasterTarget::Normal)
-        .with_symmetric_rendering(false)
+        .with_symmetric_rendering(true)
         .with_preserve_linear_metrics(true);
     ScalerFont::hinted(font, ppem, options)
 }
@@ -277,11 +364,12 @@ impl TextStyle {
                     Some(id)
                 })
                 .unwrap_or_default();
-            Advance {
-                width: self.faces[face].linear_glyph_metrics().h_advance(glyph),
-                glyph,
-                face,
-            }
+            let width = if is_combining_mark(ch) {
+                0.0
+            } else {
+                self.faces[face].linear_glyph_metrics().h_advance(glyph)
+            };
+            Advance { width, glyph, face }
         })
     }
 
@@ -290,7 +378,8 @@ impl TextStyle {
         let mut width = 0.0;
         let mut end = (0, false, 0.0);
         for (offset, ch) in text.char_indices() {
-            if width + ellipsis <= max {
+            // Keep combining diacritics attached to their preceding base glyph on truncation.
+            if !is_combining_mark(ch) && width + ellipsis <= max {
                 end = (offset, true, width + ellipsis);
             }
             width += self.advance(ch).width;
@@ -436,11 +525,12 @@ impl<'a> Canvas<'a> {
                 if coverage == 0 {
                     continue;
                 }
-                let a = (u32::from(coverage) * u32::from(color.a) + 127) / 255;
-                for (channel, fg) in px.iter_mut().zip([color.r, color.g, color.b, 255]) {
-                    *channel =
-                        ((u32::from(fg) * a + u32::from(*channel) * (255 - a) + 127) / 255) as u8;
-                }
+                let bg = Color::rgba(px[0], px[1], px[2], px[3]);
+                let out = blend_srgb_gamma(bg, color, coverage);
+                px[0] = out.r;
+                px[1] = out.g;
+                px[2] = out.b;
+                px[3] = out.a;
             }
         }
     }
@@ -478,10 +568,19 @@ impl<'a> Canvas<'a> {
             };
             let (len, elide, width) = style.fit(text, r.w * s);
             let mut x = r.x * s + if center { (r.w * s - width) * 0.5 } else { 0.0 };
-            let baseline = ((r.y + r.h * 0.5) * s + style.baseline).round() as i32;
+            let baseline = snap_baseline_px(r.y, r.h, s, style.baseline);
+            let mut last_base_x = x;
+            let mut last_base_width = 0.0_f32;
+            let mut combining_stack = 0_u32;
             for ch in text[..len].chars().chain(elide.then_some('…')) {
+                let combining = is_combining_mark(ch);
                 let advance = style.advance(ch);
-                let q = (x * 4.0).round() as i32;
+                let anchor_x = if combining {
+                    last_base_x + last_base_width
+                } else {
+                    x
+                };
+                let q = (anchor_x * 4.0).round() as i32;
                 let fraction = q.rem_euclid(4) as u8;
                 if cache.bytes >= 1_048_576 || cache.glyphs.len() >= 4096 {
                     cache.glyphs.clear();
@@ -500,15 +599,33 @@ impl<'a> Canvas<'a> {
                         Some(stamp)
                     });
                 if let Some(stamp) = stamp {
-                    self.blit(
-                        &stamp.alpha,
-                        q.div_euclid(4) + stamp.x,
-                        baseline + stamp.y,
-                        c,
-                        clip,
-                    );
+                    let (left, stack_dy) = if combining {
+                        let lx = if stamp.x < 0 {
+                            q.div_euclid(4) + stamp.x
+                        } else {
+                            (last_base_x + last_base_width * 0.5 - stamp.alpha.width() as f32 * 0.5)
+                                .round() as i32
+                        };
+                        let dy = if combining_stack > 0 {
+                            -((combining_stack as f32) * (style.ppem * 0.16).max(1.0)).round()
+                                as i32
+                        } else {
+                            0
+                        };
+                        (lx, dy)
+                    } else {
+                        (q.div_euclid(4) + stamp.x, 0)
+                    };
+                    self.blit(&stamp.alpha, left, baseline + stamp.y + stack_dy, c, clip);
                 }
-                x += advance.width;
+                if combining {
+                    combining_stack = combining_stack.saturating_add(1);
+                } else {
+                    last_base_x = x;
+                    last_base_width = advance.width;
+                    combining_stack = 0;
+                    x += advance.width;
+                }
             }
         });
     }
@@ -936,6 +1053,42 @@ fn icon_mask(icon: Icon, n: u32) -> Option<Mask> {
     }
     alpha.fill_path(&path, FillRule::Winding, true, transform);
     Some(alpha)
+}
+
+/// Renders a sample text run onto the theme's bar surface (`LIGHT.bar` or `DARK.bar`) for
+/// typography verification at arbitrary DPI scales.
+pub fn render_text_sample_rgba(
+    text: &str,
+    width: u32,
+    height: u32,
+    scale: f32,
+    size: f32,
+    weight: u16,
+    light: bool,
+) -> Vec<u8> {
+    let palette = if light { LIGHT } else { DARK };
+    let mut buf = vec![0_u8; (width as usize) * (height as usize) * 4];
+    for px in buf.chunks_exact_mut(4) {
+        px[0] = palette.bar.r;
+        px[1] = palette.bar.g;
+        px[2] = palette.bar.b;
+        px[3] = 255;
+    }
+    let s = scale.max(0.1);
+    let mut canvas = Canvas::new(&mut buf, width, height, s, light);
+    canvas.text(
+        text,
+        UiRect::new(
+            4.0,
+            2.0,
+            (width as f32 / s - 8.0).max(0.0),
+            (height as f32 / s - 4.0).max(0.0),
+        ),
+        size,
+        weight,
+        palette.text,
+    );
+    buf
 }
 
 #[cfg(test)]

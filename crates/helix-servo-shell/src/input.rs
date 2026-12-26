@@ -53,6 +53,8 @@ pub enum BrowserShortcut {
     ToggleFullscreen,
     /// Toggle native Helix Shields panel (`Alt+S`).
     ToggleShieldsPanel,
+    /// Toggle docked Developer Tools drawer (`F12` or `Ctrl+Shift+I`).
+    ToggleDevTools,
 }
 
 /// Routing destination for a pointer event inside the browser window.
@@ -110,6 +112,9 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
             KeyCode::Character(c) if c.eq_ignore_ascii_case("b") && mods.shift => {
                 return Some(BrowserShortcut::ToggleBookmarksBar);
             }
+            KeyCode::Character(c) if c.eq_ignore_ascii_case("i") && mods.shift => {
+                return Some(BrowserShortcut::ToggleDevTools);
+            }
             KeyCode::Character(c) if c == "+" || c == "=" => {
                 return Some(BrowserShortcut::ZoomIn);
             }
@@ -152,6 +157,7 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
         match key {
             KeyCode::F5 => return Some(BrowserShortcut::Reload),
             KeyCode::F11 => return Some(BrowserShortcut::ToggleFullscreen),
+            KeyCode::F12 => return Some(BrowserShortcut::ToggleDevTools),
             KeyCode::Escape => return Some(BrowserShortcut::Escape),
             _ => {}
         }

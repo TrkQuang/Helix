@@ -21,12 +21,13 @@ use helix_sandbox::{
 };
 use helix_security::RendererCapabilities;
 use servo::{
-    Code, ConsoleLogLevel, Cursor, DeviceIntPoint, DeviceIntRect, DeviceIntSize, DevicePoint,
+    AllowOrDenyRequest, Code, CompositionEvent, CompositionState, ConsoleLogLevel, Cursor,
+    DeviceIntPoint, DeviceIntRect, DeviceIntSize, DevicePoint, EmbedderControl, EmbedderControlId,
     EventLoopWaker, InputEvent, Key, KeyState, LoadStatus, Location, Modifiers, MouseButton,
     MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, NamedKey,
-    NavigationRequest, RenderingContext, Servo, ServoBuilder, SoftwareRenderingContext,
-    WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WebViewId,
-    WebViewPoint, WheelDelta, WheelEvent, WheelMode,
+    NavigationRequest, RenderingContext, Servo, ServoBuilder, ServoDelegate,
+    SoftwareRenderingContext, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder,
+    WebViewDelegate, WebViewId, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
 };
 use url::Url;
 use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta};
@@ -137,6 +138,32 @@ impl DelegateState {
                     self.destroyed_tabs.remove(&old);
                 }
             }
+        }
+    }
+}
+
+/// Shared delegate receiving process-level Servo notifications (e.g., loopback DevTools start).
+struct HelixServoDelegate {
+    events: Rc<RefCell<VecDeque<ServoTabEvent>>>,
+    devtools_enabled: bool,
+}
+
+impl ServoDelegate for HelixServoDelegate {
+    fn notify_devtools_server_started(&self, port: u16, _token: String) {
+        if self.devtools_enabled {
+            let mut evs = self.events.borrow_mut();
+            if evs.len() >= MAX_PENDING_EVENTS {
+                let _ = evs.pop_front();
+            }
+            evs.push_back(ServoTabEvent::DevToolsServerStarted { port });
+        }
+    }
+
+    fn request_devtools_connection(&self, request: AllowOrDenyRequest) {
+        if self.devtools_enabled {
+            request.allow();
+        } else {
+            request.deny();
         }
     }
 }
@@ -340,7 +367,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
     }
 
     fn load_web_resource(&self, webview: WebView, load: WebResourceLoad) {
-        let (tab_opt, should_cancel, trace_info, tracked_tab_url, shields) = {
+        let (tab_opt, should_cancel, trace_info, tracked_tab_url, shields, launch_start) = {
             let st = self.state.borrow();
             let tab_opt = st.resolve_live_tab(webview.id());
             let cancel = tab_opt.is_some_and(|tab_id| st.stop_requested.contains(&tab_id));
@@ -350,7 +377,14 @@ impl WebViewDelegate for HelixWebViewDelegate {
                 None
             };
             let tab_url = tab_opt.and_then(|tab_id| st.tab_urls.get(&tab_id).cloned());
-            (tab_opt, cancel, trace, tab_url, Arc::clone(&st.shields))
+            (
+                tab_opt,
+                cancel,
+                trace,
+                tab_url,
+                Arc::clone(&st.shields),
+                st.launch_start,
+            )
         };
         if let Some((tab_id, ms)) = trace_info {
             let req = load.request();
@@ -366,7 +400,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
             return;
         };
 
-        let (req_url_str, resource_type, first_party_url, is_main_frame, is_redirect) = {
+        let (req_url_str, req_method_str, resource_type, first_party_url, is_main_frame, is_redirect) = {
             let req = load.request();
             let url_str = req.url.as_str();
             if !is_filterable_network_url(url_str) {
@@ -375,6 +409,7 @@ impl WebViewDelegate for HelixWebViewDelegate {
             let rtype = map_destination_to_resource_type(req);
             let is_main = req.is_for_main_frame;
             let is_redir = req.is_redirect;
+            let method = req.method.to_string();
             let fp = if is_main {
                 req.referrer_url
                     .as_ref()
@@ -394,11 +429,22 @@ impl WebViewDelegate for HelixWebViewDelegate {
                     })
                     .unwrap_or_else(|| url_str.to_owned())
             };
-            (url_str.to_owned(), rtype, fp, is_main, is_redir)
+            (url_str.to_owned(), method, rtype, fp, is_main, is_redir)
         };
+
+        let timestamp_ms = launch_start.elapsed().as_millis() as u64;
 
         // Never block top-level document navigations indiscriminately.
         if is_main_frame && !is_redirect {
+            self.state.borrow_mut().push_event(ServoTabEvent::NetworkEvent {
+                tab_id,
+                method: req_method_str,
+                url: req_url_str,
+                resource_type: resource_type.as_label().to_owned(),
+                blocked: false,
+                rule: None,
+                timestamp_ms,
+            });
             return;
         }
 
@@ -412,6 +458,15 @@ impl WebViewDelegate for HelixWebViewDelegate {
             let trace_blocked = {
                 let mut st = self.state.borrow_mut();
                 *st.tab_blocked_counts.entry(tab_id).or_insert(0) += 1;
+                st.push_event(ServoTabEvent::NetworkEvent {
+                    tab_id,
+                    method: req_method_str,
+                    url: req_url_str.clone(),
+                    resource_type: resource_type.as_label().to_owned(),
+                    blocked: true,
+                    rule: decision.matched_rule.clone(),
+                    timestamp_ms,
+                });
                 st.push_event(ServoTabEvent::ShieldsBlocked {
                     tab_id,
                     url: req_url_str.clone(),
@@ -434,6 +489,47 @@ impl WebViewDelegate for HelixWebViewDelegate {
             }
             let url = load.request().url.clone().into_url();
             load.intercept(WebResourceResponse::new(url)).cancel();
+        } else {
+            self.state.borrow_mut().push_event(ServoTabEvent::NetworkEvent {
+                tab_id,
+                method: req_method_str,
+                url: req_url_str,
+                resource_type: resource_type.as_label().to_owned(),
+                blocked: false,
+                rule: None,
+                timestamp_ms,
+            });
+        }
+    }
+
+    fn notify_fullscreen_state_changed(&self, webview: WebView, is_fullscreen: bool) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            st.push_event(ServoTabEvent::FullscreenChanged {
+                tab_id,
+                is_fullscreen,
+            });
+        }
+    }
+
+    fn show_embedder_control(&self, webview: WebView, embedder_control: EmbedderControl) {
+        if let EmbedderControl::InputMethod(im) = embedder_control {
+            let pos = im.position();
+            let rect = (pos.min.x, pos.min.y, pos.width(), pos.height());
+            let mut st = self.state.borrow_mut();
+            if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+                st.push_event(ServoTabEvent::ImeControlChanged {
+                    tab_id,
+                    rect: Some(rect),
+                });
+            }
+        }
+    }
+
+    fn hide_embedder_control(&self, webview: WebView, _control_id: EmbedderControlId) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            st.push_event(ServoTabEvent::ImeControlChanged { tab_id, rect: None });
         }
     }
 
@@ -794,9 +890,13 @@ fn build_servo_preferences(gpu_media_enabled: bool) -> servo::Preferences {
         session_history_max_length: 10,
         dom_intersection_observer_enabled: true,
         dom_adoptedstylesheet_enabled: true,
+        dom_composition_event_enabled: true,
         dom_fontface_enabled: true,
         dom_visual_viewport_enabled: true,
         dom_indexeddb_enabled: true,
+        devtools_server_enabled: false,
+        devtools_server_listen_address: String::from("127.0.0.1:7000"),
+        layout_css_font_variations_enabled: true,
         // Implemented in `servo-script-0.9.0/dom/serviceworker/` (0 `todo!`/`unimplemented!`)
         // and `servo-storage-0.9.0/cache_storage.rs` (`MemCacheStorageEngine`, in-memory only).
         // Exposes both `navigator.serviceWorker` and Cache API (`window.caches`).
@@ -825,6 +925,7 @@ pub struct ServoShell {
     backend_label: &'static str,
     adapter_luid: Option<i64>,
     delegate_state: Rc<RefCell<DelegateState>>,
+    servo_delegate_state: Rc<RefCell<VecDeque<ServoTabEvent>>>,
     delegate: Rc<HelixWebViewDelegate>,
     shields: Arc<HelixShieldsService>,
     webviews: HashMap<ServoTabId, WebView>,
@@ -1010,6 +1111,12 @@ impl ServoShell {
             .preferences(prefs)
             .event_loop_waker(Box::new(waker))
             .build();
+        let servo_delegate_state = Rc::new(RefCell::new(VecDeque::<ServoTabEvent>::new()));
+        let servo_delegate = Rc::new(HelixServoDelegate {
+            events: Rc::clone(&servo_delegate_state),
+            devtools_enabled: false,
+        });
+        servo.set_delegate(servo_delegate);
 
         let shields_service = if config.shields_enabled {
             let shields_storage_dir = if config.private_browsing {
@@ -1072,6 +1179,7 @@ impl ServoShell {
             backend_label,
             adapter_luid,
             delegate_state,
+            servo_delegate_state,
             delegate,
             shields,
             webviews: HashMap::new(),
@@ -1496,7 +1604,8 @@ impl ServoShell {
 
         let (mut events, ready_times) = {
             let mut st = self.delegate_state.borrow_mut();
-            let evs: Vec<ServoTabEvent> = st.pending_events.drain(..).collect();
+            let mut evs: Vec<ServoTabEvent> = self.servo_delegate_state.borrow_mut().drain(..).collect();
+            evs.extend(st.pending_events.drain(..));
             for id in st.favicon_changes.drain() {
                 self.tabs
                     .set_favicon(id, self.webviews.get(&id).and_then(tab_icon));
@@ -1863,6 +1972,10 @@ impl ServoShell {
     }
 
     /// Forwards a wheel/touchpad scroll event at content-local physical coordinates.
+    ///
+    /// Converts `LineDelta` via Windows `SPI_GETWHEELSCROLLLINES` × `36.0 CSS px/line` × DPI
+    /// into `WheelMode::DeltaPixel` because Servo `0.9.0` treats `WheelEvent::delta` directly
+    /// as device pixels (`servo-paint-0.9.0/webview_renderer.rs:1202-1209`).
     pub fn forward_wheel(
         &self,
         delta: MouseScrollDelta,
@@ -1871,11 +1984,32 @@ impl ServoShell {
         local_y: f64,
     ) {
         if let Some(wv) = self.active_webview() {
-            let (delta_x, delta_y, wheel_mode) = match delta {
+            let scale = f64::from(self.hidpi_scale.max(0.5));
+            let viewport_h_css = (f64::from(self.content_size.height.max(1)) / scale).max(1.0);
+            let scroll_lines = helix_sandbox::query_wheel_scroll_lines();
+            let (delta_x, delta_y) = match delta {
                 MouseScrollDelta::LineDelta(x, y) => {
-                    (f64::from(x), f64::from(y), WheelMode::DeltaLine)
+                    crate::chrome::scrollbar::compute_wheel_delta_px(
+                        f64::from(x),
+                        f64::from(y),
+                        None,
+                        None,
+                        scale,
+                        scroll_lines,
+                        viewport_h_css,
+                    )
                 }
-                MouseScrollDelta::PixelDelta(pos) => (pos.x, pos.y, WheelMode::DeltaPixel),
+                MouseScrollDelta::PixelDelta(pos) => {
+                    crate::chrome::scrollbar::compute_wheel_delta_px(
+                        0.0,
+                        0.0,
+                        Some(pos.x),
+                        Some(pos.y),
+                        scale,
+                        scroll_lines,
+                        viewport_h_css,
+                    )
+                }
             };
             let pt = WebViewPoint::Device(DevicePoint::new(local_x as f32, local_y as f32));
             wv.notify_input_event(InputEvent::Wheel(WheelEvent::new(
@@ -1883,7 +2017,7 @@ impl ServoShell {
                     x: delta_x,
                     y: delta_y,
                     z: 0.0,
-                    mode: wheel_mode,
+                    mode: WheelMode::DeltaPixel,
                 },
                 pt,
                 map_winit_modifiers(mods),
@@ -1918,10 +2052,72 @@ impl ServoShell {
         }
     }
 
+    /// Forwards an IME composition lifecycle transition (`Start`, `Update`, `End`).
+    pub fn forward_ime_composition(&self, state: crate::ime::ServoCompState, data: String) {
+        if let Some(wv) = self.active_webview() {
+            let comp_state = match state {
+                crate::ime::ServoCompState::Start => CompositionState::Start,
+                crate::ime::ServoCompState::Update => CompositionState::Update,
+                crate::ime::ServoCompState::End => CompositionState::End,
+            };
+            wv.notify_input_event(InputEvent::Ime(servo::ImeEvent::Composition(
+                CompositionEvent {
+                    state: comp_state,
+                    data,
+                },
+            )));
+        }
+    }
+
+    /// Dismisses Servo's active input method (note: blurs focused element to viewport).
+    pub fn forward_ime_dismiss(&self) {
+        if let Some(wv) = self.active_webview() {
+            wv.notify_input_event(InputEvent::Ime(servo::ImeEvent::Dismissed));
+        }
+    }
+
     /// Forwards committed IME text directly to the active `WebView`.
     pub fn forward_ime_commit(&self, text: String) {
         if let Some(wv) = self.active_webview() {
             wv.notify_input_event(InputEvent::Ime(servo::ImeEvent::Commit(text)));
+        }
+    }
+
+    /// Evaluates JavaScript on the active tab asynchronously, returning the string result over `mpsc`.
+    pub(crate) fn evaluate_js_async(
+        &self,
+        script: String,
+    ) -> Option<std::sync::mpsc::Receiver<Result<String, String>>> {
+        let wv = self.active_webview()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        wv.evaluate_javascript(script, move |result| {
+            let mapped = result
+                .map(|val| js_value_to_string(&val))
+                .map_err(|err| format!("{err:?}"));
+            let _ = tx.send(mapped);
+        });
+        Some(rx)
+    }
+
+    /// Queries the active document's scroll geometry asynchronously for overlay scrollbars.
+    pub(crate) fn query_scrollbar_metrics(&self) -> Option<std::sync::mpsc::Receiver<String>> {
+        let wv = self.active_webview()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        wv.evaluate_javascript(
+            String::from(crate::chrome::scrollbar::SCROLLBAR_QUERY_JS),
+            move |result| {
+                if let Ok(servo::JSValue::String(s)) = result {
+                    let _ = tx.send(s);
+                }
+            },
+        );
+        Some(rx)
+    }
+
+    /// Scrolls the active document instantaneously to CSS coordinates `(x, y)`.
+    pub(crate) fn scroll_active_to(&self, x: f64, y: f64) {
+        if let Some(wv) = self.active_webview() {
+            wv.evaluate_javascript(crate::chrome::scrollbar::scroll_target_js(x, y), |_| {});
         }
     }
 
@@ -2054,6 +2250,11 @@ impl ServoShell {
             return;
         }
         self.shut_down = true;
+        let trace = std::env::var_os("HELIX_TRACE_SHUTDOWN").is_some();
+        let t0 = Instant::now();
+        if trace {
+            eprintln!("[SHUTDOWN +0ms] begin");
+        }
         {
             let mut st = self.delegate_state.borrow_mut();
             for (tab_id, wv) in self.webviews.drain() {
@@ -2067,11 +2268,23 @@ impl ServoShell {
             st.tab_cosmetic_applied.clear();
             st.self_delegate = None;
         }
+        if trace {
+            eprintln!("[SHUTDOWN +{}ms] webviews drained", t0.elapsed().as_millis());
+        }
         if let Some(ref servo) = self.servo {
             servo.spin_event_loop();
         }
+        if trace {
+            eprintln!("[SHUTDOWN +{}ms] spin complete", t0.elapsed().as_millis());
+        }
         drop(self.servo.take());
+        if trace {
+            eprintln!("[SHUTDOWN +{}ms] servo dropped", t0.elapsed().as_millis());
+        }
         drop(self.rendering_context.take());
+        if trace {
+            eprintln!("[SHUTDOWN +{}ms] rc dropped", t0.elapsed().as_millis());
+        }
         if let Some(broker) = crate::media_backend::get_global_broker() {
             let snap = broker.gpu_registry().snapshot();
             if snap.gpu_frames_ready > 0

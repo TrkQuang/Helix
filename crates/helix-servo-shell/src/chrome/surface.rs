@@ -329,18 +329,29 @@ impl BrowserChromeState {
             let y = self.height - FIND_BAR_HEIGHT;
             let r = UiRect::new(10., y, w - 20., FIND_BAR_HEIGHT);
             c.icon(Icon::Search, UiRect::new(8., y, 32., r.h), p.accent);
-            let empty = self.find_query.is_empty();
+            let pre = self.find_preedit.as_deref().unwrap_or("");
+            let empty = self.find_query.is_empty() && pre.is_empty();
+            let display_find = if pre.is_empty() {
+                self.find_query.clone()
+            } else {
+                format!("{}{pre}", self.find_query)
+            };
             c.text(
                 if empty {
                     "Find in page"
                 } else {
-                    &self.find_query
+                    &display_find
                 },
                 UiRect::new(46., y, w - 232., r.h),
                 BODY_TEXT,
                 REGULAR,
                 if empty { p.secondary } else { p.text },
             );
+            if !pre.is_empty() {
+                let base_w = measure(&self.find_query, BODY_TEXT, REGULAR);
+                let pre_w = measure(pre, BODY_TEXT, REGULAR).max(2.0);
+                c.rect(UiRect::new(46. + base_w, y + r.h - 7., pre_w, 1.5), p.accent);
+            }
             c.text(
                 &self.find_status,
                 UiRect::new(w - 176., y, 104., r.h),
