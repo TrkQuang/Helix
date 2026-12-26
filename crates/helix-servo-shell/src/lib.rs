@@ -35,13 +35,15 @@ pub use metrics::ShellMetricsSnapshot;
 pub use security::HelixNavigationGate;
 pub use tabs::TabRegistry;
 pub use types::{
-    CapturedScreenshot, FrameLifecycleState, NavigationDecision, RenderingMode,
-    ServoNavigationRequest, ServoNavigationState, ServoShellConfig, ServoShellError, ServoTab,
-    ServoTabEvent, ServoTabId, ShellRunReport, TabLoadStatus, TabRunSummary,
+    format_help_text, format_version_text, parse_cli_args, CapturedScreenshot, CliAction,
+    FrameLifecycleState, NavigationDecision, RenderingMode, ServoNavigationRequest,
+    ServoNavigationState, ServoShellConfig, ServoShellError, ServoTab, ServoTabEvent, ServoTabId,
+    ShellRunReport, TabLoadStatus, TabRunSummary,
 };
 pub use user_data::{
-    BookmarkEntry, BookmarksStore, BrowserSettings, DownloadItem, DownloadState, DownloadsStore,
-    HistoryEntry, HistoryStore, SearchEngine, SessionSnapshot, UserProfileStore,
+    default_profile_dir, resolve_profile_dir, resolve_startup_tabs, BookmarkEntry, BookmarksStore,
+    BrowserSettings, DownloadItem, DownloadState, DownloadsStore, HistoryEntry, HistoryStore,
+    SearchEngine, SessionSnapshot, UserProfileStore,
 };
 pub use window::{is_servo_engine_compiled, run_servo_browser_window, run_servo_headless};
 

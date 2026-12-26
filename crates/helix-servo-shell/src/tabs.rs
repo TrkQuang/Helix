@@ -1,6 +1,6 @@
 //! Multi-tab registry with independent state, history mirror, and stale-event suppression.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 use crate::chrome::{BrowserChromeState, TabUiInfo, NEW_TAB_TITLE, NEW_TAB_URL};
 
@@ -10,6 +10,8 @@ use crate::types::{
 
 /// Maximum number of recently closed non-private tabs remembered for restore (`Ctrl+Shift+T`).
 pub const MAX_CLOSED_TABS: usize = 25;
+/// Maximum number of destroyed tab tombstones retained for stale-event suppression.
+pub const MAX_DESTROYED_TAB_TOMBSTONES: usize = 1024;
 
 /// Metadata snapshot of a recently closed non-private tab.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +31,7 @@ pub struct TabRegistry {
     tabs: Vec<ServoTab>,
     active_index: usize,
     destroyed_ids: HashSet<ServoTabId>,
+    destroyed_order: VecDeque<ServoTabId>,
     closed_stack: Vec<ClosedTabEntry>,
     total_created: u64,
     total_closed: u64,
@@ -48,6 +51,7 @@ impl TabRegistry {
             tabs: Vec::new(),
             active_index: 0,
             destroyed_ids: HashSet::new(),
+            destroyed_order: VecDeque::new(),
             closed_stack: Vec::new(),
             total_created: 0,
             total_closed: 0,
@@ -156,7 +160,7 @@ impl TabRegistry {
             });
         }
         removed.destroyed = true;
-        self.destroyed_ids.insert(id);
+        self.record_destroyed(id);
         self.total_closed += 1;
 
         if self.tabs.is_empty() {
@@ -304,6 +308,17 @@ impl TabRegistry {
     /// True if zero tabs are open.
     pub fn is_empty(&self) -> bool {
         self.tabs.is_empty()
+    }
+
+    fn record_destroyed(&mut self, id: ServoTabId) {
+        if self.destroyed_ids.insert(id) {
+            self.destroyed_order.push_back(id);
+            while self.destroyed_order.len() > MAX_DESTROYED_TAB_TOMBSTONES {
+                if let Some(oldest) = self.destroyed_order.pop_front() {
+                    self.destroyed_ids.remove(&oldest);
+                }
+            }
+        }
     }
 
     /// True if `id` was previously closed and must ignore stale engine callbacks.

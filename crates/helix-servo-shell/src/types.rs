@@ -74,6 +74,13 @@ pub struct ServoShellConfig {
     pub trace_resources: bool,
     /// Enable private browsing storage/cookie isolation for this session.
     pub private_browsing: bool,
+    /// Optional explicit profile directory (`--user-data-dir <dir>`).
+    ///
+    /// When `None`, the shell resolves the OS default (`%LOCALAPPDATA%\HelixBrowser\Default`
+    /// on Windows). Ignored for writes when `private_browsing` is `true`.
+    pub user_data_dir: Option<PathBuf>,
+    /// Start a clean new browser window session without restoring prior tabs (`--new-window`).
+    pub new_window: bool,
     /// Browser-level navigation security policy.
     pub security_policy: SchemePolicy,
 }
@@ -98,6 +105,8 @@ impl Default for ServoShellConfig {
             probe_js: None,
             trace_resources: false,
             private_browsing: false,
+            user_data_dir: None,
+            new_window: false,
             security_policy: SchemePolicy::browser_default(),
         }
     }
@@ -499,4 +508,205 @@ pub struct ShellRunReport {
     pub console_lines: Vec<String>,
     /// Denied navigation messages.
     pub denied_navigations: Vec<String>,
+}
+
+/// Parsed command-line action for the `helix-servo` executable.
+#[derive(Clone, Debug)]
+pub enum CliAction {
+    /// Print CLI usage help and exit with status `0`.
+    Help,
+    /// Print version and `servo-engine` status and exit with status `0`.
+    Version,
+    /// Run the isolated media utility subprocess entry point.
+    MediaProcess {
+        /// Named pipe endpoint passed by the broker.
+        pipe_name: String,
+        /// Hex-encoded session authentication token.
+        token_hex: String,
+    },
+    /// Probe live Windows Media Foundation codec capabilities.
+    ProbeMedia,
+    /// Run the Servo multiprocess content subprocess entry point.
+    ContentProcess {
+        /// IPC bootstrap token passed by the constellation.
+        token: String,
+    },
+    /// Launch a browser window or headless shell session.
+    Run(Box<ServoShellConfig>),
+}
+
+/// Formats the `--version` / `-V` output string for `helix-servo`.
+pub fn format_version_text() -> String {
+    format!(
+        "helix-servo {} (servo-engine={})",
+        env!("CARGO_PKG_VERSION"),
+        crate::window::is_servo_engine_compiled()
+    )
+}
+
+/// Formats the `--help` / `-h` usage text covering all Phase 16 CLI flags.
+pub fn format_help_text() -> String {
+    format!(
+        "{}\n\
+         Usage: helix-servo [url] [--tab <url>]... [--new-tab [url]]... [--new-window]\n\
+         \x20      [--user-data-dir <dir>] [--private] [--headless] [--cpu-render]\n\
+         \x20      [--multiprocess|-M] [--no-sandbox-dev-only] [--width|-w W] [--height H]\n\
+         \x20      [--auto-close-ms MS] [--timeout-ms MS] [--screenshot|-o <file.png>]\n\
+         \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]\n\
+         \x20      [--lifecycle-test] [--trace-resources] [--probe-js <expr>]\n\
+         \x20      [--probe-media] [--version|-V] [--help|-h]\n\
+         Internal process entry points:\n\
+         \x20      --media-process <pipe> <token_hex>\n\
+         \x20      --content-process <token>",
+        format_version_text()
+    )
+}
+
+fn next_flag_value<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, String> {
+    *i += 1;
+    args.get(*i)
+        .map(String::as_str)
+        .ok_or_else(|| format!("Missing value for {flag}"))
+}
+
+fn parse_positive_u32(val: &str, flag: &str) -> Result<u32, String> {
+    let parsed = val
+        .parse::<u32>()
+        .map_err(|_| format!("Invalid {flag}: {val}"))?;
+    if parsed == 0 {
+        return Err(format!("Invalid {flag}: 0 (must be >= 1)"));
+    }
+    Ok(parsed)
+}
+
+/// Parses `helix-servo` CLI arguments (excluding `argv[0]`) into a [`CliAction`].
+///
+/// Leaves `ServoShellConfig::initial_urls` empty when no positional URL, `--tab`,
+/// or `--new-tab` flag is provided so interactive launches can restore the previous
+/// session unless `--new-window` or `--private` is set.
+///
+/// # Errors
+/// Returns a human-readable message describing any missing value, invalid number,
+/// or unrecognized flag.
+#[allow(clippy::too_many_lines)]
+pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
+    if let Some(pos) = args.iter().position(|a| a == "--media-process") {
+        let (Some(pipe_name), Some(token_hex)) = (args.get(pos + 1), args.get(pos + 2)) else {
+            return Err(String::from(
+                "Usage: helix-servo --media-process <pipe> <token_hex>",
+            ));
+        };
+        return Ok(CliAction::MediaProcess {
+            pipe_name: pipe_name.clone(),
+            token_hex: token_hex.clone(),
+        });
+    }
+    if args.iter().any(|a| a == "--probe-media") {
+        return Ok(CliAction::ProbeMedia);
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--content-process") {
+        let Some(token) = args.get(pos + 1) else {
+            return Err(String::from("Missing IPC token for --content-process"));
+        };
+        return Ok(CliAction::ContentProcess {
+            token: token.clone(),
+        });
+    }
+
+    let mut cfg = ServoShellConfig::default();
+    let mut tabs: Vec<String> = Vec::new();
+    let mut i = 0_usize;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if let Some(dir) = arg.strip_prefix("--user-data-dir=") {
+            if dir.trim().is_empty() {
+                return Err(String::from("Empty value for --user-data-dir"));
+            }
+            cfg.user_data_dir = Some(PathBuf::from(dir));
+            i += 1;
+            continue;
+        }
+        match arg {
+            "--help" | "-h" => return Ok(CliAction::Help),
+            "--version" | "-V" => return Ok(CliAction::Version),
+            "--tab" => {
+                let v = next_flag_value(args, &mut i, "--tab")?;
+                tabs.push(v.to_owned());
+            }
+            "--new-tab" => match args.get(i + 1) {
+                Some(next) if !next.starts_with('-') && !next.is_empty() => {
+                    i += 1;
+                    tabs.push(next.clone());
+                }
+                _ => tabs.push(String::from(crate::chrome::NEW_TAB_URL)),
+            },
+            "--new-window" => cfg.new_window = true,
+            "--user-data-dir" => {
+                let v = next_flag_value(args, &mut i, "--user-data-dir")?;
+                if v.trim().is_empty() {
+                    return Err(String::from("Empty value for --user-data-dir"));
+                }
+                cfg.user_data_dir = Some(PathBuf::from(v));
+            }
+            "--headless" => {
+                cfg.headless = true;
+                cfg.rendering_mode = RenderingMode::CpuSoftware;
+            }
+            "--cpu-render" => cfg.rendering_mode = RenderingMode::CpuSoftware,
+            "--private" => cfg.private_browsing = true,
+            "--lifecycle-test" => cfg.lifecycle_test = true,
+            "--trace-resources" => cfg.trace_resources = true,
+            "--probe-js" => {
+                let v = next_flag_value(args, &mut i, "--probe-js")?;
+                cfg.probe_js = Some(v.to_owned());
+            }
+            "--multiprocess" | "-M" => cfg.enable_multiprocess = true,
+            "--no-sandbox-dev-only" => {
+                cfg.enable_sandbox = false;
+                cfg.allow_unsandboxed_dev_only = true;
+            }
+            "--width" | "-w" => {
+                let v = next_flag_value(args, &mut i, "--width")?;
+                cfg.width = parse_positive_u32(v, "--width")?;
+            }
+            "--height" => {
+                let v = next_flag_value(args, &mut i, "--height")?;
+                cfg.height = parse_positive_u32(v, "--height")?;
+            }
+            "--auto-close-ms" => {
+                let v = next_flag_value(args, &mut i, "--auto-close-ms")?;
+                let n = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("Invalid --auto-close-ms: {v}"))?;
+                cfg.auto_close_after_ms = Some(n);
+            }
+            "--timeout-ms" => {
+                let v = next_flag_value(args, &mut i, "--timeout-ms")?;
+                let n = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("Invalid --timeout-ms: {v}"))?;
+                cfg.load_timeout_ms = n;
+            }
+            "--screenshot" | "--output" | "-o" => {
+                let v = next_flag_value(args, &mut i, "--screenshot")?;
+                cfg.screenshot_path = Some(PathBuf::from(v));
+            }
+            "--metrics-json" => {
+                let v = next_flag_value(args, &mut i, "--metrics-json")?;
+                cfg.metrics_json_path = Some(PathBuf::from(v));
+            }
+            "--allow-file-root" => {
+                let v = next_flag_value(args, &mut i, "--allow-file-root")?;
+                let mut policy = SchemePolicy::browser_default();
+                policy.file_access = helix_network::FileAccessPolicy::allow_directory(v);
+                cfg.security_policy = policy;
+            }
+            other if !other.starts_with('-') => tabs.push(other.to_owned()),
+            other => return Err(format!("Unknown argument: {other}")),
+        }
+        i += 1;
+    }
+
+    cfg.initial_urls = tabs;
+    Ok(CliAction::Run(Box::new(cfg)))
 }

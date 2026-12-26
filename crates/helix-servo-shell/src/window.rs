@@ -62,7 +62,9 @@ mod imp {
         write_png_rgba, ActiveOverlay, BrowserChromeState, ChromeAction, CursorHint, KeyCode,
         Modifiers, ResizeEdge, WindowCommand, DEFAULT_CHROME_HEIGHT, NEW_TAB_URL,
     };
-    use crate::user_data::{default_profile_dir, SessionSnapshot, UserProfileStore};
+    use crate::user_data::{
+        resolve_profile_dir, resolve_startup_tabs, SessionSnapshot, UserProfileStore,
+    };
 
     fn load_window_icon() -> Option<Icon> {
         let (w, h, rgba) = helix_icon_rgba_64()?;
@@ -551,6 +553,9 @@ mod imp {
                                 &tab.nav.title,
                                 is_priv,
                             );
+                            if !is_priv {
+                                let _ = self.profile.save_history();
+                            }
                         }
                     }
                     ServoTabEvent::Crashed { tab_id, reason } => {
@@ -669,6 +674,7 @@ mod imp {
                     self.profile.settings.reset_zoom();
                     self.chrome.zoom_pct = self.profile.settings.zoom_pct;
                     shell.set_active_zoom(self.profile.settings.zoom_factor());
+                    let _ = self.profile.save_settings();
                     self.chrome.status_message = Some(String::from("Zoom 100%"));
                 }
                 ChromeAction::CloseFindBar => {
@@ -763,6 +769,7 @@ mod imp {
                     if let Some(ref shell) = self.shell {
                         shell.set_active_zoom(self.profile.settings.zoom_factor());
                     }
+                    let _ = self.profile.save_settings();
                     self.chrome.status_message = Some(format!("Zoom {pct}%"));
                 }
                 BrowserShortcut::ZoomOut => {
@@ -771,6 +778,7 @@ mod imp {
                     if let Some(ref shell) = self.shell {
                         shell.set_active_zoom(self.profile.settings.zoom_factor());
                     }
+                    let _ = self.profile.save_settings();
                     self.chrome.status_message = Some(format!("Zoom {pct}%"));
                 }
                 BrowserShortcut::ResetZoom => {
@@ -1069,28 +1077,7 @@ mod imp {
             shell.resize_content(cw, ch);
             self.window = Some(window);
 
-            let urls = if !self.config.initial_urls.is_empty() {
-                self.config.initial_urls.clone()
-            } else if !self.config.private_browsing
-                && self.profile.settings.restore_session
-                && !self.profile.session.urls.is_empty()
-            {
-                self.profile.session.urls.clone()
-            } else {
-                vec![String::from(NEW_TAB_URL)]
-            };
-            let target_active = if self.config.initial_urls.is_empty()
-                && !self.config.private_browsing
-                && self.profile.settings.restore_session
-                && !self.profile.session.urls.is_empty()
-            {
-                self.profile
-                    .session
-                    .active_index
-                    .min(urls.len().saturating_sub(1))
-            } else {
-                urls.len().saturating_sub(1)
-            };
+            let (urls, target_active) = resolve_startup_tabs(&self.config, &self.profile);
             for (i, u) in urls.iter().enumerate() {
                 let _ = shell.open_tab(u, i == target_active);
             }
@@ -1378,7 +1365,8 @@ mod imp {
             let _ = wake_proxy.send_event(ShellWakeEvent::EngineReady);
         });
 
-        let profile = UserProfileStore::open(default_profile_dir(), config.private_browsing);
+        let profile_dir = resolve_profile_dir(config.user_data_dir.as_deref());
+        let profile = UserProfileStore::open(profile_dir, config.private_browsing);
         let mut app = HelixServoWindowApp {
             config: config.clone(),
             shell: None,
@@ -1550,7 +1538,17 @@ mod imp {
             .active_tab()
             .is_none_or(|t| t.nav.is_internal_page);
         if active_is_internal {
-            return Ok(None);
+            let w = config.width.max(1);
+            let h = config.height.max(1);
+            let scale = (config.scale_factor as f32).max(1.0);
+            let mut chrome = BrowserChromeState::new(DEFAULT_CHROME_HEIGHT);
+            shell.tabs.sync_chrome(&mut chrome);
+            let rgba = rasterize_chrome_rgba(&chrome, w, h, scale);
+            write_png_rgba(path, w, h, &rgba).map_err(ServoShellError::Io)?;
+            println!(
+                "SCREENSHOT_META={{\"source\":\"chrome_internal_page\",\"capture_ms\":0,\"width\":{w},\"height\":{h},\"navigation_generation\":0,\"frame_state\":\"internal\"}}"
+            );
+            return Ok(Some(path.clone()));
         }
         let cap_timeout = Duration::from_millis(config.load_timeout_ms.clamp(5_000, 20_000));
         match shell.capture_active_screenshot(cap_timeout) {
@@ -1587,13 +1585,19 @@ mod imp {
             .saturating_sub(DEFAULT_CHROME_HEIGHT as u32)
             .max(1);
         let mut shell = ServoShell::new(&config, config.width, content_h, None)?;
-        let urls = if config.initial_urls.is_empty() {
-            vec![String::from(NEW_TAB_URL)]
+        let mut profile = config.user_data_dir.as_deref().map(|dir| {
+            UserProfileStore::open(resolve_profile_dir(Some(dir)), config.private_browsing)
+        });
+        let (urls, active_idx) = if let Some(ref prof) = profile {
+            resolve_startup_tabs(&config, prof)
+        } else if config.initial_urls.is_empty() {
+            (vec![String::from(NEW_TAB_URL)], 0)
         } else {
-            config.initial_urls.clone()
+            let idx = config.initial_urls.len().saturating_sub(1);
+            (config.initial_urls.clone(), idx)
         };
         for (i, u) in urls.iter().enumerate() {
-            shell.open_tab(u, i == urls.len() - 1)?;
+            shell.open_tab(u, i == active_idx)?;
         }
         let init_ms = launch_start.elapsed().as_secs_f64() * 1000.0;
 
@@ -1619,14 +1623,26 @@ mod imp {
                     } => {
                         denied_navigations.push(format!("{tab_id} denied '{url}': {reason}"));
                     }
-                    ServoTabEvent::LoadStatusChanged { tab_id, status }
-                        if config.trace_resources =>
-                    {
-                        eprintln!(
-                            "[TRACE +{}ms] {tab_id} status={}",
-                            launch_start.elapsed().as_millis(),
-                            status.label()
-                        );
+                    ServoTabEvent::LoadStatusChanged { tab_id, status } => {
+                        if status == TabLoadStatus::Complete {
+                            if let Some(ref mut prof) = profile {
+                                if let Some(tab) = shell.tabs.get(tab_id) {
+                                    let is_priv = prof.private_mode || tab.is_private;
+                                    prof.history.record_visit(
+                                        &tab.nav.url,
+                                        &tab.nav.title,
+                                        is_priv,
+                                    );
+                                }
+                            }
+                        }
+                        if config.trace_resources {
+                            eprintln!(
+                                "[TRACE +{}ms] {tab_id} status={}",
+                                launch_start.elapsed().as_millis(),
+                                status.label()
+                            );
+                        }
                     }
                     ServoTabEvent::UrlChanged { tab_id, url } if config.trace_resources => {
                         eprintln!(
@@ -1669,6 +1685,13 @@ mod imp {
         }
 
         let elapsed_ms = launch_start.elapsed().as_secs_f64() * 1000.0;
+        if let Some(ref mut prof) = profile {
+            if !prof.private_mode {
+                prof.session =
+                    SessionSnapshot::from_tabs(shell.tabs.tabs(), shell.tabs.active_index());
+                let _ = prof.save_all();
+            }
+        }
         let metrics = shell.snapshot_metrics();
         let tabs = shell.tabs.summaries();
         let metrics_json_saved = if let Some(ref path) = config.metrics_json_path {

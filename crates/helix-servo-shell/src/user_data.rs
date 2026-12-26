@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::chrome::{resolve_omnibox_with_search_base, NEW_TAB_URL};
-use crate::types::ServoTab;
+use crate::types::{ServoShellConfig, ServoTab};
 
 /// Maximum entries retained in [`HistoryStore`].
 pub const MAX_HISTORY_ENTRIES: usize = 1_000;
@@ -1086,25 +1086,106 @@ impl UserProfileStore {
         self.bookmarks
             .save_to_file(&self.profile_dir.join("bookmarks.tsv"), self.private_mode)
     }
+
+    /// Saves only history immediately (skipped in private mode).
+    ///
+    /// # Errors
+    /// Returns an error string on I/O failure.
+    pub fn save_history(&self) -> Result<bool, String> {
+        self.history
+            .save_to_file(&self.profile_dir.join("history.tsv"), self.private_mode)
+    }
+
+    /// Saves only download records immediately (skipped in private mode).
+    ///
+    /// # Errors
+    /// Returns an error string on I/O failure.
+    pub fn save_downloads(&self) -> Result<bool, String> {
+        self.downloads
+            .save_to_file(&self.profile_dir.join("downloads.tsv"), self.private_mode)
+    }
+
+    /// Saves only browser settings immediately (skipped in private mode).
+    ///
+    /// # Errors
+    /// Returns an error string on I/O failure.
+    pub fn save_settings(&self) -> Result<bool, String> {
+        self.settings
+            .save_to_file(&self.profile_dir.join("settings.cfg"), self.private_mode)
+    }
+
+    /// Saves only the session snapshot immediately (skipped in private mode).
+    ///
+    /// # Errors
+    /// Returns an error string on I/O failure.
+    pub fn save_session(&self) -> Result<bool, String> {
+        self.session
+            .save_to_file(&self.profile_dir.join("session.cfg"), self.private_mode)
+    }
 }
 
 /// Returns the platform-appropriate default profile directory for Helix Browser.
+///
+/// Resolves to `%LOCALAPPDATA%\HelixBrowser\Default` on Windows.
 pub fn default_profile_dir() -> PathBuf {
     #[cfg(windows)]
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        return PathBuf::from(local).join("HelixBrowser").join("profile");
+        if !local.trim().is_empty() {
+            return PathBuf::from(local).join("HelixBrowser").join("Default");
+        }
     }
     if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
-        return PathBuf::from(xdg).join("helix-browser").join("profile");
+        if !xdg.trim().is_empty() {
+            return PathBuf::from(xdg).join("helix-browser").join("Default");
+        }
     }
     if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home)
-            .join(".local")
-            .join("share")
-            .join("helix-browser")
-            .join("profile");
+        if !home.trim().is_empty() {
+            return PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("helix-browser")
+                .join("Default");
+        }
     }
-    PathBuf::from(".helix-profile")
+    PathBuf::from(".helix-profile").join("Default")
+}
+
+/// Resolves the effective profile directory from an optional `--user-data-dir` path.
+///
+/// Falls back to [`default_profile_dir`] when `configured` is `None` or empty.
+pub fn resolve_profile_dir(configured: Option<&Path>) -> PathBuf {
+    configured
+        .filter(|p| !p.as_os_str().is_empty())
+        .map_or_else(default_profile_dir, Path::to_path_buf)
+}
+
+/// Resolves startup tab URLs and the initial active index for a shell launch.
+///
+/// Explicit URLs (`config.initial_urls`) always take precedence. Otherwise, restores
+/// `profile.session` when `!config.new_window`, `!config.private_browsing`,
+/// `profile.settings.restore_session`, and at least one saved tab exists.
+pub fn resolve_startup_tabs(
+    config: &ServoShellConfig,
+    profile: &UserProfileStore,
+) -> (Vec<String>, usize) {
+    if !config.initial_urls.is_empty() {
+        let active = config.initial_urls.len().saturating_sub(1);
+        return (config.initial_urls.clone(), active);
+    }
+    if !config.new_window
+        && !config.private_browsing
+        && profile.settings.restore_session
+        && !profile.session.urls.is_empty()
+    {
+        let urls = profile.session.urls.clone();
+        let active = profile
+            .session
+            .active_index
+            .min(urls.len().saturating_sub(1));
+        return (urls, active);
+    }
+    (vec![String::from(NEW_TAB_URL)], 0)
 }
 
 /// Returns the platform-appropriate default download directory.
