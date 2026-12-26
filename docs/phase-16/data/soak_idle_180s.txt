@@ -1,0 +1,20 @@
+﻿=== PHASE 16 SOAK RUN 2: BROWSER_IDLE_MULTI_ORIGIN_180S (--private, strict 180s, checkpoints T=0/60/120/180s) ===
+Timestamp: 2026-12-26 19:17:34 +07:00
+Tabs: http://127.0.0.1:18625/site_1.html | http://localhost:18625/site_2.html | http://127.0.0.1:18626/site_3.html | http://localhost:18626/site_4.html | http://127.0.0.1:18627/site_5.html
+T=0s (actual=0.6s): procs=6 priv=358.85MB ws=322.57MB ws_priv=111.73MB gpu=ded=146.39MB threads=161 handles=2463 [browser(pid=10792):priv=291.3MB,ws=127.6MB,ws_priv=74.7MB; renderer(pid=2060):priv=13.3MB,ws=37.5MB,ws_priv=7.2MB; renderer(pid=5076):priv=14.1MB,ws=39.1MB,ws_priv=7.8MB; renderer(pid=13432):priv=13.1MB,ws=38.6MB,ws_priv=7MB; renderer(pid=8360):priv=13.9MB,ws=40.1MB,ws_priv=7.7MB; renderer(pid=17932):priv=13.2MB,ws=39.6MB,ws_priv=7.2MB]
+T=60s (actual=60.8s): procs=6 priv=341.28MB ws=295.6MB ws_priv=84.75MB gpu=ded=146.39MB threads=143 handles=2454 [browser(pid=10792):priv=274.1MB,ws=113.3MB,ws_priv=60.4MB; renderer(pid=2060):priv=13.3MB,ws=33.2MB,ws_priv=2.9MB; renderer(pid=5076):priv=14MB,ws=37.9MB,ws_priv=6.6MB; renderer(pid=13432):priv=13MB,ws=37.6MB,ws_priv=6MB; renderer(pid=8360):priv=13.8MB,ws=36.1MB,ws_priv=3.8MB; renderer(pid=17932):priv=13.1MB,ws=37.5MB,ws_priv=5.1MB]
+T=120s (actual=120.6s): procs=6 priv=321.33MB ws=232.21MB ws_priv=21.37MB gpu=ded=129.39MB threads=141 handles=2450 [browser(pid=10792):priv=254.2MB,ws=65.6MB,ws_priv=12.8MB; renderer(pid=2060):priv=13.3MB,ws=31.4MB,ws_priv=1MB; renderer(pid=5076):priv=14MB,ws=31.9MB,ws_priv=0.6MB; renderer(pid=13432):priv=13MB,ws=35.7MB,ws_priv=4.1MB; renderer(pid=8360):priv=13.8MB,ws=32.7MB,ws_priv=0.4MB; renderer(pid=17932):priv=13.1MB,ws=34.9MB,ws_priv=2.5MB]
+T=180s (actual=180.8s): procs=6 priv=321.34MB ws=223.89MB ws_priv=13.04MB gpu=ded=129.39MB threads=137 handles=2444 [browser(pid=10792):priv=254.2MB,ws=63.3MB,ws_priv=10.4MB; renderer(pid=2060):priv=13.2MB,ws=31.1MB,ws_priv=0.8MB; renderer(pid=5076):priv=14MB,ws=31.5MB,ws_priv=0.2MB; renderer(pid=13432):priv=13MB,ws=32.9MB,ws_priv=1.3MB; renderer(pid=8360):priv=13.8MB,ws=32.5MB,ws_priv=0.2MB; renderer(pid=17932):priv=13.1MB,ws=32.6MB,ws_priv=0.2MB]
+EXIT_CODE=0
+--- HELIX STDOUT ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=5 webviews=5 contexts=1 frames=37 init_ms=928.62 elapsed_ms=190943.23 private_B=266657792 ws_B=67043328
+  tab-1 status=complete url=http://127.0.0.1:18625/site_1.html title="Local Ordinary Site 1" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://localhost:18625/site_2.html title="Local Ordinary Site 2" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:18626/site_3.html title="Local Ordinary Site 3" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://localhost:18626/site_4.html title="Local Ordinary Site 4" hist=1 back=false fwd=false
+  tab-5 status=complete url=http://127.0.0.1:18627/site_5.html title="Local Ordinary Site 5" hist=1 back=false fwd=false
+SOAK_SUMMARY BROWSER_IDLE_MULTI_ORIGIN_180S_RUN2: samples=4 priv=358.85->321.34MB (peak=358.85MB delta=-37.51MB slope=-12.5MB/min) ws=322.57->223.89MB (delta=-98.68MB) end_procs=6 end_threads=137 end_handles=2444
+

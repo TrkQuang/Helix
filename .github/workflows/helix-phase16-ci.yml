@@ -1,0 +1,246 @@
+name: Helix Phase 16 Release CI
+
+on:
+  push:
+    branches:
+      - main
+      - feature/phase-16-compatibility-release
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      run_gpu_soak_180s:
+        description: "Run strictly 180s GPU/media/mixed soak on a self-hosted Windows GPU runner"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Match local 8 GB RAM host constraint and keep Windows CI memory usage predictable.
+  CARGO_BUILD_JOBS: "2"
+
+# STATUS TAXONOMY (DO NOT CONFLATE):
+#   - CI_PASS    : Passed in an executed GitHub Actions workflow run on the listed runner.
+#   - LOCAL_PASS : Passed locally on the Windows 11 developer host (not proof of cloud CI).
+#   - NOT_TESTED : Not executed in this environment (this workflow file is NOT_TESTED until
+#                  a real GitHub Actions run completes and reports status).
+#
+# HARDWARE / SOAK POLICY:
+#   - GitHub-hosted `windows-latest` runners lack physical D3D11/DXVA hardware GPUs,
+#     interactive WGL_NV_DX_interop display sessions, and real WASAPI audio endpoints.
+#     Therefore `validate-release` runs ONLY non-GPU checks, Release build, dumpbin
+#     forbidden-DLL audit, and portable ZIP packaging + CLI smoke checks.
+#   - The optional `manual-gpu-soak-180s` job runs ONLY on `workflow_dispatch` with
+#     `run_gpu_soak_180s=true` on a self-hosted Windows GPU runner and enforces the
+#     strict 180-second soak policy (`-SoakSecs 180`).
+
+jobs:
+  validate-release:
+    name: Windows MSVC (fmt, clippy, non-GPU tests, Release, dumpbin, portable ZIP)
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust MSVC toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Ensure LLVM / libclang is available
+        shell: pwsh
+        run: |
+          $candidates = @(
+            $env:LIBCLANG_PATH,
+            "C:\Program Files\LLVM\bin",
+            "C:\Program Files (x86)\LLVM\bin"
+          ) | Where-Object { $_ -and (Test-Path (Join-Path $_ "libclang.dll")) }
+          if (-not $candidates) {
+            choco install llvm --no-progress -y
+            $candidates = @("C:\Program Files\LLVM\bin")
+          }
+          $chosen = $candidates | Select-Object -First 1
+          if (-not (Test-Path (Join-Path $chosen "libclang.dll"))) {
+            throw "libclang.dll not found under $chosen"
+          }
+          "LIBCLANG_PATH=$chosen" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Using LIBCLANG_PATH=$chosen"
+
+      - name: Cache Cargo registry & build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "crates/helix-servo-shell"
+
+      - name: Check formatting (rustfmt --check)
+        shell: pwsh
+        run: |
+          cargo fmt --manifest-path crates/helix-servo-shell/Cargo.toml -- --check
+          cargo fmt --manifest-path crates/helix-media/Cargo.toml -- --check
+
+      - name: Run Clippy (-D warnings, servo-engine)
+        shell: pwsh
+        run: |
+          cargo clippy --manifest-path crates/helix-servo-shell/Cargo.toml `
+            --no-deps --all-targets --features servo-engine -- -D warnings
+
+      - name: Static Rust safety audit (forbid unsafe, 0 transmute, 0 prod unwrap)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $forbidTargets = @(
+            "crates/helix-servo-shell/src/lib.rs",
+            "crates/helix-servo-shell/src/main.rs",
+            "crates/helix-servo-shell/src/bin/media_benchmark.rs",
+            "crates/helix-servo-shell/src/bin/memory_benchmark.rs"
+          )
+          foreach ($t in $forbidTargets) {
+            $txt = Get-Content -Path $t -Raw
+            if ($txt -notmatch '#!\[forbid\(unsafe_code\)\]') {
+              throw "Missing #![forbid(unsafe_code)] in $t"
+            }
+          }
+
+          $files = @(Get-ChildItem -Path "crates/helix-servo-shell/src","crates/helix-media/src" -Filter "*.rs" -Recurse -File)
+          $errors = @()
+          foreach ($f in $files) {
+            $raw = Get-Content -Path $f.FullName -Raw
+            $m = [regex]::Match($raw, '(?m)^\s*#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+')
+            $prod = if ($m.Success) { $raw.Substring(0, $m.Index) } else { $raw }
+            $isBin = $f.FullName -match 'helix-servo-shell[\\/]src[\\/]bin[\\/]'
+            $isShell = $f.FullName -match 'helix-servo-shell[\\/]src[\\/]'
+            $lineNo = 0
+            foreach ($line in ($prod -split "`r?`n")) {
+              $lineNo++
+              $code = ($line -split '//', 2)[0]
+              if ($code -match '\btransmute\b') {
+                $errors += "$($f.FullName):$lineNo transmute"
+              }
+              if ($isShell -and ($code -match '\bunsafe\b') -and ($code -notmatch 'unsafe_code')) {
+                $errors += "$($f.FullName):$lineNo unsafe in helix-servo-shell"
+              }
+              if (-not $isBin -and ($code -match '\.unwrap\s*\(')) {
+                $errors += "$($f.FullName):$lineNo runtime .unwrap()"
+              }
+            }
+          }
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+          Write-Host "Static safety audit PASSED across $($files.Count) Rust files."
+
+      - name: Run non-GPU unit tests (helix-servo-shell + helix-media libs)
+        shell: pwsh
+        run: |
+          # Excludes hardware D3D11/DXVA/WGL/WASAPI and live-network tests on headless runners.
+          cargo test --manifest-path crates/helix-servo-shell/Cargo.toml --lib --features servo-engine
+          cargo test --manifest-path crates/helix-media/Cargo.toml --lib
+
+      - name: Build Release binary (helix-servo.exe)
+        shell: pwsh
+        run: |
+          cargo build --manifest-path crates/helix-servo-shell/Cargo.toml `
+            --release --features servo-engine --bin helix-servo
+
+      - name: Verify MSVC dumpbin /dependents forbidden-DLL check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "crates/helix-servo-shell/target/release/helix-servo.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Missing release binary: $exe"
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) {
+            throw "vswhere.exe not found at $vswhere"
+          }
+          $instPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+          if (-not $instPath) {
+            throw "Visual Studio C++ x64 build tools not found"
+          }
+          $dumpbin = Get-ChildItem -Path (Join-Path $instPath "VC\Tools\MSVC") -Filter "dumpbin.exe" -Recurse |
+            Where-Object { $_.FullName -match '\\Hostx64\\x64\\dumpbin\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $dumpbin) {
+            throw "dumpbin.exe not found under $instPath"
+          }
+          $out = & $dumpbin.FullName /dependents $exe | Out-String
+          if ($LASTEXITCODE -ne 0) {
+            throw "dumpbin /dependents exited with $LASTEXITCODE"
+          }
+          $forbiddenPattern = '(?i)(cef|webview|gst|avcodec|avformat|ssl-1_1|crypto-1_1|libEGL|libGLESv2|wry)'
+          $hits = @()
+          foreach ($line in ($out -split "`r?`n")) {
+            $trim = $line.Trim()
+            if ($trim -match '\.dll$' -and $trim -match $forbiddenPattern) {
+              $hits += $trim
+            }
+          }
+          if ($hits.Count -gt 0) {
+            throw "FORBIDDEN DLLs detected: $($hits -join ', ')"
+          }
+          Write-Host "dumpbin forbidden-DLL check PASSED (0 hits) on $exe"
+
+      - name: Package portable ZIP & verify extracted CLI launch (PS 5.1)
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/phase16_package.ps1
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Upload portable ZIP and packaging verification log
+        uses: actions/upload-artifact@v4
+        with:
+          name: helix-browser-phase16-win64-portable
+          path: |
+            dist/helix-browser-phase16-win64-portable.zip
+            docs/phase-16/data/packaging_verify.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  manual-gpu-soak-180s:
+    name: Manual self-hosted GPU & strict 180s soak suite
+    if: github.event_name == 'workflow_dispatch' && inputs.run_gpu_soak_180s == true
+    runs-on: [self-hosted, windows, x64, gpu]
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Release binaries exist on self-hosted runner
+        shell: pwsh
+        run: |
+          foreach ($b in @("helix-servo.exe", "media_benchmark.exe", "memory_benchmark.exe")) {
+            $p = Join-Path "crates/helix-servo-shell/target/release" $b
+            if (-not (Test-Path $p)) {
+              throw "Missing Release binary on self-hosted runner: $p"
+            }
+          }
+
+      - name: Run strict 180-second soak & benchmark harness
+        shell: powershell
+        run: |
+          # Policy: ALL three soak tests (idle, media, mixed) are strictly 180 seconds.
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/phase16_bench_soak.ps1 -SoakSecs 180
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Upload GPU soak logs
+        uses: actions/upload-artifact@v4
+        with:
+          name: helix-phase16-gpu-soak-180s
+          path: |
+            docs/phase-16/data/
+          if-no-files-found: warn
+          retention-days: 14

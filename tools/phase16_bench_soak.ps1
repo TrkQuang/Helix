@@ -1,4 +1,4 @@
-﻿# Phase 16 — Release Media/Memory Benchmark, Fair GUI-vs-GUI Brave A-J & 3x180s Soak Harness
+# Phase 16 — Release Media/Memory Benchmark, Fair GUI-vs-GUI Brave A-J & 3x180s Soak Harness
 # STRICT SOAK RULE: ALL three soak tests are strictly 180 seconds (T=0s, T=60s, T=120s, T=180s).
 # SAFETY:
 #   - NEVER touch, enumerate-kill, or close the user's personal Brave browser!
@@ -443,7 +443,7 @@ function Run-HelixSoak180s {
     $autoCloseMs = ($SoakSecs + 10) * 1000
     $argsList = @()
     foreach ($u in $Urls) { $argsList += @("--tab", $u) }
-    $argsList += @("-M", "--width", "1280", "--height", "760", "--auto-close-ms", "$autoCloseMs")
+    $argsList += @("-M", "--private", "--width", "1280", "--height", "760", "--auto-close-ms", "$autoCloseMs")
 
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.AppendLine("=== PHASE 16 SOAK: $Title (strict ${SoakSecs}s, checkpoints T=0/60/120/180s) ===")
@@ -515,6 +515,7 @@ function Run-HelixSoak180s {
         }
         $res = Complete-TrackedCapture $handle 15000
         [void]$sb.AppendLine("EXIT_CODE=$($res.ExitCode) TIMED_OUT=$($res.TimedOut)")
+        if ($res.StdOut) { [void]$sb.AppendLine("--- HELIX STDOUT ---`r`n$($res.StdOut.TrimEnd())") }
         [void]$sb.Append((Format-SoakSeriesSummary $Title $records.ToArray()))
     } finally {
         if ($handle -and -not $handle.Proc.HasExited) {
@@ -643,7 +644,7 @@ document.getElementById('out').textContent = 'done:' + sum + ':mb=' + (chunks.le
         $tSites5 = @(); foreach ($u in $siteUrls) { $tSites5 += @("--tab", $u) }
         $tMulti5 = @(); foreach ($u in $multiOriginUrls) { $tMulti5 += @("--tab", $u) }
 
-        $null = Run-HelixGuiCase "HELIX_A_EMPTY_BROWSER"      ($t1 + @("-M", "--width", "1280", "--height", "760", "--auto-close-ms", "6500")) 4 15 $treeSb $statsSb
+        $null = Run-HelixGuiCase "HELIX_A_EMPTY_BROWSER"      ($t1 + @("-M", "--width", "1280", "--height", "760", "--auto-close-ms", "10000")) 4 20 $treeSb $statsSb
         $null = Run-HelixGuiCase "HELIX_B_5_BLANK_TABS"       ($t5 + @("-M", "--width", "1280", "--height", "760", "--auto-close-ms", "7500")) 5 16 $treeSb $statsSb
         $null = Run-HelixGuiCase "HELIX_C_10_BLANK_TABS"      ($t10 + @("-M", "--width", "1280", "--height", "760", "--auto-close-ms", "8500")) 6 18 $treeSb $statsSb
         $null = Run-HelixGuiCase "HELIX_D_5_LOCAL_SITES"      ($tSites5 + @("-M", "--width", "1280", "--height", "760", "--auto-close-ms", "9500")) 6 20 $treeSb $statsSb

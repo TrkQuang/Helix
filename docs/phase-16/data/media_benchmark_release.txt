@@ -1,0 +1,14 @@
+﻿EXIT_CODE=0
+=== PHASE 14.2 RELEASE MEDIA BENCHMARK (exe=C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\target\release\helix-servo.exe) ===
+| Res | Size KB | Init ms | 1st Frame ms | Audio ms | Decoded | Dropped | Underruns | Avg ms | Med ms | P95 ms | Max ms | Slope ms/s | CPU % | HW | Util Priv MB | Util WS MB | GPU Ded MB | GPU Shr MB | Clean ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| 480p | 85 | 88.4 | 137.5 | 13.4 | 90 | 26 | 6 | 120.1 | 26.5 | 561.4 | 666.3 | -56.181 | 25.9 | true | 110.75 | 93.70 | 21.48 | 27.90 | 150.6 |
+| 720p | 118 | 87.6 | 154.2 | 21.2 | 90 | 0 | 7 | 21.6 | 20.9 | 30.0 | 66.0 | -2.120 | 33.0 | true | 137.20 | 102.79 | 33.94 | 34.09 | 150.9 |
+| 1080p | 152 | 99.8 | 185.3 | 18.1 | 90 | 0 | 7 | 17.3 | 16.5 | 24.5 | 66.0 | -4.104 | 40.1 | true | 199.12 | 134.13 | 64.54 | 58.39 | 150.8 |
+BENCH_SANDBOX_TOKEN pid=20088 il=0x1000 restricted=true in_job=true enabled_privs=["SeChangeNotifyPrivilege"]
+WORKLOAD_PAUSE_RESUME_SEEK: pause_cmd=0.01ms seek_ack=20.8ms
+WORKLOAD_3_CONCURRENT_480P: count=3 pid=Some(20088)->Some(20088) frames=228 peak_priv=207.65MB peak_ws=151.40MB after_close_priv=139.92MB after_close_ws=106.12MB cpu_pct=41.6%
+WORKLOAD_5_MIXED: count=5 pid=Some(20088)->Some(20088) frames=450 peak_priv=420.26MB peak_ws=264.41MB after_close_priv=318.88MB after_close_ws=187.91MB cpu_pct=76.6%
+WORKLOAD_10_CYCLES: before_pid=Some(20088) after_pid=Some(20088) before_priv=318.88MB after_priv=237.48MB before_ws=187.91MB after_ws=158.05MB delta_priv=-81.40MB
+BENCH_CLEAN_SHUTDOWN running=false
+

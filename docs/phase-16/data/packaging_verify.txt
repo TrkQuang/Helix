@@ -1,0 +1,54 @@
+=== HELIX BROWSER PHASE 16 PORTABLE PACKAGING VERIFICATION ===
+TIMESTAMP_UTC=2026-12-26T11:48:32Z
+PACKAGE_NAME=helix-browser-phase16-win64-portable
+CRATE_VERSION=0.1.0
+GIT_BRANCH=feature/phase-16-compatibility-release
+GIT_HEAD=279c9b2
+SOURCE_DIR=C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\target\release
+STAGE_DIR=C:\Users\shuut\Documents\HelixEngine\dist\helix-browser-phase16-win64-portable
+ZIP_PATH=C:\Users\shuut\Documents\HelixEngine\dist\helix-browser-phase16-win64-portable.zip
+SKIP_LAUNCH_CHECK=False
+ADMIN_RIGHTS_REQUIRED=false
+
+STAGED_EXE=helix-servo.exe
+STAGED_EXE_BYTES=115422208
+COMPANION_DLL_COUNT=0
+COMPANION_DLLS=none
+ICON_INCLUDED=assets\logo\helix.ico -> helix.ico
+DUMPBIN_STATUS=CHECKED
+DUMPBIN_PATH=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.44.35207\bin\HostX64\x64\dumpbin.exe
+FORBIDDEN_DLL_HITS=0
+STAGED_FILE_COUNT=6
+SHA256SUMS_ENTRIES=5
+ZIP_BYTES=42683101
+ZIP_SHA256=42ab3053091a017380330c9a0f0f453e033a78127d72a5c98024fb927e6e772c
+
+AUTHENTICODE_STATUS=NotSigned
+AUTHENTICODE_SIGNER=none
+AUTHENTICODE_MESSAGE=The file C:\Users\shuut\Documents\HelixEngine\dist\helix-browser-phase16-win64-portable\helix-servo.exe is not digitally signed. You cannot run this script on the current system. For more information about running scripts and setting execution policy, see about_Execution_Policies at https:/go.microsoft.com/fwlink/?LinkID=135170
+
+TEMP_EXTRACT_DIR=C:\Users\shuut\AppData\Local\Temp\helix-p16-pkg-verify-11676-be9e4afc
+EXTRACTED_EXE_EXISTS=True
+EXTRACTED_EXE_SHA256=5debc81fa8e91d6f1307fd223bf4cee365d4f2494b80324981f9f13e9af2ab6f
+EXTRACTED_EXE_HASH_MATCH=True
+LAUNCH_VERSION_EXIT=0
+LAUNCH_VERSION_TIMED_OUT=False
+LAUNCH_VERSION_STDOUT=helix-servo 0.1.0 (servo-engine=true)
+LAUNCH_VERSION_STATUS=PASS
+LAUNCH_HELP_EXIT=0
+LAUNCH_HELP_TIMED_OUT=False
+LAUNCH_HELP_FIRST_LINE=helix-servo 0.1.0 (servo-engine=true)
+LAUNCH_HELP_LEN=624
+LAUNCH_HELP_STATUS=PASS
+TEMP_CLEANUP_OK=True
+
+=== STAGED FILES & SHA-256 ===
+520aaa9ce9febc8d9365ed245462b8a3861c05cee1875f069f3018bb40a29c3f  DEPENDENCY-MANIFEST.txt
+6032f76e91f6919b33a3e8d1932c04ef4c90c6f377e828387c90c8aa499a6fd3  helix.ico
+5debc81fa8e91d6f1307fd223bf4cee365d4f2494b80324981f9f13e9af2ab6f  helix-servo.exe
+3ae2752d193aa771529ee23a1f08bd7b6ec14d853f9910818b60ffaa8ab0f7cc  README-PORTABLE.md
+bfff7b42de7b7249f539e952df683e21b8f90fc62d2011436db453d40bd4386a  VERSION.txt
+444662a6872d582fb8a179256c9d6c09a30abd009991b9a1c97b990428b1cd8b  SHA256SUMS.txt
+
+OVERALL_STATUS=PASS
+FAILURES=none
