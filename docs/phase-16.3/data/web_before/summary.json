@@ -1,0 +1,686 @@
+﻿[
+    {
+        "site":  "youtube_home",
+        "mode":  "shields_on",
+        "url":  "https://www.youtube.com/",
+        "exit_code":  -1,
+        "timed_out":  true,
+        "elapsed_ms":  50556,
+        "status":  "unknown",
+        "png_bytes":  0,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/",
+                      "title":  "YouTube",
+                      "ready":  "loading",
+                      "textLen":  0,
+                      "elems":  58,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "youtube_home",
+        "mode":  "shields_off",
+        "url":  "https://www.youtube.com/",
+        "exit_code":  -1,
+        "timed_out":  true,
+        "elapsed_ms":  50282,
+        "status":  "unknown",
+        "png_bytes":  0,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/",
+                      "title":  "YouTube",
+                      "ready":  "loading",
+                      "textLen":  0,
+                      "elems":  1310,
+                      "svgs":  29,
+                      "uses":  6,
+                      "imgs":  2,
+                      "imgsLoaded":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  12234,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "youtube_search",
+        "mode":  "shields_on",
+        "url":  "https://www.youtube.com/results?search_query=danny+go!",
+        "exit_code":  -1,
+        "timed_out":  true,
+        "elapsed_ms":  48940,
+        "status":  "unknown",
+        "png_bytes":  0,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/results?search_query=danny+go!",
+                      "title":  "",
+                      "ready":  "loading",
+                      "textLen":  0,
+                      "elems":  106,
+                      "svgs":  3,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "youtube_search",
+        "mode":  "shields_off",
+        "url":  "https://www.youtube.com/results?search_query=danny+go!",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  29190,
+        "status":  "complete",
+        "png_bytes":  26403,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/results?search_query=danny+go!",
+                      "title":  "",
+                      "ready":  "interactive",
+                      "textLen":  0,
+                      "elems":  1112,
+                      "svgs":  29,
+                      "uses":  6,
+                      "imgs":  2,
+                      "imgsLoaded":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "github",
+        "mode":  "shields_on",
+        "url":  "https://github.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  19796,
+        "status":  "complete",
+        "png_bytes":  47362,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://github.com/",
+                      "title":  "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+                      "ready":  "complete",
+                      "textLen":  3716,
+                      "elems":  2097,
+                      "svgs":  81,
+                      "uses":  0,
+                      "imgs":  21,
+                      "imgsLoaded":  21,
+                      "vids":  2,
+                      "ytd":  0,
+                      "scrollHeight":  7242,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "github",
+        "mode":  "shields_off",
+        "url":  "https://github.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  36767,
+        "status":  "complete",
+        "png_bytes":  107402,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://github.com/",
+                      "title":  "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+                      "ready":  "complete",
+                      "textLen":  3716,
+                      "elems":  2096,
+                      "svgs":  81,
+                      "uses":  0,
+                      "imgs":  21,
+                      "imgsLoaded":  21,
+                      "vids":  2,
+                      "ytd":  0,
+                      "scrollHeight":  7242,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "mdn",
+        "mode":  "shields_on",
+        "url":  "https://developer.mozilla.org/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11164,
+        "status":  "complete",
+        "png_bytes":  270640,
+        "console_errors":  1,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://developer.mozilla.org/en-US/",
+                      "title":  "MDN Web Docs",
+                      "ready":  "complete",
+                      "textLen":  4495,
+                      "elems":  740,
+                      "svgs":  5,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  1,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  3100,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "mdn",
+        "mode":  "shields_off",
+        "url":  "https://developer.mozilla.org/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  10645,
+        "status":  "complete",
+        "png_bytes":  270640,
+        "console_errors":  1,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://developer.mozilla.org/en-US/",
+                      "title":  "MDN Web Docs",
+                      "ready":  "complete",
+                      "textLen":  4495,
+                      "elems":  739,
+                      "svgs":  5,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  1,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  3100,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "google",
+        "mode":  "shields_on",
+        "url":  "https://www.google.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9515,
+        "status":  "complete",
+        "png_bytes":  77448,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.google.com/",
+                      "title":  "Google",
+                      "ready":  "complete",
+                      "textLen":  253,
+                      "elems":  500,
+                      "svgs":  26,
+                      "uses":  0,
+                      "imgs":  7,
+                      "imgsLoaded":  1,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "google",
+        "mode":  "shields_off",
+        "url":  "https://www.google.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9407,
+        "status":  "complete",
+        "png_bytes":  79897,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.google.com/",
+                      "title":  "Google",
+                      "ready":  "complete",
+                      "textLen":  253,
+                      "elems":  500,
+                      "svgs":  26,
+                      "uses":  0,
+                      "imgs":  7,
+                      "imgsLoaded":  1,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "discord",
+        "mode":  "shields_on",
+        "url":  "https://discord.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  40785,
+        "status":  "complete",
+        "png_bytes":  637938,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://discord.com/",
+                      "title":  "Discord - Group Chat That’s All Fun \u0026 Games",
+                      "ready":  "loading",
+                      "textLen":  2135,
+                      "elems":  1051,
+                      "svgs":  31,
+                      "uses":  0,
+                      "imgs":  171,
+                      "imgsLoaded":  102,
+                      "vids":  6,
+                      "ytd":  0,
+                      "scrollHeight":  7790,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "discord",
+        "mode":  "shields_off",
+        "url":  "https://discord.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  45870,
+        "status":  "complete",
+        "png_bytes":  638737,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://discord.com/",
+                      "title":  "Discord - Group Chat That’s All Fun \u0026 Games",
+                      "ready":  "loading",
+                      "textLen":  2135,
+                      "elems":  1049,
+                      "svgs":  31,
+                      "uses":  0,
+                      "imgs":  171,
+                      "imgsLoaded":  102,
+                      "vids":  6,
+                      "ytd":  0,
+                      "scrollHeight":  7790,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "reddit",
+        "mode":  "shields_on",
+        "url":  "https://www.reddit.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  33350,
+        "status":  "complete",
+        "png_bytes":  131327,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.reddit.com/?solution=df5c21d13e5d9043df5c21d13e5d9043\u0026js_challenge=1\u0026jsc_token=2824be10929bdc604753c70a67a1c331e6ca910b3a24a574b4c2138d00af6674\u0026jsc_orig_r=",
+                      "title":  "Reddit - The heart of the internet",
+                      "ready":  "interactive",
+                      "textLen":  1150,
+                      "elems":  1366,
+                      "svgs":  14,
+                      "uses":  0,
+                      "imgs":  33,
+                      "imgsLoaded":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2334,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "reddit",
+        "mode":  "shields_off",
+        "url":  "https://www.reddit.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  35105,
+        "status":  "complete",
+        "png_bytes":  141954,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.reddit.com/?solution=26a0a8b0fd94da8a26a0a8b0fd94da8a\u0026js_challenge=1\u0026jsc_token=2824be10929bdc604753c70a67a1c331ce688d7950c5edb9edb472defaf97daf\u0026jsc_orig_r=",
+                      "title":  "Reddit - The heart of the internet",
+                      "ready":  "interactive",
+                      "textLen":  1169,
+                      "elems":  1392,
+                      "svgs":  13,
+                      "uses":  0,
+                      "imgs":  41,
+                      "imgsLoaded":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2334,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "facebook",
+        "mode":  "shields_on",
+        "url":  "https://www.facebook.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  30036,
+        "status":  "complete",
+        "png_bytes":  753567,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.facebook.com/",
+                      "title":  "Facebook – log in or sign up",
+                      "ready":  "interactive",
+                      "textLen":  554,
+                      "elems":  395,
+                      "svgs":  2,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  847,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "facebook",
+        "mode":  "shields_off",
+        "url":  "https://www.facebook.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  44645,
+        "status":  "complete",
+        "png_bytes":  751891,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.facebook.com/",
+                      "title":  "Facebook – log in or sign up",
+                      "ready":  "interactive",
+                      "textLen":  514,
+                      "elems":  403,
+                      "svgs":  4,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  847,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "amazon",
+        "mode":  "shields_on",
+        "url":  "https://www.amazon.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  32942,
+        "status":  "complete",
+        "png_bytes":  702334,
+        "console_errors":  0,
+        "shields_blocks":  1,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.amazon.com/",
+                      "title":  "Amazon.com. Spend less. Smile more.",
+                      "ready":  "loading",
+                      "textLen":  591,
+                      "elems":  507,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  8,
+                      "imgsLoaded":  2,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  777,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +18585ms] tab-1 SHIELDS_BLOCK (Subdocument) https://s.amazon-adsystem.com/iu3?d=amazon.com\u0026slot=navFooter\u0026a2=0101c133bae02382ce78e185c0f69a9e828358ea91e9fd0225527a00c024690453bd\u0026old_oo=0\u0026ts=1798389732745\u0026s=AVlAABsHz8p6Kw_Nk_f2L0f3ntnyIsAvnccHZZnL6JK7\u0026gdpr_consent=\u0026gdpr_consent_avl=\u0026cb=1798389732745"
+                           ]
+    },
+    {
+        "site":  "amazon",
+        "mode":  "shields_off",
+        "url":  "https://www.amazon.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  20469,
+        "status":  "complete",
+        "png_bytes":  702429,
+        "console_errors":  0,
+        "shields_blocks":  0,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.amazon.com/",
+                      "title":  "Amazon.com. Spend less. Smile more.",
+                      "ready":  "interactive",
+                      "textLen":  591,
+                      "elems":  513,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  8,
+                      "imgsLoaded":  2,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  777,
+                      "innerHeight":  718,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false
+                  },
+        "first_errors":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    }
+]

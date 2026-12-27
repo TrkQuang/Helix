@@ -85,15 +85,150 @@ const MAX_SVG_PIXMAP_DIMENSION: u32 = 5000;
 // Helper functions.
 // ======================================================================
 
+/// Deduplicates repeated attribute names inside XML start tags (e.g. duplicate `xmlns="..."`
+/// emitted by `xml5ever` 0.40.0 when serializing inline `<svg>` elements), keeping the first
+/// occurrence of each attribute name per tag. Returns `None` if input exceeds 4 MiB or no
+/// duplicate attribute was found.
+fn dedup_duplicate_xml_attrs(bytes: &[u8]) -> Option<Vec<u8>> {
+    const MAX_SANITIZE_BYTES: usize = 4 * 1024 * 1024;
+    if bytes.is_empty() || bytes.len() > MAX_SANITIZE_BYTES {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    let mut changed = false;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            out.push(bytes[i]);
+            i += 1;
+            continue;
+        }
+        // Pass comments (`<!-- ... -->`), CDATA (`<![CDATA[ ... ]]>`), declarations, and closing
+        // tags through untouched so `<tag>` sequences inside them are never rewritten.
+        if bytes[i..].starts_with(b"<!--") {
+            let end = bytes[i + 4..]
+                .windows(3)
+                .position(|w| w == b"-->")
+                .map_or(bytes.len(), |pos| i + 4 + pos + 3);
+            out.extend_from_slice(&bytes[i..end]);
+            i = end;
+            continue;
+        }
+        if bytes[i..].starts_with(b"<![CDATA[") {
+            let end = bytes[i + 9..]
+                .windows(3)
+                .position(|w| w == b"]]>")
+                .map_or(bytes.len(), |pos| i + 9 + pos + 3);
+            out.extend_from_slice(&bytes[i..end]);
+            i = end;
+            continue;
+        }
+        if i + 1 >= bytes.len() || matches!(bytes[i + 1], b'!' | b'?' | b'/') {
+            out.push(bytes[i]);
+            i += 1;
+            continue;
+        }
+        // Find end of start tag respecting quoted attribute values.
+        let mut j = i + 1;
+        let mut quote: Option<u8> = None;
+        while j < bytes.len() {
+            let b = bytes[j];
+            if let Some(q) = quote {
+                if b == q {
+                    quote = None;
+                }
+            } else if b == b'"' || b == b'\'' {
+                quote = Some(b);
+            } else if b == b'>' {
+                break;
+            }
+            j += 1;
+        }
+        if j >= bytes.len() || quote.is_some() {
+            out.extend_from_slice(&bytes[i..]);
+            break;
+        }
+        let tag = &bytes[i..=j];
+        // Locate end of tag name.
+        let mut k = 1;
+        while k < tag.len() - 1 && !tag[k].is_ascii_whitespace() && tag[k] != b'/' {
+            k += 1;
+        }
+        out.extend_from_slice(&tag[..k]);
+        let mut seen: Vec<&[u8]> = Vec::new();
+        while k < tag.len() - 1 {
+            let ws_start = k;
+            while k < tag.len() - 1 && tag[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            if k >= tag.len() - 1 || tag[k] == b'/' {
+                out.extend_from_slice(&tag[ws_start..tag.len() - 1]);
+                break;
+            }
+            let name_start = k;
+            while k < tag.len() - 1
+                && !tag[k].is_ascii_whitespace()
+                && tag[k] != b'='
+                && tag[k] != b'/'
+            {
+                k += 1;
+            }
+            let name = &tag[name_start..k];
+            // Skip optional whitespace around '=' and parse value if present.
+            while k < tag.len() - 1 && tag[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            if k < tag.len() - 1 && tag[k] == b'=' {
+                k += 1;
+                while k < tag.len() - 1 && tag[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < tag.len() - 1 && (tag[k] == b'"' || tag[k] == b'\'') {
+                    let q = tag[k];
+                    k += 1;
+                    while k < tag.len() - 1 && tag[k] != q {
+                        k += 1;
+                    }
+                    if k < tag.len() - 1 {
+                        k += 1;
+                    }
+                } else {
+                    while k < tag.len() - 1 && !tag[k].is_ascii_whitespace() && tag[k] != b'/' {
+                        k += 1;
+                    }
+                }
+            }
+            if !name.is_empty() && seen.iter().any(|prev| *prev == name) {
+                changed = true;
+            } else {
+                if !name.is_empty() {
+                    seen.push(name);
+                }
+                out.extend_from_slice(&tag[ws_start..k]);
+            }
+        }
+        out.push(b'>');
+        i = j + 1;
+    }
+    changed.then_some(out)
+}
+
 fn parse_svg_document_in_memory(
     bytes: &[u8],
     usvg_options: Arc<usvg::Options>,
 ) -> Result<usvg::Tree, &'static str> {
-    usvg::Tree::from_data(bytes, &usvg_options)
-        .inspect_err(|error| {
-            warn!("Error when parsing SVG data: {error}");
-        })
-        .map_err(|_| "Not a valid SVG document")
+    match usvg::Tree::from_data(bytes, &usvg_options) {
+        Ok(tree) => Ok(tree),
+        Err(first_err) => {
+            if let Some(sanitized) = dedup_duplicate_xml_attrs(bytes) {
+                if let Ok(tree) = usvg::Tree::from_data(&sanitized, &usvg_options) {
+                    return Ok(tree);
+                }
+            }
+            warn!("Error when parsing SVG data: {first_err}");
+            Err("Not a valid SVG document")
+        }
+    }
 }
 
 fn decode_bytes_sync(
