@@ -64,7 +64,9 @@ mod imp {
         DevToolsAction, DevToolsInputFocus, DevToolsNetworkEntry, DevToolsNetworkStatus,
         DevToolsState,
     };
-    use crate::chrome::scrollbar::{ScrollbarAxis, ScrollbarMetrics, ScrollbarState, STRIP_RESERVE_CSS};
+    use crate::chrome::scrollbar::{
+        ScrollbarAxis, ScrollbarMetrics, ScrollbarState, STRIP_RESERVE_CSS,
+    };
     use crate::chrome::{
         helix_icon_rgba_64, rasterize_chrome_rgba, resolve_omnibox_with_search_base,
         write_png_rgba, ActiveOverlay, BrowserChromeState, ChromeAction, CursorHint, KeyCode,
@@ -72,8 +74,7 @@ mod imp {
     };
     use crate::downloads::DownloadManager;
     use crate::ime::{
-        ImeAction, ImeCompositionState, ImeFocusKind, ImeInputEvent, KeyTextDecision,
-        VK_PACKET,
+        ImeAction, ImeCompositionState, ImeFocusKind, ImeInputEvent, KeyTextDecision, VK_PACKET,
     };
     use crate::user_data::{
         resolve_profile_dir, resolve_startup_tabs, SessionSnapshot, UserProfileStore,
@@ -94,17 +95,291 @@ mod imp {
 
     const RESIZE_BORDER_PX: f64 = 6.0;
 
+    /// A single GPU 2D RGBA8 texture cached by exact `(width, height)` to avoid
+    /// per-frame reallocations when chrome strips, scrollbars, DevTools, or overlays update.
+    struct CachedGpuTex {
+        id: u32,
+        size: (u32, u32),
+    }
+
+    impl CachedGpuTex {
+        fn new(gl: &Rc<dyn Gl>) -> Self {
+            let id = gl.gen_textures(1)[0];
+            gl.bind_texture(gl::TEXTURE_2D, id);
+            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST as i32);
+            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST as i32);
+            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, gl::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE as i32);
+            gl.bind_texture(gl::TEXTURE_2D, 0);
+            Self { id, size: (0, 0) }
+        }
+
+        fn upload(&mut self, gl: &Rc<dyn Gl>, rgba: &[u8], tex_w: u32, tex_h: u32) -> bool {
+            let needed = (tex_w as usize)
+                .saturating_mul(tex_h as usize)
+                .saturating_mul(4);
+            if tex_w == 0 || tex_h == 0 || rgba.len() < needed {
+                return false;
+            }
+            gl.bind_buffer(gl::PIXEL_UNPACK_BUFFER, 0);
+            gl.bind_texture(gl::TEXTURE_2D, self.id);
+            if self.size == (tex_w, tex_h) {
+                gl.tex_sub_image_2d(
+                    gl::TEXTURE_2D,
+                    0,
+                    0,
+                    0,
+                    tex_w as i32,
+                    tex_h as i32,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    rgba,
+                );
+            } else {
+                gl.tex_image_2d(
+                    gl::TEXTURE_2D,
+                    0,
+                    gl::RGBA as i32,
+                    tex_w as i32,
+                    tex_h as i32,
+                    0,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    Some(&rgba[..needed]),
+                );
+                self.size = (tex_w, tex_h);
+            }
+            gl.bind_texture(gl::TEXTURE_2D, 0);
+            true
+        }
+    }
+
+    /// Minimal premultiplied-alpha textured-quad renderer for compositing scrollbars,
+    /// rounded popups, context menus, tooltips, and chrome overlays cleanly over WebRender.
+    struct AlphaQuadRenderer {
+        program: u32,
+        vao: u32,
+        vbo: u32,
+        u_rect: i32,
+        u_uv: i32,
+        u_tex: i32,
+    }
+
+    impl AlphaQuadRenderer {
+        fn try_new(gl: &Rc<dyn Gl>, verbose: bool) -> Option<Self> {
+            const VS: &[u8] = b"#version 150 core\n\
+                in vec2 a_pos;\n\
+                uniform vec4 u_rect;\n\
+                uniform vec4 u_uv;\n\
+                out vec2 v_uv;\n\
+                void main() {\n\
+                    vec2 ndc = mix(u_rect.xy, u_rect.zw, a_pos);\n\
+                    gl_Position = vec4(ndc, 0.0, 1.0);\n\
+                    v_uv = mix(u_uv.xy, u_uv.zw, a_pos);\n\
+                }\n";
+            const FS: &[u8] = b"#version 150 core\n\
+                in vec2 v_uv;\n\
+                uniform sampler2D u_tex;\n\
+                out vec4 o_color;\n\
+                void main() {\n\
+                    o_color = texture(u_tex, v_uv);\n\
+                }\n";
+
+            let vs = gl.create_shader(gl::VERTEX_SHADER);
+            gl.shader_source(vs, &[VS]);
+            gl.compile_shader(vs);
+            let fs = gl.create_shader(gl::FRAGMENT_SHADER);
+            gl.shader_source(fs, &[FS]);
+            gl.compile_shader(fs);
+            let program = gl.create_program();
+            gl.attach_shader(program, vs);
+            gl.attach_shader(program, fs);
+            gl.bind_attrib_location(program, 0, "a_pos");
+            gl.link_program(program);
+            let u_rect = gl.get_uniform_location(program, "u_rect");
+            let u_uv = gl.get_uniform_location(program, "u_uv");
+            let u_tex = gl.get_uniform_location(program, "u_tex");
+            // Windows GL drivers emit "No errors." / "0 errors, 0 warnings" on success,
+            // so never substring-match info logs. Per OpenGL spec, uniforms are < 0 iff
+            // compile or link failed.
+            if u_rect < 0 || u_uv < 0 || u_tex < 0 {
+                if verbose {
+                    eprintln!(
+                        "ALPHA_QUAD_INIT_FAILED vs_log={} fs_log={} prog_log={}",
+                        gl.get_shader_info_log(vs).trim(),
+                        gl.get_shader_info_log(fs).trim(),
+                        gl.get_program_info_log(program).trim()
+                    );
+                }
+                gl.delete_shader(vs);
+                gl.delete_shader(fs);
+                gl.delete_program(program);
+                return None;
+            }
+            gl.delete_shader(vs);
+            gl.delete_shader(fs);
+
+            let vao = gl.gen_vertex_arrays(1)[0];
+            let vbo = gl.gen_buffers(1)[0];
+            gl.bind_vertex_array(vao);
+            gl.bind_buffer(gl::ARRAY_BUFFER, vbo);
+            // Unit quad (two triangles): (0,0)-(1,1)
+            let verts: [f32; 12] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0];
+            gl::buffer_data(gl.as_ref(), gl::ARRAY_BUFFER, &verts, gl::STATIC_DRAW);
+            gl.enable_vertex_attrib_array(0);
+            gl.vertex_attrib_pointer_f32(0, 2, false, 8, 0);
+            gl.bind_vertex_array(0);
+            gl.bind_buffer(gl::ARRAY_BUFFER, 0);
+
+            Some(Self {
+                program,
+                vao,
+                vbo,
+                u_rect,
+                u_uv,
+                u_tex,
+            })
+        }
+
+        /// Draws a premultiplied-alpha sub-rectangle from top-down texture `tex` onto FBO 0
+        /// at top-down window pixel rect `(dx, dy, dw, dh)`, restoring GL state afterward.
+        #[allow(clippy::too_many_arguments)]
+        fn draw_subrect(
+            &self,
+            gl: &Rc<dyn Gl>,
+            tex: u32,
+            tex_w: u32,
+            tex_h: u32,
+            sx: u32,
+            sy: u32,
+            sw: u32,
+            sh: u32,
+            dx: u32,
+            dy: u32,
+            dw: u32,
+            dh: u32,
+            win_w: u32,
+            win_h: u32,
+        ) {
+            if tex_w == 0
+                || tex_h == 0
+                || sw == 0
+                || sh == 0
+                || dw == 0
+                || dh == 0
+                || win_w == 0
+                || win_h == 0
+            {
+                return;
+            }
+            let x0 = (dx as f32 / win_w as f32) * 2.0 - 1.0;
+            let x1 = ((dx + dw) as f32 / win_w as f32) * 2.0 - 1.0;
+            // Top-down window coords -> OpenGL NDC (y=+1 at top, y=-1 at bottom)
+            let y_top = 1.0 - (dy as f32 / win_h as f32) * 2.0;
+            let y_bot = 1.0 - ((dy + dh) as f32 / win_h as f32) * 2.0;
+            let u0 = sx as f32 / tex_w as f32;
+            let u1 = (sx + sw) as f32 / tex_w as f32;
+            let v_top = sy as f32 / tex_h as f32;
+            let v_bot = (sy + sh) as f32 / tex_h as f32;
+
+            let prev_blend = gl.is_enabled(gl::BLEND) != 0;
+            let prev_scissor = gl.is_enabled(gl::SCISSOR_TEST) != 0;
+            let prev_depth = gl.is_enabled(gl::DEPTH_TEST) != 0;
+            let prev_cull = gl.is_enabled(gl::CULL_FACE) != 0;
+
+            gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
+            gl.viewport(0, 0, win_w as i32, win_h as i32);
+            gl.disable(gl::SCISSOR_TEST);
+            gl.disable(gl::DEPTH_TEST);
+            gl.disable(gl::CULL_FACE);
+            gl.enable(gl::BLEND);
+            gl.blend_func_separate(
+                gl::ONE,
+                gl::ONE_MINUS_SRC_ALPHA,
+                gl::ONE,
+                gl::ONE_MINUS_SRC_ALPHA,
+            );
+            gl.active_texture(gl::TEXTURE0);
+            gl.use_program(self.program);
+            gl.bind_vertex_array(self.vao);
+            gl.bind_texture(gl::TEXTURE_2D, tex);
+            gl.uniform_4f(self.u_rect, x0, y_bot, x1, y_top);
+            gl.uniform_4f(self.u_uv, u0, v_bot, u1, v_top);
+            gl.uniform_1i(self.u_tex, 0);
+            gl.draw_arrays(gl::TRIANGLES, 0, 6);
+
+            // Reset window_rc bindings cleanly (safe Rust, `#![forbid(unsafe_code)]`;
+            // WebRender renders on its own `offscreen_rc`).
+            gl.bind_texture(gl::TEXTURE_2D, 0);
+            gl.bind_vertex_array(0);
+            gl.bind_buffer(gl::ARRAY_BUFFER, 0);
+            gl.use_program(0);
+            if !prev_blend {
+                gl.disable(gl::BLEND);
+            }
+            if prev_scissor {
+                gl.enable(gl::SCISSOR_TEST);
+            }
+            if prev_depth {
+                gl.enable(gl::DEPTH_TEST);
+            }
+            if prev_cull {
+                gl.enable(gl::CULL_FACE);
+            }
+            gl.viewport(0, 0, win_w as i32, win_h as i32);
+        }
+
+        fn destroy(&mut self, gl: &Rc<dyn Gl>) {
+            gl.delete_buffers(&[self.vbo]);
+            gl.delete_vertex_arrays(&[self.vao]);
+            gl.delete_program(self.program);
+        }
+    }
+
+    /// Frame overlay descriptor uploaded to its own dedicated texture before the single `present()`.
+    struct OverlayLayer<'a> {
+        rgba: &'a [u8],
+        tex_w: u32,
+        tex_h: u32,
+        dst_x: u32,
+        dst_y: u32,
+    }
+
+    struct PresentFrameInput<'a> {
+        strip_rgba: &'a [u8],
+        win_w: u32,
+        win_h: u32,
+        chrome_h_px: u32,
+        devtools_h_px: u32,
+        devtools_rgba: Option<&'a [u8]>,
+        vscroll: Option<OverlayLayer<'a>>,
+        hscroll: Option<OverlayLayer<'a>>,
+        overlay: Option<OverlayLayer<'a>>,
+        is_new_tab: bool,
+    }
+
+    type DevToolsResultRx = (
+        u64,
+        &'static str,
+        std::sync::mpsc::Receiver<Result<String, String>>,
+    );
+
     /// Safe-Rust GPU presenter combining Servo's `OffscreenRenderingContext` `WebView` FBO
-    /// with a cached GL texture for Helix Chrome UI, composited into `WindowRenderingContext`.
+    /// with dedicated cached GL textures for Helix Chrome strip, DevTools drawer, overlay
+    /// scrollbars, and alpha-blended popups — composited in a SINGLE `present()` per frame.
     struct GpuWindowPresenter {
         window_rc: Rc<WindowRenderingContext>,
         offscreen_rc: Rc<OffscreenRenderingContext>,
         #[cfg(windows)]
         d3d11_ctx: Option<helix_media::D3d11VideoContext>,
         gl: Rc<dyn Gl>,
-        chrome_tex: u32,
         chrome_fbo: u32,
-        chrome_tex_size: (u32, u32),
+        strip_tex: CachedGpuTex,
+        overlay_tex: CachedGpuTex,
+        devtools_tex: CachedGpuTex,
+        vscroll_tex: CachedGpuTex,
+        hscroll_tex: CachedGpuTex,
+        quad: Option<AlphaQuadRenderer>,
         #[cfg(windows)]
         adapter_luid: Option<i64>,
         interop_available: bool,
@@ -117,6 +392,7 @@ mod imp {
             win_h: u32,
             content_w: u32,
             content_h: u32,
+            verbose: bool,
         ) -> Result<Self, String> {
             let dh = window
                 .display_handle()
@@ -147,10 +423,12 @@ mod imp {
                     .map(helix_media::D3d11VideoContext::adapter_luid);
                 let desc = d3d.as_ref().map_or("unknown", |d| d.adapter_description());
                 let interop = helix_media::is_wgl_dx_interop_available() && raw_interop != 0;
-                println!(
-                    "RENDER_BACKEND=gpu-wgl-d3d11 adapter=\"{desc}\" luid={} interop={interop}",
-                    luid.map_or_else(|| String::from("none"), |l| format!("0x{l:x}"))
-                );
+                if verbose {
+                    println!(
+                        "RENDER_BACKEND=gpu-wgl-d3d11 adapter=\"{desc}\" luid={} interop={interop}",
+                        luid.map_or_else(|| String::from("none"), |l| format!("0x{l:x}"))
+                    );
+                }
                 if interop {
                     if crate::media_backend::get_global_broker().is_none() {
                         if let Ok(exe) = std::env::current_exe() {
@@ -186,14 +464,13 @@ mod imp {
             #[cfg(not(windows))]
             let interop_available = false;
 
-            let chrome_tex = gl.gen_textures(1)[0];
             let chrome_fbo = gl.gen_framebuffers(1)[0];
-            gl.bind_texture(gl::TEXTURE_2D, chrome_tex);
-            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST as i32);
-            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST as i32);
-            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, gl::CLAMP_TO_EDGE as i32);
-            gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE as i32);
-            gl.bind_texture(gl::TEXTURE_2D, 0);
+            let strip_tex = CachedGpuTex::new(&gl);
+            let overlay_tex = CachedGpuTex::new(&gl);
+            let devtools_tex = CachedGpuTex::new(&gl);
+            let vscroll_tex = CachedGpuTex::new(&gl);
+            let hscroll_tex = CachedGpuTex::new(&gl);
+            let quad = AlphaQuadRenderer::try_new(&gl, verbose);
 
             Ok(Self {
                 window_rc,
@@ -201,9 +478,13 @@ mod imp {
                 #[cfg(windows)]
                 d3d11_ctx,
                 gl,
-                chrome_tex,
                 chrome_fbo,
-                chrome_tex_size: (0, 0),
+                strip_tex,
+                overlay_tex,
+                devtools_tex,
+                vscroll_tex,
+                hscroll_tex,
+                quad,
                 #[cfg(windows)]
                 adapter_luid,
                 interop_available,
@@ -228,65 +509,45 @@ mod imp {
             }
         }
 
-        fn upload_and_blit_chrome(
-            &mut self,
-            rgba: &[u8],
-            tex_w: u32,
-            tex_h: u32,
-            dst_y_bottom: i32,
-            dst_y_top: i32,
+        fn blit_tex_opaque(
+            &self,
+            tex_id: u32,
+            tex_size: (u32, u32),
+            src_rect: (u32, u32, u32, u32),
+            dst_pos: (u32, u32),
+            win_h: u32,
         ) {
-            if tex_w == 0 || tex_h == 0 || rgba.len() < (tex_w as usize) * (tex_h as usize) * 4 {
+            let (tex_w, tex_h) = tex_size;
+            let (sx, sy, sw, sh) = src_rect;
+            let (dx, dy) = dst_pos;
+            let sx1 = sx.saturating_add(sw).min(tex_w);
+            let sy1 = sy.saturating_add(sh).min(tex_h);
+            if sx >= sx1 || sy >= sy1 {
                 return;
             }
-            self.gl.bind_buffer(gl::PIXEL_UNPACK_BUFFER, 0);
-            self.gl.bind_texture(gl::TEXTURE_2D, self.chrome_tex);
-            if self.chrome_tex_size == (tex_w, tex_h) {
-                self.gl.tex_sub_image_2d(
-                    gl::TEXTURE_2D,
-                    0,
-                    0,
-                    0,
-                    tex_w as i32,
-                    tex_h as i32,
-                    gl::RGBA,
-                    gl::UNSIGNED_BYTE,
-                    rgba,
-                );
-            } else {
-                self.gl.tex_image_2d(
-                    gl::TEXTURE_2D,
-                    0,
-                    gl::RGBA as i32,
-                    tex_w as i32,
-                    tex_h as i32,
-                    0,
-                    gl::RGBA,
-                    gl::UNSIGNED_BYTE,
-                    Some(rgba),
-                );
-                self.chrome_tex_size = (tex_w, tex_h);
-            }
-            self.gl.bind_texture(gl::TEXTURE_2D, 0);
+            let actual_w = sx1 - sx;
+            let actual_h = sy1 - sy;
+            let dst_y_bottom = win_h.saturating_sub(dy.saturating_add(actual_h)) as i32;
+            let dst_y_top = win_h.saturating_sub(dy) as i32;
             self.gl
                 .bind_framebuffer(gl::READ_FRAMEBUFFER, self.chrome_fbo);
             self.gl.framebuffer_texture_2d(
                 gl::READ_FRAMEBUFFER,
                 gl::COLOR_ATTACHMENT0,
                 gl::TEXTURE_2D,
-                self.chrome_tex,
+                tex_id,
                 0,
             );
             self.gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, 0);
-            // Flip Y because rasterize_chrome_rgba is top-down while OpenGL FBO 0 is bottom-up.
+            // Flip Y because tiny-skia is top-down while OpenGL FBO 0 is bottom-up.
             self.gl.blit_framebuffer(
-                0,
-                tex_h as i32,
-                tex_w as i32,
-                0,
-                0,
+                sx as i32,
+                sy1 as i32,
+                sx1 as i32,
+                sy as i32,
+                dx as i32,
                 dst_y_bottom,
-                tex_w as i32,
+                dx.saturating_add(actual_w) as i32,
                 dst_y_top,
                 gl::COLOR_BUFFER_BIT,
                 gl::NEAREST,
@@ -294,17 +555,77 @@ mod imp {
             self.gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
         }
 
-        #[allow(clippy::too_many_arguments)]
-        fn present_frame(
-            &mut self,
-            shell: Option<&mut ServoShell>,
-            chrome_rgba: &[u8],
+        fn draw_overlay_layer(
+            tex: &mut CachedGpuTex,
+            quad: Option<&AlphaQuadRenderer>,
+            gl: &Rc<dyn Gl>,
+            layer: &OverlayLayer<'_>,
             win_w: u32,
             win_h: u32,
-            chrome_h_px: u32,
-            overlay_rect: Option<(u32, u32, u32, u32)>,
-            is_new_tab: bool,
+            chrome_fbo: u32,
         ) {
+            if !tex.upload(gl, layer.rgba, layer.tex_w, layer.tex_h) {
+                return;
+            }
+            if let Some(q) = quad {
+                q.draw_subrect(
+                    gl,
+                    tex.id,
+                    layer.tex_w,
+                    layer.tex_h,
+                    0,
+                    0,
+                    layer.tex_w,
+                    layer.tex_h,
+                    layer.dst_x,
+                    layer.dst_y,
+                    layer.tex_w,
+                    layer.tex_h,
+                    win_w,
+                    win_h,
+                );
+            } else {
+                let dst_y_bottom =
+                    win_h.saturating_sub(layer.dst_y.saturating_add(layer.tex_h)) as i32;
+                let dst_y_top = win_h.saturating_sub(layer.dst_y) as i32;
+                gl.bind_framebuffer(gl::READ_FRAMEBUFFER, chrome_fbo);
+                gl.framebuffer_texture_2d(
+                    gl::READ_FRAMEBUFFER,
+                    gl::COLOR_ATTACHMENT0,
+                    gl::TEXTURE_2D,
+                    tex.id,
+                    0,
+                );
+                gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, 0);
+                gl.blit_framebuffer(
+                    0,
+                    layer.tex_h as i32,
+                    layer.tex_w as i32,
+                    0,
+                    layer.dst_x as i32,
+                    dst_y_bottom,
+                    layer.dst_x.saturating_add(layer.tex_w) as i32,
+                    dst_y_top,
+                    gl::COLOR_BUFFER_BIT,
+                    gl::NEAREST,
+                );
+                gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
+            }
+        }
+
+        fn present_frame(&mut self, shell: Option<&mut ServoShell>, input: PresentFrameInput<'_>) {
+            let PresentFrameInput {
+                strip_rgba,
+                win_w,
+                win_h,
+                chrome_h_px,
+                devtools_h_px,
+                devtools_rgba,
+                vscroll,
+                hscroll,
+                overlay,
+                is_new_tab,
+            } = input;
             if let Some(sh) = shell {
                 if !is_new_tab {
                     let _ = sh.paint_active_only();
@@ -312,17 +633,20 @@ mod imp {
             }
             let _ = self.window_rc.make_current();
             self.window_rc.prepare_for_rendering();
-            self.gl.clear_color(0.08, 0.09, 0.11, 1.0);
+            self.gl.clear_color(0.08, 0.08, 0.11, 1.0);
             self.gl.clear(gl::COLOR_BUFFER_BIT);
 
-            let content_h = win_h.saturating_sub(chrome_h_px);
+            let content_h = win_h
+                .saturating_sub(chrome_h_px)
+                .saturating_sub(devtools_h_px);
             if !is_new_tab && content_h > 0 {
                 if let Some(cb) = self.offscreen_rc.render_to_parent_callback() {
                     let glow_gl = self.window_rc.glow_gl_api();
+                    // Position webview strictly ABOVE the docked DevTools drawer so content is never stretched.
                     cb(
                         &glow_gl,
                         euclid::default::Rect::new(
-                            euclid::Point2D::new(0, 0),
+                            euclid::Point2D::new(0, devtools_h_px as i32),
                             euclid::Size2D::new(win_w as i32, content_h as i32),
                         ),
                     );
@@ -330,101 +654,84 @@ mod imp {
             }
 
             if is_new_tab {
-                self.upload_and_blit_chrome(chrome_rgba, win_w, win_h, 0, win_h as i32);
-            } else if let Some((ox, oy, ow, oh)) = overlay_rect {
-                // Upload full chrome surface once and blit both the top chrome strip
-                // and the open Shields popover panel over the rendered web content.
-                self.upload_chrome_texture(chrome_rgba, win_w, win_h);
-                let strip_h = chrome_h_px.min(win_h);
-                if strip_h > 0 {
-                    self.blit_chrome_subrect(win_w, win_h, 0, 0, win_w, strip_h);
-                }
-                if ow > 0 && oh > 0 {
-                    self.blit_chrome_subrect(win_w, win_h, ox, oy, ow, oh);
+                if self.strip_tex.upload(&self.gl, strip_rgba, win_w, win_h) {
+                    self.blit_tex_opaque(
+                        self.strip_tex.id,
+                        (win_w, win_h),
+                        (0, 0, win_w, win_h),
+                        (0, 0),
+                        win_h,
+                    );
                 }
             } else {
                 let strip_h = chrome_h_px.min(win_h);
-                let strip_bytes = (win_w as usize) * (strip_h as usize) * 4;
-                if strip_h > 0 && chrome_rgba.len() >= strip_bytes {
-                    self.upload_and_blit_chrome(
-                        &chrome_rgba[..strip_bytes],
-                        win_w,
-                        strip_h,
-                        content_h as i32,
-                        win_h as i32,
+                if strip_h > 0 && self.strip_tex.upload(&self.gl, strip_rgba, win_w, strip_h) {
+                    self.blit_tex_opaque(
+                        self.strip_tex.id,
+                        (win_w, strip_h),
+                        (0, 0, win_w, strip_h),
+                        (0, 0),
+                        win_h,
                     );
                 }
             }
+
+            if !is_new_tab {
+                if let Some(dt_rgba) = devtools_rgba {
+                    if devtools_h_px > 0
+                        && self
+                            .devtools_tex
+                            .upload(&self.gl, dt_rgba, win_w, devtools_h_px)
+                    {
+                        let dy = win_h.saturating_sub(devtools_h_px);
+                        self.blit_tex_opaque(
+                            self.devtools_tex.id,
+                            (win_w, devtools_h_px),
+                            (0, 0, win_w, devtools_h_px),
+                            (0, dy),
+                            win_h,
+                        );
+                    }
+                }
+                if let Some(ref vs) = vscroll {
+                    Self::draw_overlay_layer(
+                        &mut self.vscroll_tex,
+                        self.quad.as_ref(),
+                        &self.gl,
+                        vs,
+                        win_w,
+                        win_h,
+                        self.chrome_fbo,
+                    );
+                }
+                if let Some(ref hs) = hscroll {
+                    Self::draw_overlay_layer(
+                        &mut self.hscroll_tex,
+                        self.quad.as_ref(),
+                        &self.gl,
+                        hs,
+                        win_w,
+                        win_h,
+                        self.chrome_fbo,
+                    );
+                }
+            }
+
+            // Floating overlays (popovers, Shields panel, menus, tooltips) composite last with alpha blend.
+            if let Some(ref ov) = overlay {
+                Self::draw_overlay_layer(
+                    &mut self.overlay_tex,
+                    self.quad.as_ref(),
+                    &self.gl,
+                    ov,
+                    win_w,
+                    win_h,
+                    self.chrome_fbo,
+                );
+            }
+
+            // EXACTLY ONE swap per frame!
             self.window_rc.present();
-        }
-
-        fn upload_chrome_texture(&mut self, rgba: &[u8], tex_w: u32, tex_h: u32) {
-            if tex_w == 0 || tex_h == 0 || rgba.len() < (tex_w as usize) * (tex_h as usize) * 4 {
-                return;
-            }
-            self.gl.bind_buffer(gl::PIXEL_UNPACK_BUFFER, 0);
-            self.gl.bind_texture(gl::TEXTURE_2D, self.chrome_tex);
-            if self.chrome_tex_size == (tex_w, tex_h) {
-                self.gl.tex_sub_image_2d(
-                    gl::TEXTURE_2D,
-                    0,
-                    0,
-                    0,
-                    tex_w as i32,
-                    tex_h as i32,
-                    gl::RGBA,
-                    gl::UNSIGNED_BYTE,
-                    rgba,
-                );
-            } else {
-                self.gl.tex_image_2d(
-                    gl::TEXTURE_2D,
-                    0,
-                    gl::RGBA as i32,
-                    tex_w as i32,
-                    tex_h as i32,
-                    0,
-                    gl::RGBA,
-                    gl::UNSIGNED_BYTE,
-                    Some(rgba),
-                );
-                self.chrome_tex_size = (tex_w, tex_h);
-            }
-            self.gl.bind_texture(gl::TEXTURE_2D, 0);
-        }
-
-        fn blit_chrome_subrect(&self, tex_w: u32, tex_h: u32, sx: u32, sy: u32, sw: u32, sh: u32) {
-            let sx1 = sx.saturating_add(sw).min(tex_w);
-            let sy1 = sy.saturating_add(sh).min(tex_h);
-            if sx >= sx1 || sy >= sy1 {
-                return;
-            }
-            let dst_y_bottom = tex_h.saturating_sub(sy1) as i32;
-            let dst_y_top = tex_h.saturating_sub(sy) as i32;
-            self.gl
-                .bind_framebuffer(gl::READ_FRAMEBUFFER, self.chrome_fbo);
-            self.gl.framebuffer_texture_2d(
-                gl::READ_FRAMEBUFFER,
-                gl::COLOR_ATTACHMENT0,
-                gl::TEXTURE_2D,
-                self.chrome_tex,
-                0,
-            );
-            self.gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, 0);
-            // Flip Y because rasterize_chrome_rgba is top-down while OpenGL FBO 0 is bottom-up.
-            self.gl.blit_framebuffer(
-                sx as i32,
-                sy1 as i32,
-                sx1 as i32,
-                sy as i32,
-                sx as i32,
-                dst_y_bottom,
-                sx1 as i32,
-                dst_y_top,
-                gl::COLOR_BUFFER_BIT,
-                gl::NEAREST,
-            );
-            self.gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
         }
 
         fn read_screenshot(&self, w: u32, h: u32) -> Option<(u32, u32, Vec<u8>)> {
@@ -454,8 +761,17 @@ mod imp {
     impl Drop for GpuWindowPresenter {
         fn drop(&mut self) {
             let _ = self.window_rc.make_current();
+            if let Some(ref mut quad) = self.quad {
+                quad.destroy(&self.gl);
+            }
             self.gl.delete_framebuffers(&[self.chrome_fbo]);
-            self.gl.delete_textures(&[self.chrome_tex]);
+            self.gl.delete_textures(&[
+                self.strip_tex.id,
+                self.overlay_tex.id,
+                self.devtools_tex.id,
+                self.vscroll_tex.id,
+                self.hscroll_tex.id,
+            ]);
         }
     }
 
@@ -507,10 +823,15 @@ mod imp {
         scrollbar_dirty: bool,
         last_scrollbar_poll: Instant,
         devtools: DevToolsState,
-        devtools_rx: Option<(u64, &'static str, std::sync::mpsc::Receiver<Result<String, String>>)>,
+        devtools_rx: Option<DevToolsResultRx>,
         downloads: DownloadManager,
         pre_fullscreen_maximized: bool,
         scrollbar_strip_buf: Vec<u8>,
+        hscroll_strip_buf: Vec<u8>,
+        devtools_full_buf: Vec<u8>,
+        devtools_strip_buf: Vec<u8>,
+        overlay_crop_buf: Vec<u8>,
+        last_memory_saver_check: Instant,
     }
 
     impl HelixServoWindowApp {
@@ -581,7 +902,10 @@ mod imp {
                     let (w, _) = self.dimensions();
                     let lay = self.chrome.layout(w);
                     win.set_ime_cursor_area(
-                        LogicalPosition::new(f64::from(lay.address_bar.x + 36.0), f64::from(lay.address_bar.y + lay.address_bar.h)),
+                        LogicalPosition::new(
+                            f64::from(lay.address_bar.x + 36.0),
+                            f64::from(lay.address_bar.y + lay.address_bar.h),
+                        ),
                         LogicalSize::new(12.0, 20.0),
                     );
                 }
@@ -592,7 +916,11 @@ mod imp {
             let mut need_redraw = false;
             for act in actions {
                 match act {
-                    ImeAction::ChromePreeditUpdate { target, text, cursor } => {
+                    ImeAction::ChromePreeditUpdate {
+                        target,
+                        text,
+                        cursor,
+                    } => {
                         match target {
                             ImeFocusKind::AddressBar => {
                                 self.chrome.address_preedit = Some(text);
@@ -683,10 +1011,8 @@ mod imp {
                 return;
             }
             if next {
-                self.pre_fullscreen_maximized = self
-                    .window
-                    .as_ref()
-                    .is_some_and(|w| w.is_maximized());
+                self.pre_fullscreen_maximized =
+                    self.window.as_ref().is_some_and(|w| w.is_maximized());
                 self.chrome.is_fullscreen = true;
                 self.chrome.overlay = ActiveOverlay::None;
                 self.chrome.address_focused = false;
@@ -740,7 +1066,8 @@ mod imp {
                 }
                 DevToolsAction::RefreshDom { tab_id } => {
                     if let Some(ref shell) = self.shell {
-                        if let Some(rx) = shell.evaluate_js_async(DevToolsState::build_snapshot_js())
+                        if let Some(rx) =
+                            shell.evaluate_js_async(DevToolsState::build_snapshot_js())
                         {
                             self.devtools_rx = Some((tab_id, "snapshot", rx));
                         }
@@ -1469,6 +1796,9 @@ mod imp {
                         }
                     }
                     let opened = self.devtools.toggle();
+                    if let Some(ref shell) = self.shell {
+                        shell.set_devtools_network_capture(opened);
+                    }
                     if opened {
                         self.focus = FocusTarget::BrowserChrome;
                         self.devtools.focused_input = DevToolsInputFocus::Console;
@@ -1624,10 +1954,25 @@ mod imp {
             };
 
             let devtools_h_px = self.devtools_height_phys(sz.height);
-            if self.gpu_presenter.is_some() {
-                if devtools_h_px > 0 && !self.chrome.is_new_tab {
+            if let Some(ref mut gpu) = self.gpu_presenter {
+                #[cfg(windows)]
+                if !gpu.check_device_ok()
+                    && (self.config.verbose || std::env::var_os("HELIX_LOG").is_some())
+                {
+                    eprintln!("RENDER_GPU_DEVICE_REMOVED: detected device loss during present");
+                }
+                let content_h_px = sz
+                    .height
+                    .saturating_sub(chrome_h_px)
+                    .saturating_sub(devtools_h_px);
+                let dt_rgba = if !self.chrome.is_new_tab && devtools_h_px > 0 {
+                    let full_len = (sz.width as usize)
+                        .saturating_mul(sz.height as usize)
+                        .saturating_mul(4);
+                    self.devtools_full_buf.clear();
+                    self.devtools_full_buf.resize(full_len, 0);
                     self.devtools.paint(
-                        &mut self.frame,
+                        &mut self.devtools_full_buf,
                         sz.width,
                         sz.height,
                         scale,
@@ -1638,89 +1983,146 @@ mod imp {
                             self.chrome.height
                         },
                     );
-                }
-            }
-            if let Some(ref mut gpu) = self.gpu_presenter {
-                #[cfg(windows)]
-                if !gpu.check_device_ok() {
-                    eprintln!("RENDER_GPU_DEVICE_REMOVED: detected device loss during present");
-                }
-                let content_h_px = sz
-                    .height
-                    .saturating_sub(chrome_h_px)
-                    .saturating_sub(devtools_h_px);
+                    let dy = sz.height.saturating_sub(devtools_h_px);
+                    let start = (dy as usize)
+                        .saturating_mul(sz.width as usize)
+                        .saturating_mul(4);
+                    let len = (devtools_h_px as usize)
+                        .saturating_mul(sz.width as usize)
+                        .saturating_mul(4);
+                    if start + len <= self.devtools_full_buf.len() {
+                        self.devtools_strip_buf.clear();
+                        self.devtools_strip_buf
+                            .extend_from_slice(&self.devtools_full_buf[start..start + len]);
+                        Some(self.devtools_strip_buf.as_slice())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
+                let vscroll_layer = if !self.chrome.is_new_tab
+                    && content_h_px > 0
+                    && self.scrollbar.is_visible(ScrollbarAxis::Vertical)
+                {
+                    let sw = ((STRIP_RESERVE_CSS * scale).ceil().max(1.0) as u32).min(sz.width);
+                    let buf_len = (sw as usize)
+                        .saturating_mul(content_h_px as usize)
+                        .saturating_mul(4);
+                    self.scrollbar_strip_buf.clear();
+                    self.scrollbar_strip_buf.resize(buf_len, 0);
+                    if self.scrollbar.paint_vertical_strip(
+                        &mut self.scrollbar_strip_buf,
+                        sw,
+                        content_h_px,
+                        scale,
+                        self.chrome.light,
+                    ) {
+                        Some(OverlayLayer {
+                            rgba: &self.scrollbar_strip_buf,
+                            tex_w: sw,
+                            tex_h: content_h_px,
+                            dst_x: sz.width.saturating_sub(sw),
+                            dst_y: chrome_h_px,
+                        })
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
+                let hscroll_layer = if !self.chrome.is_new_tab
+                    && content_h_px > 0
+                    && self.scrollbar.is_visible(ScrollbarAxis::Horizontal)
+                {
+                    let sh = ((STRIP_RESERVE_CSS * scale).ceil().max(1.0) as u32).min(content_h_px);
+                    let buf_len = (sz.width as usize)
+                        .saturating_mul(sh as usize)
+                        .saturating_mul(4);
+                    self.hscroll_strip_buf.clear();
+                    self.hscroll_strip_buf.resize(buf_len, 0);
+                    if self.scrollbar.paint_horizontal_strip(
+                        &mut self.hscroll_strip_buf,
+                        sz.width,
+                        sh,
+                        scale,
+                        self.chrome.light,
+                    ) {
+                        Some(OverlayLayer {
+                            rgba: &self.hscroll_strip_buf,
+                            tex_w: sz.width,
+                            tex_h: sh,
+                            dst_x: 0,
+                            dst_y: chrome_h_px.saturating_add(content_h_px.saturating_sub(sh)),
+                        })
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
+                let overlay_layer = if self.chrome.is_new_tab {
+                    None
+                } else {
+                    overlay_rect.and_then(|(ox, oy, ow, oh)| {
+                        if ow == 0 || oh == 0 {
+                            return None;
+                        }
+                        let row_bytes = (ow as usize).saturating_mul(4);
+                        let stride = (sz.width as usize).saturating_mul(4);
+                        let col_off = (ox as usize).saturating_mul(4);
+                        self.overlay_crop_buf.clear();
+                        self.overlay_crop_buf
+                            .reserve(row_bytes.saturating_mul(oh as usize));
+                        for row in oy..oy.saturating_add(oh).min(sz.height) {
+                            let start = (row as usize).saturating_mul(stride) + col_off;
+                            let end = start + row_bytes;
+                            if end <= self.frame.len() {
+                                self.overlay_crop_buf
+                                    .extend_from_slice(&self.frame[start..end]);
+                            }
+                        }
+                        if self.overlay_crop_buf.len() == row_bytes.saturating_mul(oh as usize) {
+                            Some(OverlayLayer {
+                                rgba: self.overlay_crop_buf.as_slice(),
+                                tex_w: ow,
+                                tex_h: oh,
+                                dst_x: ox,
+                                dst_y: oy,
+                            })
+                        } else {
+                            None
+                        }
+                    })
+                };
+
+                let strip_slice = if self.chrome.is_new_tab {
+                    &self.frame[..]
+                } else {
+                    let strip_bytes = (sz.width as usize)
+                        .saturating_mul(chrome_h_px.min(sz.height) as usize)
+                        .saturating_mul(4);
+                    &self.frame[..strip_bytes.min(self.frame.len())]
+                };
+
                 gpu.present_frame(
                     self.shell.as_mut(),
-                    &self.frame,
-                    sz.width,
-                    sz.height,
-                    chrome_h_px,
-                    overlay_rect,
-                    self.chrome.is_new_tab,
+                    PresentFrameInput {
+                        strip_rgba: strip_slice,
+                        win_w: sz.width,
+                        win_h: sz.height,
+                        chrome_h_px,
+                        devtools_h_px,
+                        devtools_rgba: dt_rgba,
+                        vscroll: vscroll_layer,
+                        hscroll: hscroll_layer,
+                        overlay: overlay_layer,
+                        is_new_tab: self.chrome.is_new_tab,
+                    },
                 );
-                if !self.chrome.is_new_tab && (devtools_h_px > 0 || self.scrollbar.is_visible(ScrollbarAxis::Vertical) || self.scrollbar.is_visible(ScrollbarAxis::Horizontal)) {
-                    let _ = gpu.window_rc.make_current();
-                    if devtools_h_px > 0 {
-                        let dy = sz.height.saturating_sub(devtools_h_px);
-                        gpu.upload_chrome_texture(&self.frame, sz.width, sz.height);
-                        gpu.blit_chrome_subrect(sz.width, sz.height, 0, dy, sz.width, devtools_h_px);
-                    }
-                    if content_h_px > 0 && self.scrollbar.is_visible(ScrollbarAxis::Vertical) {
-                        let sw = (STRIP_RESERVE_CSS * scale).ceil().max(1.0) as u32;
-                        let sw = sw.min(sz.width);
-                        let buf_len = (sw as usize) * (content_h_px as usize) * 4;
-                        self.scrollbar_strip_buf.clear();
-                        self.scrollbar_strip_buf.resize(buf_len, 0);
-                        self.scrollbar.paint_vertical_strip(
-                            &mut self.scrollbar_strip_buf,
-                            sw,
-                            content_h_px,
-                            scale,
-                            self.chrome.light,
-                        );
-                        let sx = sz.width.saturating_sub(sw);
-                        let y_top = sz.height.saturating_sub(chrome_h_px) as i32;
-                        let y_bot = devtools_h_px as i32;
-                        gpu.gl.bind_buffer(gl::PIXEL_UNPACK_BUFFER, 0);
-                        gpu.gl.bind_texture(gl::TEXTURE_2D, gpu.chrome_tex);
-                        gpu.gl.tex_image_2d(
-                            gl::TEXTURE_2D,
-                            0,
-                            gl::RGBA as i32,
-                            sw as i32,
-                            content_h_px as i32,
-                            0,
-                            gl::RGBA,
-                            gl::UNSIGNED_BYTE,
-                            Some(&self.scrollbar_strip_buf),
-                        );
-                        gpu.chrome_tex_size = (sw, content_h_px);
-                        gpu.gl.bind_texture(gl::TEXTURE_2D, 0);
-                        gpu.gl.bind_framebuffer(gl::READ_FRAMEBUFFER, gpu.chrome_fbo);
-                        gpu.gl.framebuffer_texture_2d(
-                            gl::READ_FRAMEBUFFER,
-                            gl::COLOR_ATTACHMENT0,
-                            gl::TEXTURE_2D,
-                            gpu.chrome_tex,
-                            0,
-                        );
-                        gpu.gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, 0);
-                        gpu.gl.blit_framebuffer(
-                            0,
-                            content_h_px as i32,
-                            sw as i32,
-                            0,
-                            sx as i32,
-                            y_bot,
-                            sz.width as i32,
-                            y_top,
-                            gl::COLOR_BUFFER_BIT,
-                            gl::NEAREST,
-                        );
-                        gpu.gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
-                    }
-                    gpu.window_rc.present();
-                }
                 if let Some(ref mut shell) = self.shell {
                     shell.record_gpu_frame_presented();
                 }
@@ -1904,14 +2306,18 @@ mod imp {
 
             // Try native GPU presentation (`surfman::wgl` + `D3D11`) unless CPU mode requested.
             let mut gpu_opt = None;
+            let verbose_log = self.config.verbose || std::env::var_os("HELIX_LOG").is_some();
             if self.config.rendering_mode == RenderingMode::GpuNativeWindow {
-                match GpuWindowPresenter::try_new(&window, sz.width, sz.height, cw, ch) {
+                match GpuWindowPresenter::try_new(&window, sz.width, sz.height, cw, ch, verbose_log)
+                {
                     Ok(gpu) => gpu_opt = Some(gpu),
                     Err(err) => {
-                        println!("RENDER_BACKEND=cpu-software-fallback reason={err}");
+                        if verbose_log {
+                            println!("RENDER_BACKEND=cpu-software-fallback reason={err}");
+                        }
                     }
                 }
-            } else {
+            } else if verbose_log {
                 println!("RENDER_BACKEND=cpu-software reason=explicit");
             }
 
@@ -1997,9 +2403,13 @@ mod imp {
         fn user_event(&mut self, event_loop: &ActiveEventLoop, event: ShellWakeEvent) {
             match event {
                 ShellWakeEvent::EngineReady => {
-                    self.process_shell_events();
-                    if let Some(ref w) = self.window {
-                        w.request_redraw();
+                    let changed = self.process_shell_events();
+                    let dirty = !self.chrome.is_new_tab
+                        && self.shell.as_ref().is_some_and(ServoShell::has_dirty_frame);
+                    if changed || dirty {
+                        if let Some(ref w) = self.window {
+                            w.request_redraw();
+                        }
                     }
                 }
                 ShellWakeEvent::AutoClose => {
@@ -2019,7 +2429,12 @@ mod imp {
             event: WindowEvent,
         ) {
             match event {
-                WindowEvent::CloseRequested => event_loop.exit(),
+                WindowEvent::CloseRequested => {
+                    self.process_shell_events();
+                    self.composite_and_present();
+                    self.save_screenshot_if_requested();
+                    event_loop.exit();
+                }
                 WindowEvent::ThemeChanged(theme) => {
                     self.system_light = theme == winit::window::Theme::Light;
                     self.appearance();
@@ -2031,6 +2446,7 @@ mod imp {
                     self.reset_focus();
                 }
                 WindowEvent::Resized(_) => {
+                    self.scrollbar_dirty = true;
                     self.chrome.is_maximized =
                         self.window.as_ref().is_some_and(|w| w.is_maximized());
                     self.timing("resize");
@@ -2079,7 +2495,8 @@ mod imp {
                     let content_h_css = (win_sz
                         .1
                         .saturating_sub(self.chrome_height_phys())
-                        .saturating_sub(devtools_h_px)) as f32
+                        .saturating_sub(devtools_h_px))
+                        as f32
                         / scale as f32;
                     if !self.chrome.is_new_tab && content_h_css > 0.0 {
                         let local_y_css =
@@ -2183,9 +2600,9 @@ mod imp {
                         && button == winit::event::MouseButton::Left
                         && self.devtools.open
                     {
-                        if let Some(act) =
-                            self.devtools
-                                .handle_click(win_w_css, win_h_css, chrome_css, px_css, py_css)
+                        if let Some(act) = self
+                            .devtools
+                            .handle_click(win_w_css, win_h_css, chrome_css, px_css, py_css)
                         {
                             self.focus = FocusTarget::BrowserChrome;
                             self.chrome.address_focused = false;
@@ -2201,7 +2618,8 @@ mod imp {
                     let content_h_css = (win_sz
                         .1
                         .saturating_sub(self.chrome_height_phys())
-                        .saturating_sub(devtools_h_px)) as f32
+                        .saturating_sub(devtools_h_px))
+                        as f32
                         / scale as f32;
                     if state == ElementState::Pressed
                         && button == winit::event::MouseButton::Left
@@ -2212,13 +2630,16 @@ mod imp {
                         let local_y_css = ((self.cursor_phys.1
                             - f64::from(self.chrome_height_phys()))
                             / scale) as f32;
-                        if self.scrollbar.hit_test_physical(
-                            win_sz.0,
-                            (content_h_css * scale as f32).round() as u32,
-                            self.cursor_phys.0,
-                            self.cursor_phys.1 - f64::from(self.chrome_height_phys()),
-                            scale,
-                        ).is_some()
+                        if self
+                            .scrollbar
+                            .hit_test_physical(
+                                win_sz.0,
+                                (content_h_css * scale as f32).round() as u32,
+                                self.cursor_phys.0,
+                                self.cursor_phys.1 - f64::from(self.chrome_height_phys()),
+                                scale,
+                            )
+                            .is_some()
                         {
                             if let Some((tx, ty)) = self.scrollbar.on_pointer_down(
                                 win_w_css,
@@ -2360,8 +2781,7 @@ mod imp {
                                 return;
                             }
                             if let Some(act) =
-                                self.devtools
-                                    .handle_key(&key, event.text.as_deref(), mods)
+                                self.devtools.handle_key(&key, event.text.as_deref(), mods)
                             {
                                 self.dispatch_devtools_action(event_loop, act);
                                 return;
@@ -2390,7 +2810,9 @@ mod imp {
                             KeyTextDecision::Suppress => return,
                             KeyTextDecision::ForwardText(txt) => {
                                 let target = self.current_ime_focus();
-                                self.apply_ime_actions_no_loop(vec![if target == ImeFocusKind::WebContent {
+                                self.apply_ime_actions_no_loop(vec![if target
+                                    == ImeFocusKind::WebContent
+                                {
                                     ImeAction::ServoCommit(txt)
                                 } else {
                                     ImeAction::ChromeCommit { target, text: txt }
@@ -2431,19 +2853,29 @@ mod imp {
                             }
                             KeyRoute::WebContent => {
                                 if let Some(ref shell) = self.shell {
-                                    if let Some(txt) = event
-                                        .text
-                                        .as_deref()
-                                        .filter(|s| {
-                                            !s.is_empty()
-                                                && !mods.ctrl
-                                                && !mods.alt
-                                                && !mods.logo
-                                                && s.chars().any(|c| !c.is_ascii() && !c.is_control())
-                                        })
-                                    {
+                                    if let Some(txt) = event.text.as_deref().filter(|s| {
+                                        !s.is_empty()
+                                            && !mods.ctrl
+                                            && !mods.alt
+                                            && !mods.logo
+                                            && s.chars().any(|c| !c.is_ascii() && !c.is_control())
+                                    }) {
                                         shell.forward_ime_commit(txt.to_owned());
                                     } else {
+                                        if matches!(
+                                            &event.logical_key,
+                                            Key::Named(
+                                                NamedKey::PageUp
+                                                    | NamedKey::PageDown
+                                                    | NamedKey::Home
+                                                    | NamedKey::End
+                                                    | NamedKey::ArrowUp
+                                                    | NamedKey::ArrowDown
+                                                    | NamedKey::Space
+                                            )
+                                        ) {
+                                            self.scrollbar_dirty = true;
+                                        }
                                         shell.forward_key(
                                             &event.logical_key,
                                             event.state,
@@ -2493,17 +2925,26 @@ mod imp {
                 self.downloads.sync_to_store(&mut self.profile.downloads);
                 want_redraw = true;
             }
-            if let Some(Ok(json)) = self.scrollbar_rx.as_ref().and_then(|rx| rx.try_recv().ok()).map(Ok::<String, ()>) {
+            if let Some(Ok(json)) = self
+                .scrollbar_rx
+                .as_ref()
+                .and_then(|rx| rx.try_recv().ok())
+                .map(Ok::<String, ()>)
+            {
                 if let Some(metrics) = ScrollbarMetrics::from_json(&json) {
-                    self.scrollbar.update_metrics(metrics);
-                    want_redraw = true;
+                    // Only redraw when scroll geometry actually changed (eliminates idle redraws).
+                    if self.scrollbar.update_metrics(metrics) {
+                        want_redraw = true;
+                    }
                 }
                 self.scrollbar_rx = None;
             }
+            // Event-driven scrollbar metrics query ONLY after real scroll/resize/load/tab events
+            // (debounced to >= 60ms during continuous wheel/drag; ZERO polling when idle!).
             if !self.chrome.is_new_tab
                 && self.scrollbar_rx.is_none()
-                && (self.scrollbar_dirty
-                    || self.last_scrollbar_poll.elapsed() >= Duration::from_millis(250))
+                && self.scrollbar_dirty
+                && self.last_scrollbar_poll.elapsed() >= Duration::from_millis(60)
             {
                 if let Some(ref shell) = self.shell {
                     self.scrollbar_rx = shell.query_scrollbar_metrics();
@@ -2536,33 +2977,109 @@ mod imp {
                 self.find_rx = None;
                 want_redraw = true;
             }
-            if self.chrome.hovered.is_some()
-                && !self.chrome.tooltip
-                && self.hover_start.elapsed()
-                    >= Duration::from_millis(crate::chrome::TOOLTIP_DELAY_MS)
-            {
-                self.chrome.tooltip = true;
-                want_redraw = true;
+            let mut next_deadline: Option<Duration> = None;
+            let mut schedule = |d: Duration| {
+                next_deadline = Some(match next_deadline {
+                    Some(prev) => prev.min(d),
+                    None => d,
+                });
+            };
+            if self.chrome.hovered.is_some() && !self.chrome.tooltip {
+                let target = Duration::from_millis(crate::chrome::TOOLTIP_DELAY_MS);
+                let elapsed = self.hover_start.elapsed();
+                if elapsed >= target {
+                    self.chrome.tooltip = true;
+                    want_redraw = true;
+                } else {
+                    schedule(target.saturating_sub(elapsed));
+                }
             }
             want_redraw |= !self.chrome.is_new_tab
                 && self.shell.as_ref().is_some_and(ServoShell::has_dirty_frame);
+
+            // Check active GPU video frames ONLY while at least one video pool is live.
+            let mut active_media = false;
             if self.gpu_presenter.is_some() {
                 if let Some(broker) = crate::media_backend::get_global_broker() {
-                    let ready = broker.gpu_registry().snapshot().gpu_frames_ready;
-                    if ready != self.last_gpu_frames_ready {
-                        self.last_gpu_frames_ready = ready;
+                    let snap = broker.gpu_registry().snapshot();
+                    if snap.active_pools > 0 {
+                        active_media = true;
+                    }
+                    if snap.gpu_frames_ready != self.last_gpu_frames_ready {
+                        self.last_gpu_frames_ready = snap.gpu_frames_ready;
                         want_redraw = true;
                     }
                 }
             }
+            if active_media
+                || self
+                    .shell
+                    .as_ref()
+                    .is_some_and(ServoShell::has_active_animations)
+            {
+                schedule(Duration::from_millis(16));
+            }
+            if self.scrollbar_dirty {
+                let elapsed = self.last_scrollbar_poll.elapsed();
+                let wait = Duration::from_millis(60).saturating_sub(elapsed);
+                schedule(wait.max(Duration::from_millis(16)));
+            }
+            if self.downloads.active_worker_count() > 0 {
+                schedule(Duration::from_millis(100));
+            }
+
+            // Periodic Brave-style Memory Saver sweep (every 15s when background tabs are live).
+            let has_bg = self
+                .shell
+                .as_ref()
+                .is_some_and(ServoShell::has_background_live_tabs);
+            if has_bg && self.profile.settings.memory_saver_enabled {
+                if self.last_memory_saver_check.elapsed() >= Duration::from_secs(15) {
+                    self.last_memory_saver_check = Instant::now();
+                    if let Some(ref mut shell) = self.shell {
+                        let priv_bytes = {
+                            let b_pid = helix_sandbox::current_pid();
+                            let mut total = helix_sandbox::query_process_memory_detailed(b_pid)
+                                .map_or(0, |m| m.private_bytes);
+                            for cpid in helix_sandbox::enumerate_child_pids(b_pid) {
+                                total = total.saturating_add(
+                                    helix_sandbox::query_process_memory_detailed(cpid)
+                                        .map_or(0, |m| m.private_bytes),
+                                );
+                            }
+                            total
+                        };
+                        let threshold = self
+                            .profile
+                            .settings
+                            .memory_saver_threshold_mb
+                            .saturating_mul(1024 * 1024);
+                        if shell.maybe_discard_idle_tabs(
+                            true,
+                            self.profile.settings.memory_saver_idle_secs,
+                            threshold,
+                            priv_bytes,
+                        ) > 0
+                        {
+                            shell.tabs.sync_chrome(&mut self.chrome);
+                            want_redraw = true;
+                        }
+                    }
+                }
+                schedule(Duration::from_secs(15));
+            }
+
             if want_redraw {
                 if let Some(ref w) = self.window {
                     w.request_redraw();
                 }
             }
-            event_loop.set_control_flow(ControlFlow::WaitUntil(
-                Instant::now() + Duration::from_millis(16),
-            ));
+            // True event-driven sleep when idle (CPU idle < 1–2%).
+            if let Some(dur) = next_deadline {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + dur));
+            } else {
+                event_loop.set_control_flow(ControlFlow::Wait);
+            }
         }
     }
 
@@ -2583,7 +3100,8 @@ mod imp {
         let default_dl_dir = std::env::var_os("USERPROFILE")
             .map(PathBuf::from)
             .map_or_else(std::env::temp_dir, |h| h.join("Downloads"));
-        let mut downloads = DownloadManager::new(profile_dir, default_dl_dir, config.private_browsing);
+        let mut downloads =
+            DownloadManager::new(profile_dir, default_dl_dir, config.private_browsing);
         let _ = downloads.load_from_profile_dir();
         let mut app = HelixServoWindowApp {
             config: config.clone(),
@@ -2631,6 +3149,11 @@ mod imp {
             downloads,
             pre_fullscreen_maximized: false,
             scrollbar_strip_buf: Vec::new(),
+            hscroll_strip_buf: Vec::new(),
+            devtools_full_buf: Vec::new(),
+            devtools_strip_buf: Vec::new(),
+            overlay_crop_buf: Vec::new(),
+            last_memory_saver_check: Instant::now(),
         };
 
         event_loop

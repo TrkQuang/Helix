@@ -297,7 +297,7 @@ impl Panel {
                     if d.state == crate::DownloadState::Completed {
                         self.add(
                             Icon::Folder,
-                            &format!("Reveal: {}", d.filename),
+                            format!("Reveal: {}", d.filename),
                             "Explorer",
                             Some(DownloadReveal(d.id)),
                         );

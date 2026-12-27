@@ -337,11 +337,7 @@ impl BrowserChromeState {
                 format!("{}{pre}", self.find_query)
             };
             c.text(
-                if empty {
-                    "Find in page"
-                } else {
-                    &display_find
-                },
+                if empty { "Find in page" } else { &display_find },
                 UiRect::new(46., y, w - 232., r.h),
                 BODY_TEXT,
                 REGULAR,
@@ -350,7 +346,10 @@ impl BrowserChromeState {
             if !pre.is_empty() {
                 let base_w = measure(&self.find_query, BODY_TEXT, REGULAR);
                 let pre_w = measure(pre, BODY_TEXT, REGULAR).max(2.0);
-                c.rect(UiRect::new(46. + base_w, y + r.h - 7., pre_w, 1.5), p.accent);
+                c.rect(
+                    UiRect::new(46. + base_w, y + r.h - 7., pre_w, 1.5),
+                    p.accent,
+                );
             }
             c.text(
                 &self.find_status,
@@ -388,6 +387,7 @@ impl BrowserChromeState {
             ph
         };
         out.resize(pw as usize * bh as usize * 4, 0);
+        out.fill(0);
         if pw == 0 || bh == 0 {
             return;
         }

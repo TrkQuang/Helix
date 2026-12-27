@@ -117,7 +117,10 @@ impl HelixServoWindowApp {
                             .arg(self.profile.profile_dir.join(name));
                     }
                     if let Err(e) = child.spawn() {
-                        eprintln!("Window launch failed: {e}");
+                        if self.config.verbose || std::env::var_os("HELIX_LOG").is_some() {
+                            eprintln!("Window launch failed: {e}");
+                        }
+                        self.chrome.status_message = Some(format!("Window launch failed: {e}"));
                     }
                 }
             }
@@ -230,7 +233,10 @@ impl HelixServoWindowApp {
                 self.appearance();
                 self.show_page(previous);
                 if let Err(err) = self.profile.save_settings() {
-                    eprintln!("Settings write failed: {err}");
+                    if self.config.verbose || std::env::var_os("HELIX_LOG").is_some() {
+                        eprintln!("Settings write failed: {err}");
+                    }
+                    self.chrome.status_message = Some(format!("Settings save failed: {err}"));
                 }
             }
         }

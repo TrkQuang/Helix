@@ -241,8 +241,10 @@ impl ScrollbarState {
 
     /// Updates scroll geometry from the page.
     ///
+    /// Updates viewport scroll geometry and returns `true` only if any field changed.
+    ///
     /// Clears hover/drag state on an axis if it is no longer overflowing.
-    pub fn update_metrics(&mut self, metrics: ScrollbarMetrics) {
+    pub fn update_metrics(&mut self, metrics: ScrollbarMetrics) -> bool {
         let sanitized = ScrollbarMetrics {
             scroll_width: sanitize_size(metrics.scroll_width),
             scroll_height: sanitize_size(metrics.scroll_height),
@@ -251,11 +253,15 @@ impl ScrollbarState {
             scroll_left: sanitize_size(metrics.scroll_left),
             scroll_top: sanitize_size(metrics.scroll_top),
         };
-        self.metrics = ScrollbarMetrics {
-            scroll_left: sanitized.scroll_left.clamp(0.0, sanitized.max_scroll_left()),
+        let next = ScrollbarMetrics {
+            scroll_left: sanitized
+                .scroll_left
+                .clamp(0.0, sanitized.max_scroll_left()),
             scroll_top: sanitized.scroll_top.clamp(0.0, sanitized.max_scroll_top()),
             ..sanitized
         };
+        let changed = next != self.metrics;
+        self.metrics = next;
         if let Some(drag) = self.drag {
             if !self.is_visible(drag.axis) {
                 self.drag = None;
@@ -264,13 +270,16 @@ impl ScrollbarState {
         if let Some(hit) = self.hovered {
             let keep = match hit.axis() {
                 Some(axis) => self.is_visible(axis),
-                None => self.is_visible(ScrollbarAxis::Vertical)
-                    && self.is_visible(ScrollbarAxis::Horizontal),
+                None => {
+                    self.is_visible(ScrollbarAxis::Vertical)
+                        && self.is_visible(ScrollbarAxis::Horizontal)
+                }
             };
             if !keep {
                 self.hovered = None;
             }
         }
+        changed
     }
 
     /// Returns the latest sanitized scroll metrics.
@@ -308,11 +317,18 @@ impl ScrollbarState {
 
     /// Returns the visual vertical track rectangle in CSS pixels, or `None` if hidden.
     pub fn vertical_track_rect(&self, viewport_w_css: f32, viewport_h_css: f32) -> Option<UiRect> {
-        if !self.is_visible(ScrollbarAxis::Vertical) || viewport_w_css <= 0.0 || viewport_h_css <= 0.0 {
+        if !self.is_visible(ScrollbarAxis::Vertical)
+            || viewport_w_css <= 0.0
+            || viewport_h_css <= 0.0
+        {
             return None;
         }
         let expanded = self.axis_expanded(ScrollbarAxis::Vertical);
-        let thickness = if expanded { HOVER_TRACK_CSS } else { RESTING_TRACK_CSS };
+        let thickness = if expanded {
+            HOVER_TRACK_CSS
+        } else {
+            RESTING_TRACK_CSS
+        };
         let reserve_bottom = if self.is_visible(ScrollbarAxis::Horizontal) {
             HOVER_TRACK_CSS
         } else {
@@ -334,7 +350,12 @@ impl ScrollbarState {
     pub fn vertical_thumb_rect(&self, viewport_w_css: f32, viewport_h_css: f32) -> Option<UiRect> {
         let track = self.vertical_track_rect(viewport_w_css, viewport_h_css)?;
         let expanded = self.axis_expanded(ScrollbarAxis::Vertical);
-        let thumb_w = (if expanded { HOVER_THUMB_CSS } else { RESTING_THUMB_CSS }).min(track.w);
+        let thumb_w = (if expanded {
+            HOVER_THUMB_CSS
+        } else {
+            RESTING_THUMB_CSS
+        })
+        .min(track.w);
         let thumb_x = track.x + (track.w - thumb_w) * 0.5;
         let (thumb_y, thumb_h) = compute_thumb_span(
             track.y,
@@ -347,12 +368,23 @@ impl ScrollbarState {
     }
 
     /// Returns the visual horizontal track rectangle in CSS pixels, or `None` if hidden.
-    pub fn horizontal_track_rect(&self, viewport_w_css: f32, viewport_h_css: f32) -> Option<UiRect> {
-        if !self.is_visible(ScrollbarAxis::Horizontal) || viewport_w_css <= 0.0 || viewport_h_css <= 0.0 {
+    pub fn horizontal_track_rect(
+        &self,
+        viewport_w_css: f32,
+        viewport_h_css: f32,
+    ) -> Option<UiRect> {
+        if !self.is_visible(ScrollbarAxis::Horizontal)
+            || viewport_w_css <= 0.0
+            || viewport_h_css <= 0.0
+        {
             return None;
         }
         let expanded = self.axis_expanded(ScrollbarAxis::Horizontal);
-        let thickness = if expanded { HOVER_TRACK_CSS } else { RESTING_TRACK_CSS };
+        let thickness = if expanded {
+            HOVER_TRACK_CSS
+        } else {
+            RESTING_TRACK_CSS
+        };
         let reserve_right = if self.is_visible(ScrollbarAxis::Vertical) {
             HOVER_TRACK_CSS
         } else {
@@ -371,10 +403,19 @@ impl ScrollbarState {
     }
 
     /// Returns the visual horizontal thumb rectangle in CSS pixels, or `None` if hidden.
-    pub fn horizontal_thumb_rect(&self, viewport_w_css: f32, viewport_h_css: f32) -> Option<UiRect> {
+    pub fn horizontal_thumb_rect(
+        &self,
+        viewport_w_css: f32,
+        viewport_h_css: f32,
+    ) -> Option<UiRect> {
         let track = self.horizontal_track_rect(viewport_w_css, viewport_h_css)?;
         let expanded = self.axis_expanded(ScrollbarAxis::Horizontal);
-        let thumb_h = (if expanded { HOVER_THUMB_CSS } else { RESTING_THUMB_CSS }).min(track.h);
+        let thumb_h = (if expanded {
+            HOVER_THUMB_CSS
+        } else {
+            RESTING_THUMB_CSS
+        })
+        .min(track.h);
         let thumb_y = track.y + (track.h - thumb_h) * 0.5;
         let (thumb_x, thumb_w) = compute_thumb_span(
             track.x,
@@ -394,7 +435,10 @@ impl ScrollbarState {
     }
 
     fn vertical_hit_track(&self, viewport_w_css: f32, viewport_h_css: f32) -> Option<UiRect> {
-        if !self.is_visible(ScrollbarAxis::Vertical) || viewport_w_css <= 0.0 || viewport_h_css <= 0.0 {
+        if !self.is_visible(ScrollbarAxis::Vertical)
+            || viewport_w_css <= 0.0
+            || viewport_h_css <= 0.0
+        {
             return None;
         }
         let reserve_bottom = if self.is_visible(ScrollbarAxis::Horizontal) {
@@ -411,7 +455,10 @@ impl ScrollbarState {
     }
 
     fn horizontal_hit_track(&self, viewport_w_css: f32, viewport_h_css: f32) -> Option<UiRect> {
-        if !self.is_visible(ScrollbarAxis::Horizontal) || viewport_w_css <= 0.0 || viewport_h_css <= 0.0 {
+        if !self.is_visible(ScrollbarAxis::Horizontal)
+            || viewport_w_css <= 0.0
+            || viewport_h_css <= 0.0
+        {
             return None;
         }
         let reserve_right = if self.is_visible(ScrollbarAxis::Vertical) {

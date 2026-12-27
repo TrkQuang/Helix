@@ -70,6 +70,8 @@ pub struct ServoShellConfig {
     pub lifecycle_test: bool,
     /// Optional JavaScript probe expression evaluated on the active tab after load in headless mode.
     pub probe_js: Option<String>,
+    /// Print verbose diagnostics to stdout/stderr even in GUI mode (`--verbose` or `HELIX_LOG`).
+    pub verbose: bool,
     /// Print timestamped resource-request and load-status traces to stderr (bounded).
     pub trace_resources: bool,
     /// Enable private browsing storage/cookie isolation for this session.
@@ -109,6 +111,7 @@ impl Default for ServoShellConfig {
             allow_unsandboxed_dev_only: false,
             lifecycle_test: false,
             probe_js: None,
+            verbose: false,
             trace_resources: false,
             private_browsing: false,
             user_data_dir: None,
@@ -298,6 +301,18 @@ pub struct ServoTab {
     pub is_private: bool,
     /// True once the tab has been closed (prevents stale updates).
     pub destroyed: bool,
+    /// True when Memory Saver discarded the tab's `WebView` to reclaim RAM (reloaded on click).
+    pub discarded: bool,
+    /// True when this tab is muted by the user (blocks audio output).
+    pub muted: bool,
+    /// True when this tab is currently playing audio/media.
+    pub playing_audio: bool,
+    /// True when this tab has dirty form input (prevents Memory Saver from discarding it).
+    pub has_form_input: bool,
+    /// Optional tab group identifier (`TabRegistry::groups`).
+    pub group_id: Option<u64>,
+    /// Saved vertical scroll position (CSS px) restored after a Memory Saver reload.
+    pub saved_scroll_y_px: i32,
 }
 
 impl ServoTab {
@@ -341,6 +356,12 @@ impl ServoTab {
             crash_count: 0,
             is_private,
             destroyed: false,
+            discarded: false,
+            muted: false,
+            playing_audio: false,
+            has_form_input: false,
+            group_id: None,
+            saved_scroll_y_px: 0,
         }
     }
 }
@@ -468,6 +489,20 @@ pub enum ServoTabEvent {
         tab_id: ServoTabId,
         /// Target caret rectangle `(x, y, width, height)` in device pixels, or `None` when hidden.
         rect: Option<(i32, i32, i32, i32)>,
+    },
+    /// Hover status text (typically link URL) changed on a tab.
+    HoverUrlChanged {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Target URL or status string, or `None` when pointer left the link.
+        url: Option<String>,
+    },
+    /// Tab animation state changed (used to drive event-loop wake cadence).
+    AnimatingChanged {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// True while CSS/JS/RAF animations are active in this tab.
+        animating: bool,
     },
     /// Authenticated loopback Servo DevTools server started.
     DevToolsServerStarted {
@@ -611,7 +646,7 @@ pub fn format_help_text() -> String {
          \x20      [--multiprocess|-M] [--no-sandbox-dev-only] [--width|-w W] [--height H]\n\
          \x20      [--auto-close-ms MS] [--timeout-ms MS] [--screenshot|-o <file.png>]\n\
          \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]\n\
-         \x20      [--lifecycle-test] [--trace-resources] [--probe-js <expr>]\n\
+         \x20      [--lifecycle-test] [--trace-resources] [--verbose] [--probe-js <expr>]\n\
          \x20      [--disable-shields] [--shields-list <path>] [--shields-allow <host>]\n\
          \x20      [--probe-media] [--version|-V] [--help|-h]\n\
          Internal process entry points:\n\
@@ -745,6 +780,7 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
                 cfg.shields_allow_hosts.push(v.to_owned());
             }
             "--lifecycle-test" => cfg.lifecycle_test = true,
+            "--verbose" => cfg.verbose = true,
             "--trace-resources" => cfg.trace_resources = true,
             "--probe-js" => {
                 let v = next_flag_value(args, &mut i, "--probe-js")?;

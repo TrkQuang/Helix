@@ -1,5 +1,6 @@
 //! Helix Servo Shell standalone browser executable (`helix-servo`).
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
 use std::process::ExitCode;
@@ -69,16 +70,42 @@ fn handle_probe_media() -> ExitCode {
     }
 }
 
+fn needs_console_output(action: &CliAction, env_log: bool) -> bool {
+    match action {
+        CliAction::Help | CliAction::Version | CliAction::ProbeMedia => true,
+        CliAction::MediaProcess { .. } | CliAction::ContentProcess { .. } => false,
+        CliAction::Run(cfg) => {
+            env_log
+                || cfg.verbose
+                || cfg.headless
+                || cfg.screenshot_path.is_some()
+                || cfg.probe_js.is_some()
+                || cfg.lifecycle_test
+                || cfg.trace_resources
+                || cfg.auto_close_after_ms.is_some()
+                || cfg.metrics_json_path.is_some()
+                || cfg.allow_unsandboxed_dev_only
+        }
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let env_log = std::env::var_os("HELIX_LOG").is_some_and(|v| !v.is_empty());
     let action = match parse_cli_args(&args) {
         Ok(a) => a,
         Err(err) => {
+            let _ = helix_sandbox::attach_parent_console_if_needed();
             eprintln!("{err}");
             return ExitCode::from(2);
         }
     };
+
+    let emit_console = needs_console_output(&action, env_log);
+    if emit_console {
+        let _ = helix_sandbox::attach_parent_console_if_needed();
+    }
 
     let cfg = match action {
         CliAction::Help => {
@@ -141,49 +168,53 @@ fn main() -> ExitCode {
 
     match res {
         Ok(rep) => {
-            println!(
-                "Closed Helix Servo shell: tabs={} webviews={} contexts={} frames={} init_ms={:.2} elapsed_ms={:.2} private_B={} ws_B={}",
-                rep.metrics.tab_count,
-                rep.metrics.webview_count,
-                rep.metrics.rendering_context_count,
-                rep.frames_presented,
-                rep.init_ms,
-                rep.elapsed_ms,
-                rep.metrics.private_bytes,
-                rep.metrics.working_set_bytes
-            );
-            for tab in &rep.tabs {
+            if emit_console {
                 println!(
-                    "  {} status={} url={} title={:?} hist={} back={} fwd={}",
-                    tab.id,
-                    tab.status,
-                    tab.url,
-                    tab.title,
-                    tab.history_len,
-                    tab.can_go_back,
-                    tab.can_go_forward
+                    "Closed Helix Servo shell: tabs={} webviews={} contexts={} frames={} init_ms={:.2} elapsed_ms={:.2} private_B={} ws_B={}",
+                    rep.metrics.tab_count,
+                    rep.metrics.webview_count,
+                    rep.metrics.rendering_context_count,
+                    rep.frames_presented,
+                    rep.init_ms,
+                    rep.elapsed_ms,
+                    rep.metrics.private_bytes,
+                    rep.metrics.working_set_bytes
                 );
-            }
-            if let Some(p) = rep.screenshot_saved {
-                println!("screenshot={}", p.display());
-            }
-            if let Some(p) = rep.metrics_json_saved {
-                println!("metrics_json={}", p.display());
-            }
-            #[cfg(feature = "servo-engine")]
-            if let Some(stats_json) = rep.shields_stats_json {
-                println!("SHIELDS_STATS={stats_json}");
-            }
-            for d in rep.denied_navigations {
-                println!("denied: {d}");
-            }
-            for c in rep.console_lines {
-                println!("{c}");
+                for tab in &rep.tabs {
+                    println!(
+                        "  {} status={} url={} title={:?} hist={} back={} fwd={}",
+                        tab.id,
+                        tab.status,
+                        tab.url,
+                        tab.title,
+                        tab.history_len,
+                        tab.can_go_back,
+                        tab.can_go_forward
+                    );
+                }
+                if let Some(p) = rep.screenshot_saved {
+                    println!("screenshot={}", p.display());
+                }
+                if let Some(p) = rep.metrics_json_saved {
+                    println!("metrics_json={}", p.display());
+                }
+                #[cfg(feature = "servo-engine")]
+                if let Some(stats_json) = rep.shields_stats_json {
+                    println!("SHIELDS_STATS={stats_json}");
+                }
+                for d in rep.denied_navigations {
+                    println!("denied: {d}");
+                }
+                for c in rep.console_lines {
+                    println!("{c}");
+                }
             }
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!("SERVO SHELL ERROR: {err}");
+            if emit_console {
+                eprintln!("SERVO SHELL ERROR: {err}");
+            }
             ExitCode::FAILURE
         }
     }

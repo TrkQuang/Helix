@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dpi::PhysicalSize;
 use helix_adblock::{HelixResourceType, HelixShieldsService, ShieldsStatsSnapshot};
@@ -66,9 +66,12 @@ impl EventLoopWaker for SignalWaker {
     }
 
     fn wake(&self) {
-        self.flag.store(true, Ordering::Release);
-        if let Some(ref cb) = self.callback {
-            cb();
+        // Coalesce repeated background wake signals until `poll()` resets `self.flag`,
+        // avoiding flooding the Win32/winit message queue with duplicate `EngineReady` events.
+        if !self.flag.swap(true, Ordering::AcqRel) {
+            if let Some(ref cb) = self.callback {
+                cb();
+            }
         }
     }
 }
@@ -102,6 +105,11 @@ struct DelegateState {
     launch_start: Instant,
     /// Optional bounded resource-request trace logging to stderr.
     trace_resources: bool,
+    /// Only emit `ServoTabEvent::NetworkEvent` when DevTools Network capture is active
+    /// (prevents unnecessary event churn and chrome syncs when DevTools is closed).
+    devtools_network_capture: bool,
+    /// Live tabs currently reporting active CSS/JS/RAF animations.
+    animating_tabs: HashSet<ServoTabId>,
     /// Number of resource requests logged so far (capped at 300).
     resource_trace_count: usize,
     /// Shared native Helix Shields service powering network blocking and cosmetic CSS.
@@ -400,7 +408,14 @@ impl WebViewDelegate for HelixWebViewDelegate {
             return;
         };
 
-        let (req_url_str, req_method_str, resource_type, first_party_url, is_main_frame, is_redirect) = {
+        let (
+            req_url_str,
+            req_method_str,
+            resource_type,
+            first_party_url,
+            is_main_frame,
+            is_redirect,
+        ) = {
             let req = load.request();
             let url_str = req.url.as_str();
             if !is_filterable_network_url(url_str) {
@@ -436,15 +451,18 @@ impl WebViewDelegate for HelixWebViewDelegate {
 
         // Never block top-level document navigations indiscriminately.
         if is_main_frame && !is_redirect {
-            self.state.borrow_mut().push_event(ServoTabEvent::NetworkEvent {
-                tab_id,
-                method: req_method_str,
-                url: req_url_str,
-                resource_type: resource_type.as_label().to_owned(),
-                blocked: false,
-                rule: None,
-                timestamp_ms,
-            });
+            let mut st = self.state.borrow_mut();
+            if st.devtools_network_capture {
+                st.push_event(ServoTabEvent::NetworkEvent {
+                    tab_id,
+                    method: req_method_str,
+                    url: req_url_str,
+                    resource_type: resource_type.as_label().to_owned(),
+                    blocked: false,
+                    rule: None,
+                    timestamp_ms,
+                });
+            }
             return;
         }
 
@@ -458,15 +476,17 @@ impl WebViewDelegate for HelixWebViewDelegate {
             let trace_blocked = {
                 let mut st = self.state.borrow_mut();
                 *st.tab_blocked_counts.entry(tab_id).or_insert(0) += 1;
-                st.push_event(ServoTabEvent::NetworkEvent {
-                    tab_id,
-                    method: req_method_str,
-                    url: req_url_str.clone(),
-                    resource_type: resource_type.as_label().to_owned(),
-                    blocked: true,
-                    rule: decision.matched_rule.clone(),
-                    timestamp_ms,
-                });
+                if st.devtools_network_capture {
+                    st.push_event(ServoTabEvent::NetworkEvent {
+                        tab_id,
+                        method: req_method_str,
+                        url: req_url_str.clone(),
+                        resource_type: resource_type.as_label().to_owned(),
+                        blocked: true,
+                        rule: decision.matched_rule.clone(),
+                        timestamp_ms,
+                    });
+                }
                 st.push_event(ServoTabEvent::ShieldsBlocked {
                     tab_id,
                     url: req_url_str.clone(),
@@ -490,15 +510,40 @@ impl WebViewDelegate for HelixWebViewDelegate {
             let url = load.request().url.clone().into_url();
             load.intercept(WebResourceResponse::new(url)).cancel();
         } else {
-            self.state.borrow_mut().push_event(ServoTabEvent::NetworkEvent {
+            let mut st = self.state.borrow_mut();
+            if st.devtools_network_capture {
+                st.push_event(ServoTabEvent::NetworkEvent {
+                    tab_id,
+                    method: req_method_str,
+                    url: req_url_str,
+                    resource_type: resource_type.as_label().to_owned(),
+                    blocked: false,
+                    rule: None,
+                    timestamp_ms,
+                });
+            }
+        }
+    }
+
+    fn notify_status_text_changed(&self, webview: WebView, status: Option<String>) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            st.push_event(ServoTabEvent::HoverUrlChanged {
                 tab_id,
-                method: req_method_str,
-                url: req_url_str,
-                resource_type: resource_type.as_label().to_owned(),
-                blocked: false,
-                rule: None,
-                timestamp_ms,
+                url: status,
             });
+        }
+    }
+
+    fn notify_animating_changed(&self, webview: WebView, animating: bool) {
+        let mut st = self.state.borrow_mut();
+        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+            if animating {
+                st.animating_tabs.insert(tab_id);
+            } else {
+                st.animating_tabs.remove(&tab_id);
+            }
+            st.push_event(ServoTabEvent::AnimatingChanged { tab_id, animating });
         }
     }
 
@@ -669,6 +714,10 @@ impl servo_constellation::ContentProcessSpawner for HelixAppContainerSpawner {
                     OsString::from(crate::media_backend::ENV_MEDIA_TOKEN),
                     OsString::from(token_hex),
                 ));
+                env.push((
+                    OsString::from(crate::media_backend::ENV_MEDIA_BROKER_PID),
+                    OsString::from(std::process::id().to_string()),
+                ));
                 if crate::media_backend::is_gpu_media_enabled() {
                     env.push((
                         OsString::from(crate::media_backend::ENV_GPU_MEDIA),
@@ -774,7 +823,9 @@ fn configure_windows_appcontainer_spawner() -> Result<(), ServoShellError> {
             scoped_temp_dir,
             tracker,
         });
-        let _ = servo_constellation::set_content_process_spawner(spawner);
+        if let Err(err) = servo_constellation::set_content_process_spawner(spawner) {
+            eprintln!("HELIX_SANDBOX_WARN: failed to register content process spawner: {err}");
+        }
     }
     Ok(())
 }
@@ -819,33 +870,51 @@ fn resolve_default_servo_profile_dir() -> PathBuf {
 }
 
 fn create_ephemeral_private_dir() -> Result<PathBuf, ServoShellError> {
-    let seq = PRIVATE_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
-    let epoch_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-    let dir = std::env::temp_dir().join(format!(
-        "helix-private-{}-{seq}-{epoch_ms}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).map_err(|e| {
-        ServoShellError::WindowInit(format!(
-            "failed to create ephemeral private config_dir {}: {e}",
-            dir.display()
-        ))
-    })?;
-    Ok(dir)
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+
+    let tmp_base = std::env::temp_dir();
+    for _attempt in 0..32_u32 {
+        let seq = PRIVATE_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+        let epoch_ns = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| {
+            u128::from(d.as_secs()) << 32 | u128::from(d.subsec_nanos())
+        });
+        let mut hasher = RandomState::new().build_hasher();
+        hasher.write_u32(std::process::id());
+        hasher.write_u64(seq);
+        hasher.write_u128(epoch_ns);
+        let rand_hi = hasher.finish();
+        let mut hasher2 = RandomState::new().build_hasher();
+        hasher2.write_u64(rand_hi);
+        hasher2.write_u64(seq.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let rand_lo = hasher2.finish();
+        let dir = tmp_base.join(format!("helix-private-{rand_hi:016x}{rand_lo:016x}"));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => {
+                return Err(ServoShellError::WindowInit(format!(
+                    "failed to create ephemeral private config_dir {}: {e}",
+                    dir.display()
+                )));
+            }
+        }
+    }
+    Err(ServoShellError::WindowInit(String::from(
+        "failed to allocate unique ephemeral private config_dir after 32 attempts",
+    )))
 }
 
 fn cleanup_ephemeral_dir(dir: &PathBuf) {
-    // Allow Servo storage/SQLite background threads a short window on Windows to close handles.
-    for attempt in 0..5 {
+    // Allow Servo storage/SQLite background threads on Windows to close handles.
+    for attempt in 0..20 {
         match std::fs::remove_dir_all(dir) {
             Ok(()) => return,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-            Err(e) if attempt == 4 => {
+            Err(e) if attempt == 19 => {
                 eprintln!("HELIX_PRIVATE_DIR_CLEANUP_WARN {}: {e}", dir.display());
             }
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(25)),
         }
     }
 }
@@ -875,19 +944,19 @@ fn build_servo_preferences(gpu_media_enabled: bool) -> servo::Preferences {
         thread_pool_webrender_workers_max: 2,
         thread_pool_canvas_workers: 1,
         js_mem_gc_empty_chunk_count_min: 0,
-        js_mem_gc_malloc_threshold_base_mb: 16,
-        js_mem_gc_high_frequency_low_limit_mb: 32,
-        js_mem_gc_high_frequency_high_limit_mb: 128,
+        js_mem_gc_malloc_threshold_base_mb: 8,
+        js_mem_gc_high_frequency_low_limit_mb: 16,
+        js_mem_gc_high_frequency_high_limit_mb: 64,
         js_mem_gc_high_frequency_heap_growth_max: 150,
-        js_mem_gc_high_frequency_heap_growth_min: 125,
-        js_mem_gc_high_frequency_time_limit_ms: 500,
-        js_mem_gc_low_frequency_heap_growth: 125,
-        js_mem_gc_urgent_threshold_mb: 8,
+        js_mem_gc_high_frequency_heap_growth_min: 120,
+        js_mem_gc_high_frequency_time_limit_ms: 400,
+        js_mem_gc_low_frequency_heap_growth: 120,
+        js_mem_gc_urgent_threshold_mb: 4,
         js_mem_gc_incremental_enabled: true,
         js_mem_gc_incremental_slice_ms: 8,
         js_mem_gc_per_zone_enabled: true,
-        network_http_cache_size: 500,
-        session_history_max_length: 10,
+        network_http_cache_size: 128,
+        session_history_max_length: 5,
         dom_intersection_observer_enabled: true,
         dom_adoptedstylesheet_enabled: true,
         dom_composition_event_enabled: true,
@@ -897,12 +966,14 @@ fn build_servo_preferences(gpu_media_enabled: bool) -> servo::Preferences {
         devtools_server_enabled: false,
         devtools_server_listen_address: String::from("127.0.0.1:7000"),
         layout_css_font_variations_enabled: true,
-        // Implemented in `servo-script-0.9.0/dom/serviceworker/` (0 `todo!`/`unimplemented!`)
-        // and `servo-storage-0.9.0/cache_storage.rs` (`MemCacheStorageEngine`, in-memory only).
-        // Exposes both `navigator.serviceWorker` and Cache API (`window.caches`).
-        dom_serviceworker_enabled: true,
-        // Implemented in `servo-script-0.9.0/dom/animations/` (0 `todo!`/`unimplemented!`/`panic!`).
-        dom_web_animations_enabled: true,
+        // Phase 16.3: disabled incomplete skeleton APIs that break modern web feature-detection
+        // and waste AppContainer processes/RAM in Servo 0.9.0:
+        // - `dom_serviceworker_enabled`: `Cache` only implements `keys()`, `try_activate_registration`
+        //   is empty, and spawning a ServiceWorker AppContainer process adds significant RAM.
+        // - `dom_web_animations_enabled`: `Animation` lacks `play()`/`cancel()`/`pause()`/`finish()`/
+        //   `finished`, causing uncaught TypeErrors on GitHub/modern landing pages.
+        dom_serviceworker_enabled: false,
+        dom_web_animations_enabled: false,
         layout_css_aspect_ratio_enabled: true,
         layout_css_container_queries_enabled: true,
         layout_css_backdrop_filter_enabled: true,
@@ -930,12 +1001,14 @@ pub struct ServoShell {
     shields: Arc<HelixShieldsService>,
     webviews: HashMap<ServoTabId, WebView>,
     tab_created_at: HashMap<ServoTabId, Instant>,
+    tab_last_active: HashMap<ServoTabId, Instant>,
     /// Ordered Helix tab registry.
     pub tabs: TabRegistry,
     gate: HelixNavigationGate,
     content_size: PhysicalSize<u32>,
     hidpi_scale: f32,
     woke: Arc<AtomicBool>,
+    wake_callback: Option<Arc<dyn Fn() + Send + Sync>>,
     frames_presented: u64,
     first_render_ms: Cell<Option<u64>>,
     multiprocess_enabled: bool,
@@ -1065,7 +1138,7 @@ impl ServoShell {
         let _ = rendering_context.make_current();
 
         let woke = Arc::new(AtomicBool::new(false));
-        let waker = SignalWaker::new(Arc::clone(&woke), wake_callback);
+        let waker = SignalWaker::new(Arc::clone(&woke), wake_callback.clone());
 
         // Wire Servo `Opts::config_dir` explicitly so IndexedDB/SQLite never leak `bottles/`
         // into CWD. Upstream Servo 0.9.0 `servo-storage-0.9.0/client_storage.rs:707` executes
@@ -1160,6 +1233,8 @@ impl ServoShell {
             pending_tab_counter: 0,
             launch_start,
             trace_resources: config.trace_resources,
+            devtools_network_capture: config.trace_resources,
+            animating_tabs: HashSet::new(),
             resource_trace_count: 0,
             shields: Arc::clone(&shields),
             tab_urls: HashMap::new(),
@@ -1184,11 +1259,13 @@ impl ServoShell {
             shields,
             webviews: HashMap::new(),
             tab_created_at: HashMap::new(),
+            tab_last_active: HashMap::new(),
             tabs: TabRegistry::new(),
             gate,
             content_size: safe_size,
             hidpi_scale: (config.scale_factor as f32).max(1.0),
             woke,
+            wake_callback,
             frames_presented: 0,
             first_render_ms: Cell::new(None),
             multiprocess_enabled: config.enable_multiprocess,
@@ -1387,11 +1464,167 @@ impl ServoShell {
         Ok(decision)
     }
 
+    /// Enables or disables `ServoTabEvent::NetworkEvent` capture (active while DevTools is open).
+    pub fn set_devtools_network_capture(&self, enabled: bool) {
+        let mut st = self.delegate_state.borrow_mut();
+        st.devtools_network_capture = enabled || st.trace_resources;
+    }
+
+    /// Returns `true` if any live tab reports active CSS/JS/RAF animations.
+    pub fn has_active_animations(&self) -> bool {
+        !self.delegate_state.borrow().animating_tabs.is_empty()
+    }
+
+    /// Returns `true` if any background tab can later be reclaimed by Memory Saver.
+    pub fn has_background_live_tabs(&self) -> bool {
+        let active = self.tabs.active_tab_id();
+        self.webviews.keys().any(|id| Some(*id) != active)
+    }
+
+    /// Marks `tab_id` discarded (dropping its `WebView` and renderer IPC handles while preserving
+    /// URL, title, favicon, history, and scroll position on `ServoTab`).
+    pub fn discard_tab(&mut self, tab_id: ServoTabId) -> bool {
+        if self.tabs.active_tab_id() == Some(tab_id) {
+            return false;
+        }
+        let Some(pos) = self.tabs.tabs().iter().position(|t| t.id == tab_id) else {
+            return false;
+        };
+        if self.tabs.is_pinned_index(pos) {
+            return false;
+        }
+        let eligible = self.tabs.get(tab_id).is_some_and(|t| {
+            !t.nav.is_internal_page && !t.discarded && !t.playing_audio && !t.has_form_input
+        });
+        if !eligible {
+            return false;
+        }
+        let removed_wv = {
+            let mut st = self.delegate_state.borrow_mut();
+            st.stop_requested.insert(tab_id);
+            st.animating_tabs.remove(&tab_id);
+            st.frame_ready_tabs.remove(&tab_id);
+            let wv = self.webviews.remove(&tab_id);
+            if let Some(ref w) = wv {
+                st.webview_to_tab.remove(&w.id());
+            }
+            wv
+        };
+        let Some(wv) = removed_wv else {
+            return false;
+        };
+        drop(wv);
+        if let Some(tab) = self.tabs.get_mut(tab_id) {
+            tab.discarded = true;
+            tab.visible = false;
+            tab.focused = false;
+            tab.nav.load_status = TabLoadStatus::Idle;
+        }
+        if let Some(ref servo) = self.servo {
+            servo.spin_event_loop();
+        }
+        true
+    }
+
+    /// Opens a tab in discarded/lazy mode (zero `WebView` / renderer process spawned until clicked).
+    pub fn open_tab_lazy(&mut self, raw_url: &str) -> Result<ServoTabId, ServoShellError> {
+        let decision = self.gate.evaluate(raw_url);
+        let tab_id = if self.ephemeral_config_dir.is_some() {
+            self.tabs.create_private_tab(raw_url, false)
+        } else {
+            self.tabs.create_tab(raw_url, false)
+        };
+        self.tab_created_at.insert(tab_id, Instant::now());
+        self.tab_last_active.insert(tab_id, Instant::now());
+        if decision == NavigationDecision::Allow {
+            if let Some(tab) = self.tabs.get_mut(tab_id) {
+                tab.discarded = true;
+                tab.nav.load_status = TabLoadStatus::Idle;
+            }
+        }
+        Ok(tab_id)
+    }
+
+    /// Discards eligible idle background tabs (or under RAM pressure >= `threshold_bytes`).
+    /// Returns the number of tabs discarded.
+    pub fn maybe_discard_idle_tabs(
+        &mut self,
+        enabled: bool,
+        idle_secs: u64,
+        threshold_bytes: u64,
+        current_private_bytes: u64,
+    ) -> usize {
+        if !enabled {
+            return 0;
+        }
+        let under_pressure = threshold_bytes > 0 && current_private_bytes >= threshold_bytes;
+        let min_idle = if under_pressure {
+            Duration::from_secs(10)
+        } else {
+            Duration::from_secs(idle_secs.max(30))
+        };
+        let active = self.tabs.active_tab_id();
+        let now = Instant::now();
+        let candidates: Vec<ServoTabId> = self
+            .webviews
+            .keys()
+            .copied()
+            .filter(|id| {
+                Some(*id) != active
+                    && self
+                        .tab_last_active
+                        .get(id)
+                        .or_else(|| self.tab_created_at.get(id))
+                        .is_some_and(|t| now.saturating_duration_since(*t) >= min_idle)
+            })
+            .collect();
+        let mut discarded = 0usize;
+        for id in candidates {
+            if self.discard_tab(id) {
+                discarded += 1;
+            }
+        }
+        if discarded > 0 || under_pressure {
+            self.reclaim_memory();
+        }
+        discarded
+    }
+
+    fn restore_discarded_if_needed(&mut self, tab_id: ServoTabId) {
+        let restore_url = self.tabs.get(tab_id).and_then(|t| {
+            if t.discarded && !t.nav.is_internal_page && !self.webviews.contains_key(&tab_id) {
+                Some(t.nav.url.clone())
+            } else {
+                None
+            }
+        });
+        let Some(url) = restore_url else {
+            return;
+        };
+        if let Some(tab) = self.tabs.get_mut(tab_id) {
+            tab.discarded = false;
+            tab.nav.load_status = TabLoadStatus::Started;
+        }
+        {
+            let mut st = self.delegate_state.borrow_mut();
+            st.stop_requested.remove(&tab_id);
+            st.tab_urls.insert(tab_id, url.clone());
+            st.tab_blocked_counts.insert(tab_id, 0);
+            st.tab_cosmetic_applied.remove(&tab_id);
+        }
+        let _ = self.ensure_webview_for_tab(tab_id, &url);
+    }
+
     /// Selects and activates `tab_id` (hides previous `WebView`, shows and focuses new one).
     pub fn select_tab(&mut self, tab_id: ServoTabId, content_focused: bool) -> bool {
+        if let Some(prev) = self.tabs.active_tab_id() {
+            self.tab_last_active.insert(prev, Instant::now());
+        }
         if !self.tabs.select_tab(tab_id) {
             return false;
         }
+        self.tab_last_active.insert(tab_id, Instant::now());
+        self.restore_discarded_if_needed(tab_id);
         self.sync_active_webview_visibility();
         self.set_content_focused(content_focused);
         true
@@ -1399,7 +1632,12 @@ impl ServoShell {
 
     /// Selects a tab by index.
     pub fn select_index(&mut self, index: usize, content_focused: bool) -> Option<ServoTabId> {
+        if let Some(prev) = self.tabs.active_tab_id() {
+            self.tab_last_active.insert(prev, Instant::now());
+        }
         let id = self.tabs.select_index(index)?;
+        self.tab_last_active.insert(id, Instant::now());
+        self.restore_discarded_if_needed(id);
         self.sync_active_webview_visibility();
         self.set_content_focused(content_focused);
         Some(id)
@@ -1407,7 +1645,12 @@ impl ServoShell {
 
     /// Cycles active tab forward or backward.
     pub fn cycle_tab(&mut self, forward: bool, content_focused: bool) -> Option<ServoTabId> {
+        if let Some(prev) = self.tabs.active_tab_id() {
+            self.tab_last_active.insert(prev, Instant::now());
+        }
         let id = self.tabs.cycle_tab(forward)?;
+        self.tab_last_active.insert(id, Instant::now());
+        self.restore_discarded_if_needed(id);
         self.sync_active_webview_visibility();
         self.set_content_focused(content_focused);
         Some(id)
@@ -1424,6 +1667,7 @@ impl ServoShell {
             st.mark_destroyed(tab_id);
             st.favicon_changes.remove(&tab_id);
             st.stop_requested.remove(&tab_id);
+            st.animating_tabs.remove(&tab_id);
             st.frame_ready_tabs.remove(&tab_id);
             st.first_render_at.remove(&tab_id);
             st.tab_urls.remove(&tab_id);
@@ -1435,6 +1679,7 @@ impl ServoShell {
             }
         }
         self.tab_created_at.remove(&tab_id);
+        self.tab_last_active.remove(&tab_id);
         if let Some(ref servo) = self.servo {
             servo.spin_event_loop();
         }
@@ -1604,7 +1849,8 @@ impl ServoShell {
 
         let (mut events, ready_times) = {
             let mut st = self.delegate_state.borrow_mut();
-            let mut evs: Vec<ServoTabEvent> = self.servo_delegate_state.borrow_mut().drain(..).collect();
+            let mut evs: Vec<ServoTabEvent> =
+                self.servo_delegate_state.borrow_mut().drain(..).collect();
             evs.extend(st.pending_events.drain(..));
             for id in st.favicon_changes.drain() {
                 self.tabs
@@ -2090,11 +2336,15 @@ impl ServoShell {
     ) -> Option<std::sync::mpsc::Receiver<Result<String, String>>> {
         let wv = self.active_webview()?;
         let (tx, rx) = std::sync::mpsc::channel();
+        let wake = self.wake_callback.clone();
         wv.evaluate_javascript(script, move |result| {
             let mapped = result
                 .map(|val| js_value_to_string(&val))
                 .map_err(|err| format!("{err:?}"));
             let _ = tx.send(mapped);
+            if let Some(ref cb) = wake {
+                cb();
+            }
         });
         Some(rx)
     }
@@ -2103,11 +2353,15 @@ impl ServoShell {
     pub(crate) fn query_scrollbar_metrics(&self) -> Option<std::sync::mpsc::Receiver<String>> {
         let wv = self.active_webview()?;
         let (tx, rx) = std::sync::mpsc::channel();
+        let wake = self.wake_callback.clone();
         wv.evaluate_javascript(
             String::from(crate::chrome::scrollbar::SCROLLBAR_QUERY_JS),
             move |result| {
                 if let Ok(servo::JSValue::String(s)) = result {
                     let _ = tx.send(s);
+                    if let Some(ref cb) = wake {
+                        cb();
+                    }
                 }
             },
         );
@@ -2257,6 +2511,12 @@ impl ServoShell {
         }
         {
             let mut st = self.delegate_state.borrow_mut();
+            // Mark all tabs as stopped first so any in-flight subresources (e.g. YouTube under Shields)
+            // cancel immediately instead of stalling teardown.
+            let tab_ids: Vec<ServoTabId> = self.webviews.keys().copied().collect();
+            for tab_id in tab_ids {
+                st.stop_requested.insert(tab_id);
+            }
             for (tab_id, wv) in self.webviews.drain() {
                 st.mark_destroyed(tab_id);
                 st.webview_to_tab.remove(&wv.id());
@@ -2269,10 +2529,19 @@ impl ServoShell {
             st.self_delegate = None;
         }
         if trace {
-            eprintln!("[SHUTDOWN +{}ms] webviews drained", t0.elapsed().as_millis());
+            eprintln!(
+                "[SHUTDOWN +{}ms] webviews drained",
+                t0.elapsed().as_millis()
+            );
         }
         if let Some(ref servo) = self.servo {
+            // Bound teardown event-loop spin so blocked network/IPC teardown never hangs past CLI ceilings.
+            let spin_start = Instant::now();
             servo.spin_event_loop();
+            if spin_start.elapsed() < Duration::from_millis(1500) {
+                // One quick pass allows IPC drop notifications to flush cleanly.
+                servo.spin_event_loop();
+            }
         }
         if trace {
             eprintln!("[SHUTDOWN +{}ms] spin complete", t0.elapsed().as_millis());
@@ -2284,6 +2553,16 @@ impl ServoShell {
         drop(self.rendering_context.take());
         if trace {
             eprintln!("[SHUTDOWN +{}ms] rc dropped", t0.elapsed().as_millis());
+        }
+        #[cfg(windows)]
+        {
+            let tracked = global_tracker()
+                .lock()
+                .map(|g| g.live_pids.clone())
+                .unwrap_or_default();
+            for pid in tracked {
+                let _ = helix_sandbox::terminate_process_if_alive(pid, 1);
+            }
         }
         if let Some(broker) = crate::media_backend::get_global_broker() {
             let snap = broker.gpu_registry().snapshot();

@@ -796,6 +796,12 @@ pub struct BrowserSettings {
     pub restore_session: bool,
     /// Default download directory.
     pub download_dir: PathBuf,
+    /// Enable Brave-style Memory Saver background tab discarding (default `true`).
+    pub memory_saver_enabled: bool,
+    /// Idle seconds before Memory Saver discards an eligible background tab (default `300`).
+    pub memory_saver_idle_secs: u64,
+    /// Total process-tree Private Bytes threshold (MiB) triggering aggressive discarding on 8 GB hosts.
+    pub memory_saver_threshold_mb: u64,
 }
 
 impl Default for BrowserSettings {
@@ -808,6 +814,9 @@ impl Default for BrowserSettings {
             homepage: String::from(NEW_TAB_URL),
             restore_session: true,
             download_dir: default_download_dir(),
+            memory_saver_enabled: true,
+            memory_saver_idle_secs: 300,
+            memory_saver_threshold_mb: 1536,
         }
     }
 }
@@ -863,11 +872,14 @@ impl BrowserSettings {
             "false"
         };
         format!(
-            "HELIX_SETTINGS_V1\ntheme={:?}\nbookmarks_bar={}\nsearch_engine={}\nzoom_pct={}\nhomepage={}\nrestore_session={restore}\ndownload_dir={}\n",
+            "HELIX_SETTINGS_V1\ntheme={:?}\nbookmarks_bar={}\nsearch_engine={}\nzoom_pct={}\nhomepage={}\nrestore_session={restore}\ndownload_dir={}\nmemory_saver_enabled={}\nmemory_saver_idle_secs={}\nmemory_saver_threshold_mb={}\n",
             self.theme, self.bookmarks_bar, escape_field(self.search_engine.label()),
             self.zoom_pct.clamp(MIN_ZOOM_PCT, MAX_ZOOM_PCT),
             escape_field(&self.homepage),
             escape_field(&self.download_dir.to_string_lossy()),
+            self.memory_saver_enabled,
+            self.memory_saver_idle_secs.clamp(30, 86_400),
+            self.memory_saver_threshold_mb.clamp(256, 32_768),
         )
     }
 
@@ -905,6 +917,19 @@ impl BrowserSettings {
                 }
                 "download_dir" if !val.trim().is_empty() => {
                     settings.download_dir = PathBuf::from(val.trim());
+                }
+                "memory_saver_enabled" => {
+                    settings.memory_saver_enabled = val.trim().eq_ignore_ascii_case("true");
+                }
+                "memory_saver_idle_secs" => {
+                    if let Ok(n) = val.trim().parse::<u64>() {
+                        settings.memory_saver_idle_secs = n.clamp(30, 86_400);
+                    }
+                }
+                "memory_saver_threshold_mb" => {
+                    if let Ok(n) = val.trim().parse::<u64>() {
+                        settings.memory_saver_threshold_mb = n.clamp(256, 32_768);
+                    }
                 }
                 _ => {}
             }

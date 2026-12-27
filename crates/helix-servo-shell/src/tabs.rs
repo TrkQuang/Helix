@@ -65,6 +65,11 @@ impl TabRegistry {
         }
     }
 
+    /// Returns `true` if the tab at `index` belongs to the leading pinned prefix.
+    pub const fn is_pinned_index(&self, index: usize) -> bool {
+        index < self.pinned
+    }
+
     /// Creates a new tab starting at `initial_url`, optionally activating it immediately.
     pub fn create_tab(&mut self, initial_url: &str, activate: bool) -> ServoTabId {
         self.create_tab_internal(initial_url, activate, false)
@@ -441,7 +446,9 @@ impl TabRegistry {
             | ServoTabEvent::ShieldsBlocked { tab_id, .. }
             | ServoTabEvent::NetworkEvent { tab_id, .. }
             | ServoTabEvent::FullscreenChanged { tab_id, .. }
-            | ServoTabEvent::ImeControlChanged { tab_id, .. } => *tab_id,
+            | ServoTabEvent::ImeControlChanged { tab_id, .. }
+            | ServoTabEvent::HoverUrlChanged { tab_id, .. }
+            | ServoTabEvent::AnimatingChanged { tab_id, .. } => *tab_id,
             ServoTabEvent::NewTabRequested { parent_tab_id, .. } => *parent_tab_id,
             ServoTabEvent::DevToolsServerStarted { .. } => return true,
         };
@@ -540,6 +547,8 @@ impl TabRegistry {
                 | ServoTabEvent::NetworkEvent { .. }
                 | ServoTabEvent::FullscreenChanged { .. }
                 | ServoTabEvent::ImeControlChanged { .. }
+                | ServoTabEvent::HoverUrlChanged { .. }
+                | ServoTabEvent::AnimatingChanged { .. }
                 | ServoTabEvent::DevToolsServerStarted { .. } => {}
             }
         }

@@ -311,7 +311,12 @@ fn paint_editor(c: &mut Canvas<'_>, state: &BrowserChromeState, area: UiRect) {
                 let ul_left = x(ul_s);
                 let ul_right = x(ul_e);
                 c.rect(
-                    UiRect::new(ul_left, area.y + area.h - 7.0, (ul_right - ul_left).max(1.0), 1.5),
+                    UiRect::new(
+                        ul_left,
+                        area.y + area.h - 7.0,
+                        (ul_right - ul_left).max(1.0),
+                        1.5,
+                    ),
                     p.accent,
                 );
             }
@@ -613,7 +618,7 @@ impl BrowserChromeState {
     /// Coalesce edits until the user pauses. Never reads disk or issues network requests.
     pub(crate) fn update_suggestions(&mut self, profile: &UserProfileStore, win_h: f32) -> bool {
         let open = self.overlay == ActiveOverlay::Suggestions;
-        if !self.address_focused || !(open || self.overlay == ActiveOverlay::None) {
+        if !self.address_focused || (!open && self.overlay != ActiveOverlay::None) {
             self.dismiss_suggestions();
             return open;
         }
@@ -622,10 +627,10 @@ impl BrowserChromeState {
             self.dismiss_suggestions();
             return open;
         }
-        if !self
+        if self
             .editor
             .pending
-            .is_some_and(|deadline| Instant::now() >= deadline)
+            .is_none_or(|deadline| Instant::now() < deadline)
         {
             if open && self.editor.rows.len() > capacity {
                 self.editor.rows.truncate(capacity);
