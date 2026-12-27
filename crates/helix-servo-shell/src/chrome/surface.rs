@@ -56,6 +56,40 @@ impl BrowserChromeState {
             p.surface,
         );
         c.mark(UiRect::new(w / 2. - 32., y + SPACE_4, 64., 64.));
+        if self.ntp.show_clock {
+            let clk = ntp::current_clock_hhmm();
+            c.center(
+                &clk,
+                UiRect::new(w * 0.5 - 80., self.height + 12., 160., 22.),
+                TOOLTIP_TEXT,
+                REGULAR,
+                p.muted,
+            );
+        }
+        if self.active_tab_is_private {
+            let pr = UiRect::new(w * 0.5 - 170., self.height + 36., 340., 26.);
+            c.round(pr, RADIUS_SM, p.selected);
+            c.center(
+                "Private Window · Zero history & cookies saved",
+                pr,
+                TOOLTIP_TEXT,
+                SEMIBOLD,
+                p.accent,
+            );
+        } else if self.ntp.show_stats {
+            let sw = (w - 48.).min(420.);
+            let sr = UiRect::new((w - sw) * 0.5, (self.height + 38.).min(y - 42.), sw, 30.);
+            if sr.y + sr.h <= y - 6. {
+                c.round(sr, RADIUS_MD, p.surface);
+                let txt = format!(
+                    "Shields blocked: {}   ·   Session: {}   ·   Rules: {}",
+                    self.shields_panel.session_blocked_count,
+                    self.shields_panel.site_blocked_count,
+                    self.shields_panel.active_rules
+                );
+                c.center(&txt, sr, TOOLTIP_TEXT, SEMIBOLD, p.accent);
+            }
+        }
         let r = self.search_rect(w, h);
         c.round(r, RADIUS_LG, p.border);
         c.round(
@@ -293,6 +327,9 @@ impl BrowserChromeState {
         if self.color_picker.open {
             return Some(self.color_picker.bounds(w, h));
         }
+        if self.sidebar.open {
+            return Some(UiRect::new(0., 0., w, h));
+        }
         if self.web_tooltip.text.is_some() || self.hover_url.is_some() {
             return Some(UiRect::new(0., 0., w, h));
         }
@@ -435,6 +472,15 @@ impl BrowserChromeState {
             let box_rect = UiRect::new(r.x + 1., r.y + 1., r.w - 2., r.h - 2.);
             c.rect(box_rect, p.elevated);
             c.center(name, box_rect, TOOLTIP_TEXT, MEDIUM, p.text);
+        }
+        if self.sidebar.open {
+            self.sidebar.paint_snapshot(
+                &mut c,
+                w,
+                h,
+                self.height,
+                self.shields_panel.session_blocked_count,
+            );
         }
         if let Some(ref url) = self.hover_url {
             if !url.is_empty() && !self.is_new_tab {

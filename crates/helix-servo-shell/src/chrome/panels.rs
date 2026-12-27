@@ -21,6 +21,7 @@ pub enum Page {
     Profile,
     ClearHistory,
     Bookmark,
+    Shortcuts,
 }
 
 /// Only enabled rows carry a command. Context actions use stable IDs.
@@ -53,6 +54,14 @@ pub enum Command {
     DownloadReveal(u64),
     ImportBookmarksHtml,
     ExportBookmarksHtml,
+    ToggleHttpsOnly,
+    Toggle3pCookies,
+    ToggleReferrerTrim,
+    ToggleStripTracking,
+    ToggleAbpvn,
+    ToggleMemorySaver,
+    ClearAllData,
+    ToggleSidebar,
 }
 
 #[derive(Clone, Debug)]
@@ -437,17 +446,61 @@ impl Panel {
                     "Alt+S",
                     crate::BrowserShortcut::ToggleShieldsPanel,
                 );
+                self.add(Icon::Shield, "Toggle HTTPS-Only", "", Some(ToggleHttpsOnly));
+                self.add(
+                    Icon::Shield,
+                    "Toggle Block 3P Cookies",
+                    "",
+                    Some(Toggle3pCookies),
+                );
+                self.add(
+                    Icon::Shield,
+                    "Toggle Referrer Trimming",
+                    "",
+                    Some(ToggleReferrerTrim),
+                );
+                self.add(
+                    Icon::Shield,
+                    "Toggle Strip Tracking Params",
+                    "",
+                    Some(ToggleStripTracking),
+                );
+                self.add(
+                    Icon::Shield,
+                    "Toggle ABPVN (Vietnamese)",
+                    "",
+                    Some(ToggleAbpvn),
+                );
+                self.group();
+                self.add(
+                    Icon::Tab,
+                    "Toggle Sidebar",
+                    "Ctrl+Shift+E",
+                    Some(ToggleSidebar),
+                );
+                self.link(Icon::Info, "Keyboard shortcuts", "", Shortcuts);
                 self.add(
                     Icon::Private,
                     "New private window",
                     "Ctrl+Shift+N",
                     Some(Window(true)),
                 );
-                self.link(Icon::Trash, "Clear browsing history", "", ClearHistory);
+                self.link(
+                    Icon::Trash,
+                    "Clear browsing data",
+                    "Ctrl+Shift+Del",
+                    ClearHistory,
+                );
                 (
                     "Privacy and security",
-                    "Manage protection and local history.",
+                    "Manage protection, filters, and local data.",
                 )
+            }
+            Shortcuts => {
+                for (k, desc) in crate::chrome::settings_panel::KEYBOARD_SHORTCUTS {
+                    self.add(Icon::Info, *desc, *k, None);
+                }
+                ("Keyboard shortcuts", "Built-in browser shortcuts")
             }
             Profile => {
                 self.add(
@@ -472,12 +525,27 @@ impl Panel {
             }
             ClearHistory => {
                 self.add(Icon::Trash, "Delete history", "", Some(ForgetHistory));
+                self.add(
+                    Icon::Trash,
+                    "Clear history, downloads & cache",
+                    "All time",
+                    Some(ClearAllData),
+                );
                 self.link(Icon::Back, "Cancel", "", History);
-                ("Clear history?", "Bookmarks and site data will be kept.")
+                (
+                    "Clear browsing data?",
+                    "Bookmarks and saved files on disk are kept.",
+                )
             }
             Performance => {
+                self.add(
+                    Icon::Check,
+                    "Memory Saver (background tab discard)",
+                    enabled(settings.memory_saver_enabled),
+                    Some(ToggleMemorySaver),
+                );
                 self.add(Icon::Trash, "Clear network cache", "", Some(Reclaim));
-                ("Performance", "Release cached network resources.")
+                ("Performance", "Manage RAM savings and cached resources.")
             }
             About => {
                 self.add(

@@ -12,6 +12,9 @@ pub mod bookmarks_html;
 pub mod context_menu;
 mod design;
 pub mod devtools;
+pub mod ntp;
+pub mod settings_panel;
+pub mod sidebar;
 #[cfg(feature = "servo-engine")]
 pub(crate) use design::TOOLTIP_DELAY_MS;
 pub use design::{
@@ -631,6 +634,12 @@ pub struct BrowserChromeState {
     pub web_tooltip: context_menu::WebTooltipState,
     /// Bottom-left link URL preview emitted on pointer hover.
     pub hover_url: Option<String>,
+    /// Collapsible left/right sidebar state (Bookmarks, History, Downloads, Reading List, Shields).
+    pub sidebar: sidebar::SidebarState,
+    /// Customizable New Tab Page widget toggles.
+    pub ntp: ntp::NtpPrefs,
+    /// Clear Browsing Data modal options (`Ctrl+Shift+Del`).
+    pub clear_data: settings_panel::ClearDataOptions,
 }
 
 impl Default for BrowserChromeState {
@@ -689,6 +698,9 @@ impl BrowserChromeState {
             color_picker: context_menu::ColorPickerState::default(),
             web_tooltip: context_menu::WebTooltipState::default(),
             hover_url: None,
+            sidebar: sidebar::SidebarState::default(),
+            ntp: ntp::NtpPrefs::default(),
+            clear_data: settings_panel::ClearDataOptions::default(),
         }
     }
 

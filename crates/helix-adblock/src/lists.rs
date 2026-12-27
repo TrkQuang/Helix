@@ -349,12 +349,12 @@ pub fn load_local_list_file(path: &Path) -> Result<LoadedList, String> {
 /// Returns an error if parent directories cannot be created, `target` lacks a valid filename,
 /// or creating, writing, syncing, or renaming the temporary file fails.
 pub fn atomic_write_file(target: &Path, content: &[u8]) -> Result<(), String> {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)
             .map_err(|err| format!("Failed to create directory '{}': {err}", parent.display()))?;
     }
 
-    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let pid = std::process::id();
     let tmp_name = match target.file_name().and_then(|n| n.to_str()) {
@@ -420,7 +420,38 @@ pub fn load_initial_lists(
             ListKind::Hosts,
             HOSTS_CORE_RULES,
         ),
+        bundled_list(
+            "abpvn-core",
+            "ABPVN Vietnamese Core",
+            "https://abpvn.com/filter/abpvn-Iad9I.txt",
+            ListKind::AdStandard,
+            crate::privacy::ABPVN_CORE_RULES,
+        ),
     ];
+
+    if let Some(dir) = storage_dir {
+        let custom_path = dir.join("custom_filters.txt");
+        if custom_path.is_file() {
+            let custom_rules = crate::privacy::load_custom_rules_file(&custom_path);
+            let count = count_valid_rules(&custom_rules, ListKind::AdStandard);
+            if count > 0 {
+                lists.push(LoadedList {
+                    meta: FilterListMeta {
+                        id: String::from("custom-filters"),
+                        name: String::from("Custom Filter Rules"),
+                        source_url: String::new(),
+                        enabled: true,
+                        rule_count: count,
+                        last_updated_ms: current_epoch_ms(),
+                        version: String::from("local"),
+                        status: format!("Custom rules ({count} valid)"),
+                    },
+                    kind: ListKind::AdStandard,
+                    raw_rules: custom_rules,
+                });
+            }
+        }
+    }
 
     if let Some(dir) = storage_dir {
         for list in &mut lists {

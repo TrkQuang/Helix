@@ -3373,6 +3373,35 @@ mod imp {
                             }
                         }
                     }
+                    if state == ElementState::Pressed
+                        && button == winit::event::MouseButton::Left
+                        && self.chrome.sidebar.open
+                    {
+                        if let Some(act) = self.chrome.sidebar.on_click(
+                            win_w_css,
+                            win_h_css,
+                            chrome_css,
+                            px_css,
+                            py_css,
+                            &self.profile,
+                        ) {
+                            match act {
+                                crate::chrome::sidebar::SidebarAction::SwitchTab(_) => {
+                                    self.chrome.sidebar.sync_from_profile(&self.profile);
+                                }
+                                crate::chrome::sidebar::SidebarAction::Navigate(url) => {
+                                    self.apply_chrome_action(
+                                        event_loop,
+                                        ChromeAction::NavigateUrl(url),
+                                    );
+                                }
+                                crate::chrome::sidebar::SidebarAction::Close
+                                | crate::chrome::sidebar::SidebarAction::RedrawOnly => {}
+                            }
+                            self.redraw();
+                            return;
+                        }
+                    }
                     // Contain ALL mouse buttons (incl. right/middle) inside open DevTools drawer
                     // so they never leak into the web page underneath.
                     if self.devtools.open {

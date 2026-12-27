@@ -216,6 +216,7 @@ fn private_mode_writes_zero_files_or_directories() {
     profile.session = SessionSnapshot {
         urls: vec![String::from("https://secret.example/")],
         active_index: 0,
+        ..SessionSnapshot::default()
     };
 
     assert!(profile.history.is_empty());

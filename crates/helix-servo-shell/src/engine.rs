@@ -1458,7 +1458,46 @@ impl ServoShell {
         for host in &config.shields_allow_hosts {
             let _ = shields_service.set_site_allowlisted(host, true);
         }
+        // Phase 16.3: wire real HTTPS filter-list fetcher reusing helix-network TLS stack
+        // (zero new dependencies, full certificate verification, bounded timeout & payload).
+        let fetcher: helix_adblock::ListFetcher = Arc::new(|url, timeout, max_bytes| {
+            let tls_cfg = helix_network::build_default_tls_config().map_err(|e| e.to_string())?;
+            let parsed = helix_network::HelixUrl::parse(url).map_err(|e| e.to_string())?;
+            let policy = helix_network::SchemePolicy::browser_default();
+            let limits = helix_network::NetworkLimits {
+                max_redirects: 4,
+                max_response_bytes: max_bytes,
+                connect_timeout: timeout,
+                read_timeout: timeout,
+                total_timeout: timeout,
+                ..helix_network::NetworkLimits::default()
+            };
+            let cancel = helix_network::CancellationSource::new();
+            let resp = helix_network::http_fetch_with_options(
+                &parsed,
+                helix_network::HttpMethod::Get,
+                &[],
+                None,
+                None,
+                max_bytes,
+                limits,
+                &policy,
+                &tls_cfg,
+                &cancel.token(),
+            )
+            .map_err(|e| e.to_string())?;
+            if !(200..300).contains(&resp.status) {
+                return Err(format!("HTTP {} {}", resp.status, resp.reason));
+            }
+            String::from_utf8(resp.body).map_err(|e| format!("invalid UTF-8: {e}"))
+        });
+        shields_service.set_fetcher(Some(fetcher));
         let shields = Arc::new(shields_service);
+        {
+            let cfg = shields.config();
+            servo_net::http_loader::set_block_third_party_cookies(cfg.block_third_party_cookies);
+            servo_net::http_loader::set_trim_cross_origin_referrer(cfg.trim_cross_origin_referrer);
+        }
 
         let gate = HelixNavigationGate::new(config.security_policy.clone());
         let launch_start = Instant::now();
@@ -1545,6 +1584,36 @@ impl ServoShell {
     /// Returns a shared handle to the single [`HelixShieldsService`] instance for this shell.
     pub fn shields(&self) -> Arc<HelixShieldsService> {
         Arc::clone(&self.shields)
+    }
+
+    /// Synchronizes `servo-net` runtime privacy flags from the current [`HelixShieldsService`] config.
+    pub fn sync_network_privacy_flags(&self) {
+        let cfg = self.shields.config();
+        servo_net::http_loader::set_block_third_party_cookies(cfg.block_third_party_cookies);
+        servo_net::http_loader::set_trim_cross_origin_referrer(cfg.trim_cross_origin_referrer);
+    }
+
+    /// Clears Servo's in-memory/disk HTTP cache (used by Clear Browsing Data).
+    pub fn clear_browsing_cache(&self) {
+        if let Some(ref servo) = self.servo {
+            servo.network_manager().clear_cache();
+        }
+    }
+
+    fn sanitize_navigation_url(&self, raw_url: &str) -> String {
+        let cfg = self.shields.config();
+        let mut out = raw_url.to_owned();
+        if cfg.strip_tracking_params {
+            if let Some(stripped) = helix_adblock::strip_tracking_parameters(&out) {
+                out = stripped;
+            }
+        }
+        if cfg.https_only_enabled {
+            if let Some(upgraded) = helix_adblock::upgrade_to_https_if_eligible(&out) {
+                out = upgraded;
+            }
+        }
+        out
     }
 
     /// Returns the number of subresource requests blocked by Helix Shields in `tab_id`
@@ -1697,8 +1766,9 @@ impl ServoShell {
                 });
             }
             NavigationDecision::Allow => {
-                let parsed = Url::parse(raw_url)
-                    .map_err(|e| ServoShellError::InvalidUrl(format!("{raw_url}: {e}")))?;
+                let sanitized = self.sanitize_navigation_url(raw_url);
+                let parsed = Url::parse(&sanitized)
+                    .map_err(|e| ServoShellError::InvalidUrl(format!("{sanitized}: {e}")))?;
                 let parsed_str = parsed.to_string();
                 self.tabs.begin_navigation(tab_id);
                 if let Some(tab) = self.tabs.get_mut(tab_id) {
@@ -1709,14 +1779,14 @@ impl ServoShell {
                 }
                 {
                     let mut st = self.delegate_state.borrow_mut();
-                    st.tab_urls.insert(tab_id, parsed_str);
+                    st.tab_urls.insert(tab_id, parsed_str.clone());
                     st.tab_blocked_counts.insert(tab_id, 0);
                     st.tab_cosmetic_applied.remove(&tab_id);
                 }
                 if let Some(wv) = self.webviews.get(&tab_id) {
                     wv.load(parsed);
                 } else {
-                    self.ensure_webview_for_tab(tab_id, raw_url)?;
+                    self.ensure_webview_for_tab(tab_id, &parsed_str)?;
                 }
                 self.sync_active_webview_visibility();
             }

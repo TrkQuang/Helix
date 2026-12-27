@@ -16,9 +16,14 @@
 pub mod cosmetic;
 pub mod engine;
 pub mod lists;
+pub mod privacy;
 pub mod stats;
 
 pub use cosmetic::CosmeticPlan;
 pub use engine::{BlockDecision, HelixResourceType, HelixShieldsService, ShieldsConfig};
 pub use lists::{FilterListMeta, ListFetcher};
+pub use privacy::{
+    load_custom_rules_file, save_custom_rules_file, strip_tracking_parameters,
+    upgrade_to_https_if_eligible, ShieldsLevel, ABPVN_CORE_RULES,
+};
 pub use stats::ShieldsStatsSnapshot;

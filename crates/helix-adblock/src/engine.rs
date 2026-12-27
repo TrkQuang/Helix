@@ -104,8 +104,22 @@ pub struct ShieldsConfig {
     pub tracking_protection_enabled: bool,
     /// Enables sanitized CSS cosmetic filtering.
     pub cosmetic_filtering_enabled: bool,
+    /// Enables automatic HTTPS upgrades for eligible non-local `http://` URLs.
+    pub https_only_enabled: bool,
+    /// Blocks third-party cookies when supported by the network layer.
+    pub block_third_party_cookies: bool,
+    /// Trims cross-origin `Referer` headers to origin-only.
+    pub trim_cross_origin_referrer: bool,
+    /// Strips tracking query parameters (`fbclid`, `gclid`, `yclid`, `utm_*`, etc.).
+    pub strip_tracking_params: bool,
+    /// Includes the bundled ABPVN Vietnamese filter ruleset.
+    pub abpvn_enabled: bool,
     /// Normalized lowercase hostnames where Shields is disabled.
     pub allowlisted_hosts: Vec<String>,
+    /// Normalized lowercase hostnames where JavaScript execution/loading is blocked.
+    pub block_scripts_hosts: Vec<String>,
+    /// Per-host filtering level overrides (`Standard`, `Aggressive`, `Off`).
+    pub site_levels: Vec<(String, crate::privacy::ShieldsLevel)>,
 }
 
 impl Default for ShieldsConfig {
@@ -114,7 +128,14 @@ impl Default for ShieldsConfig {
             adblock_enabled: true,
             tracking_protection_enabled: true,
             cosmetic_filtering_enabled: true,
+            https_only_enabled: true,
+            block_third_party_cookies: true,
+            trim_cross_origin_referrer: true,
+            strip_tracking_params: true,
+            abpvn_enabled: true,
             allowlisted_hosts: Vec::new(),
+            block_scripts_hosts: Vec::new(),
+            site_levels: Vec::new(),
         }
     }
 }
@@ -177,8 +198,27 @@ impl ShieldsConfig {
             "cosmetic_filtering_enabled={}",
             self.cosmetic_filtering_enabled
         );
+        let _ = writeln!(out, "https_only_enabled={}", self.https_only_enabled);
+        let _ = writeln!(
+            out,
+            "block_third_party_cookies={}",
+            self.block_third_party_cookies
+        );
+        let _ = writeln!(
+            out,
+            "trim_cross_origin_referrer={}",
+            self.trim_cross_origin_referrer
+        );
+        let _ = writeln!(out, "strip_tracking_params={}", self.strip_tracking_params);
+        let _ = writeln!(out, "abpvn_enabled={}", self.abpvn_enabled);
         for host in &self.allowlisted_hosts {
             let _ = writeln!(out, "allowlist={host}");
+        }
+        for host in &self.block_scripts_hosts {
+            let _ = writeln!(out, "block_scripts={host}");
+        }
+        for (host, level) in &self.site_levels {
+            let _ = writeln!(out, "site_level={host}:{}", level.label());
         }
         out
     }
@@ -207,10 +247,56 @@ impl ShieldsConfig {
                             cfg.cosmetic_filtering_enabled = val;
                         }
                     }
+                    "https_only_enabled" => {
+                        if let Some(val) = parse_bool(value) {
+                            cfg.https_only_enabled = val;
+                        }
+                    }
+                    "block_third_party_cookies" => {
+                        if let Some(val) = parse_bool(value) {
+                            cfg.block_third_party_cookies = val;
+                        }
+                    }
+                    "trim_cross_origin_referrer" => {
+                        if let Some(val) = parse_bool(value) {
+                            cfg.trim_cross_origin_referrer = val;
+                        }
+                    }
+                    "strip_tracking_params" => {
+                        if let Some(val) = parse_bool(value) {
+                            cfg.strip_tracking_params = val;
+                        }
+                    }
+                    "abpvn_enabled" => {
+                        if let Some(val) = parse_bool(value) {
+                            cfg.abpvn_enabled = val;
+                        }
+                    }
                     "allowlist" => {
                         if let Some(host) = Self::normalize_host(value) {
                             if !cfg.allowlisted_hosts.contains(&host) {
                                 cfg.allowlisted_hosts.push(host);
+                            }
+                        }
+                    }
+                    "block_scripts" => {
+                        if let Some(host) = Self::normalize_host(value) {
+                            if !cfg.block_scripts_hosts.contains(&host) {
+                                cfg.block_scripts_hosts.push(host);
+                            }
+                        }
+                    }
+                    "site_level" => {
+                        if let Some((h, lvl)) = value.split_once(':') {
+                            if let Some(host) = Self::normalize_host(h) {
+                                let level = crate::privacy::ShieldsLevel::from_label(lvl);
+                                if let Some(slot) =
+                                    cfg.site_levels.iter_mut().find(|(k, _)| k == &host)
+                                {
+                                    slot.1 = level;
+                                } else {
+                                    cfg.site_levels.push((host, level));
+                                }
                             }
                         }
                     }
@@ -219,7 +305,35 @@ impl ShieldsConfig {
             }
         }
         cfg.allowlisted_hosts.sort();
+        cfg.block_scripts_hosts.sort();
         cfg
+    }
+
+    /// Returns `true` if script blocking is enabled for `host` (or any parent domain).
+    pub fn is_scripts_blocked_for_host(&self, host: &str) -> bool {
+        let Some(normalized) = Self::normalize_host(host) else {
+            return false;
+        };
+        self.block_scripts_hosts.iter().any(|entry| {
+            normalized == *entry
+                || normalized
+                    .strip_suffix(entry.as_str())
+                    .is_some_and(|prefix| prefix.ends_with('.'))
+        })
+    }
+
+    /// Returns the effective [`crate::privacy::ShieldsLevel`] for `host`.
+    pub fn site_level(&self, host: &str) -> crate::privacy::ShieldsLevel {
+        if self.is_host_allowlisted(host) {
+            return crate::privacy::ShieldsLevel::Off;
+        }
+        let Some(normalized) = Self::normalize_host(host) else {
+            return crate::privacy::ShieldsLevel::Standard;
+        };
+        self.site_levels
+            .iter()
+            .find(|(k, _)| k == &normalized)
+            .map_or(crate::privacy::ShieldsLevel::Standard, |(_, lvl)| *lvl)
     }
 }
 
@@ -343,9 +457,13 @@ impl HelixShieldsService {
     ) -> Self {
         let loaded_config = storage_dir
             .as_deref()
-            .map(load_config_from_dir)
-            .unwrap_or_default();
-        let lists = load_initial_lists(storage_dir.as_deref(), extra_list_paths);
+            .map_or_default(load_config_from_dir);
+        let mut lists = load_initial_lists(storage_dir.as_deref(), extra_list_paths);
+        for list in &mut lists {
+            if list.meta.id == "abpvn-core" {
+                list.meta.enabled = loaded_config.abpvn_enabled;
+            }
+        }
         let compiled = Arc::new(CompiledEngines::compile(&lists));
         let stats = StatsTracker::new(compiled.total_rule_count, compiled.load_ms);
         let initial_status = if private_mode {
@@ -381,7 +499,14 @@ impl HelixShieldsService {
             adblock_enabled: false,
             tracking_protection_enabled: false,
             cosmetic_filtering_enabled: false,
+            https_only_enabled: false,
+            block_third_party_cookies: false,
+            trim_cross_origin_referrer: false,
+            strip_tracking_params: false,
+            abpvn_enabled: false,
             allowlisted_hosts: Vec::new(),
+            block_scripts_hosts: Vec::new(),
+            site_levels: Vec::new(),
         };
         let compiled = Arc::new(CompiledEngines::empty());
         Self {
@@ -447,6 +572,200 @@ impl HelixShieldsService {
         self.mutate_config(|cfg| cfg.cosmetic_filtering_enabled = enabled)
     }
 
+    /// Sets per-site Shields filtering level (`Standard`, `Aggressive`, or `Off`).
+    ///
+    /// # Errors
+    /// Returns an error if `host_or_url` is invalid or disk persistence fails.
+    pub fn set_site_shields_level(
+        &self,
+        host_or_url: &str,
+        level: crate::privacy::ShieldsLevel,
+    ) -> Result<crate::privacy::ShieldsLevel, String> {
+        let host = ShieldsConfig::normalize_host(host_or_url)
+            .ok_or_else(|| format!("Invalid host or URL: '{host_or_url}'"))?;
+        self.mutate_config(|cfg| {
+            if level == crate::privacy::ShieldsLevel::Off {
+                if !cfg.allowlisted_hosts.contains(&host) {
+                    cfg.allowlisted_hosts.push(host.clone());
+                    cfg.allowlisted_hosts.sort();
+                }
+            } else {
+                cfg.allowlisted_hosts.retain(|entry| entry != &host);
+            }
+            if let Some(slot) = cfg.site_levels.iter_mut().find(|(k, _)| k == &host) {
+                slot.1 = level;
+            } else {
+                cfg.site_levels.push((host.clone(), level));
+            }
+        })?;
+        Ok(level)
+    }
+
+    /// Toggles HTTPS-Only upgrade mode.
+    ///
+    /// # Errors
+    /// Returns an error if disk persistence fails.
+    pub fn set_https_only_enabled(&self, enabled: bool) -> Result<(), String> {
+        self.mutate_config(|cfg| cfg.https_only_enabled = enabled)
+    }
+
+    /// Toggles third-party cookie blocking.
+    ///
+    /// # Errors
+    /// Returns an error if disk persistence fails.
+    pub fn set_block_third_party_cookies(&self, enabled: bool) -> Result<(), String> {
+        self.mutate_config(|cfg| cfg.block_third_party_cookies = enabled)
+    }
+
+    /// Toggles cross-origin `Referer` header trimming.
+    ///
+    /// # Errors
+    /// Returns an error if disk persistence fails.
+    pub fn set_trim_cross_origin_referrer(&self, enabled: bool) -> Result<(), String> {
+        self.mutate_config(|cfg| cfg.trim_cross_origin_referrer = enabled)
+    }
+
+    /// Toggles tracking query-parameter stripping (`fbclid`, `gclid`, `utm_*`, etc.).
+    ///
+    /// # Errors
+    /// Returns an error if disk persistence fails.
+    pub fn set_strip_tracking_params(&self, enabled: bool) -> Result<(), String> {
+        self.mutate_config(|cfg| cfg.strip_tracking_params = enabled)
+    }
+
+    /// Toggles bundled ABPVN Vietnamese ruleset, recompiles engines, and persists config.
+    ///
+    /// # Errors
+    /// Returns an error if disk persistence fails.
+    pub fn set_abpvn_enabled(&self, enabled: bool) -> Result<(), String> {
+        self.mutate_config(|cfg| cfg.abpvn_enabled = enabled)?;
+        let _update_guard = self
+            .inner
+            .update_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut candidate_lists = self
+            .inner
+            .lists
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for list in &mut candidate_lists {
+            if list.meta.id == "abpvn-core" {
+                list.meta.enabled = enabled;
+            }
+        }
+        let new_engines = Arc::new(CompiledEngines::compile(&candidate_lists));
+        let new_rule_count = new_engines.total_rule_count;
+        let new_load_ms = new_engines.load_ms;
+        {
+            let mut engines_guard = self
+                .inner
+                .engines
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            let mut lists_guard = self
+                .inner
+                .lists
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            *engines_guard = new_engines;
+            *lists_guard = candidate_lists;
+        }
+        self.inner
+            .stats
+            .update_engine_metrics(new_rule_count, new_load_ms);
+        Ok(())
+    }
+
+    /// Saves user-authored custom filter rules (`custom_filters.txt`, skipped in private mode),
+    /// recompiles the ad engine, and returns the number of valid rules loaded.
+    ///
+    /// # Errors
+    /// Returns an error if rules fail validation or disk persistence fails.
+    pub fn save_custom_rules(&self, raw_rules: &str) -> Result<usize, String> {
+        let count = count_valid_rules(raw_rules, ListKind::AdStandard);
+        if !self.inner.private_mode {
+            if let Some(ref dir) = self.inner.storage_dir {
+                let path = dir.join("custom_filters.txt");
+                let _ = crate::privacy::save_custom_rules_file(&path, raw_rules, false)?;
+            }
+        }
+        let _update_guard = self
+            .inner
+            .update_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut candidate_lists = self
+            .inner
+            .lists
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        candidate_lists.retain(|l| l.meta.id != "custom-filters");
+        if count > 0 {
+            candidate_lists.push(LoadedList {
+                meta: FilterListMeta {
+                    id: String::from("custom-filters"),
+                    name: String::from("Custom Filter Rules"),
+                    source_url: String::new(),
+                    enabled: true,
+                    rule_count: count,
+                    last_updated_ms: current_epoch_ms(),
+                    version: String::from("local"),
+                    status: format!("Custom rules ({count} valid)"),
+                },
+                kind: ListKind::AdStandard,
+                raw_rules: raw_rules.to_owned(),
+            });
+        }
+        let new_engines = Arc::new(CompiledEngines::compile(&candidate_lists));
+        let new_rule_count = new_engines.total_rule_count;
+        let new_load_ms = new_engines.load_ms;
+        {
+            let mut engines_guard = self
+                .inner
+                .engines
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            let mut lists_guard = self
+                .inner
+                .lists
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            *engines_guard = new_engines;
+            *lists_guard = candidate_lists;
+        }
+        self.inner
+            .stats
+            .update_engine_metrics(new_rule_count, new_load_ms);
+        Ok(count)
+    }
+
+    /// Sets per-site script blocking for `host_or_url`.
+    ///
+    /// # Errors
+    /// Returns an error if `host_or_url` is invalid or disk persistence fails.
+    pub fn set_block_scripts_for_site(
+        &self,
+        host_or_url: &str,
+        blocked: bool,
+    ) -> Result<bool, String> {
+        let host = ShieldsConfig::normalize_host(host_or_url)
+            .ok_or_else(|| format!("Invalid host or URL: '{host_or_url}'"))?;
+        self.mutate_config(|cfg| {
+            if blocked {
+                if !cfg.block_scripts_hosts.contains(&host) {
+                    cfg.block_scripts_hosts.push(host.clone());
+                    cfg.block_scripts_hosts.sort();
+                }
+            } else {
+                cfg.block_scripts_hosts.retain(|entry| entry != &host);
+            }
+        })?;
+        Ok(blocked)
+    }
+
     /// Sets whether `host_or_url` is allowlisted (Shields disabled for that host).
     ///
     /// Returns the resulting allowlist state (`true` if now allowlisted).
@@ -509,6 +828,7 @@ impl HelixShieldsService {
     }
 
     /// Evaluates whether a network request should be blocked by Shields.
+    #[allow(clippy::too_many_lines)]
     pub fn evaluate_network_request(
         &self,
         request_url: &str,
@@ -533,6 +853,16 @@ impl HelixShieldsService {
                 return self.finish_decision(
                     false,
                     None,
+                    None,
+                    resource_type,
+                    first_party_host,
+                    start,
+                );
+            }
+            if resource_type == HelixResourceType::Script && cfg.is_scripts_blocked_for_host(host) {
+                return self.finish_decision(
+                    true,
+                    Some(String::from("helix-block-scripts")),
                     None,
                     resource_type,
                     first_party_host,

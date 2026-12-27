@@ -258,6 +258,82 @@ impl HelixServoWindowApp {
                 }
             }
             Reclaim => sh.reclaim_memory(),
+            ToggleHttpsOnly => {
+                let s = sh.shields();
+                let next = !s.config().https_only_enabled;
+                let _ = s.set_https_only_enabled(next);
+                self.chrome.status_message = Some(format!(
+                    "HTTPS-Only {}",
+                    if next { "enabled" } else { "disabled" }
+                ));
+            }
+            Toggle3pCookies => {
+                let s = sh.shields();
+                let next = !s.config().block_third_party_cookies;
+                let _ = s.set_block_third_party_cookies(next);
+                sh.sync_network_privacy_flags();
+                self.chrome.status_message = Some(format!(
+                    "Block 3P cookies {}",
+                    if next { "enabled" } else { "disabled" }
+                ));
+            }
+            ToggleReferrerTrim => {
+                let s = sh.shields();
+                let next = !s.config().trim_cross_origin_referrer;
+                let _ = s.set_trim_cross_origin_referrer(next);
+                sh.sync_network_privacy_flags();
+                self.chrome.status_message = Some(format!(
+                    "Referrer trimming {}",
+                    if next { "enabled" } else { "disabled" }
+                ));
+            }
+            ToggleStripTracking => {
+                let s = sh.shields();
+                let next = !s.config().strip_tracking_params;
+                let _ = s.set_strip_tracking_params(next);
+                self.chrome.status_message = Some(format!(
+                    "Tracking-param stripping {}",
+                    if next { "enabled" } else { "disabled" }
+                ));
+            }
+            ToggleAbpvn => {
+                let s = sh.shields();
+                let next = !s.config().abpvn_enabled;
+                let _ = s.set_abpvn_enabled(next);
+                self.shields_dirty = true;
+                self.chrome.status_message = Some(format!(
+                    "ABPVN Vietnamese list {}",
+                    if next { "enabled" } else { "disabled" }
+                ));
+            }
+            ToggleMemorySaver => {
+                self.profile.settings.memory_saver_enabled =
+                    !self.profile.settings.memory_saver_enabled;
+                let _ = self.profile.save_settings();
+                self.chrome.status_message = Some(format!(
+                    "Memory Saver {}",
+                    if self.profile.settings.memory_saver_enabled {
+                        "enabled"
+                    } else {
+                        "disabled"
+                    }
+                ));
+            }
+            ClearAllData => {
+                self.profile.history.clear();
+                let _ = self.profile.save_history();
+                let _ = self.downloads.clear_completed();
+                self.downloads.sync_to_store(&mut self.profile.downloads);
+                let _ = self.profile.save_downloads();
+                sh.clear_browsing_cache();
+                self.chrome.status_message =
+                    Some(String::from("Cleared history, downloads list, and cache"));
+            }
+            ToggleSidebar => {
+                self.chrome.sidebar.toggle();
+                self.chrome.sidebar.sync_from_profile(&self.profile);
+                self.redraw();
+            }
             _ => {
                 let settings = &mut self.profile.settings;
                 match cmd {
@@ -312,11 +388,20 @@ impl HelixServoWindowApp {
                         ev,
                         crate::chrome::context_menu::ContextMenuCmd::SavePage,
                     ),
+                    "e" if mods.shift => {
+                        self.chrome.sidebar.toggle();
+                        self.chrome.sidebar.sync_from_profile(&self.profile);
+                        self.redraw();
+                    }
                     "," => self.show_page(Page::Settings),
                     _ => return false,
                 }
                 return true;
             }
+        }
+        if mods.ctrl && mods.shift && matches!(key, KeyCode::Delete) {
+            self.show_page(Page::ClearHistory);
+            return true;
         }
         if matches!(logical, Key::Named(NamedKey::F10)) {
             if self.chrome.overlay == ActiveOverlay::MainMenu {
