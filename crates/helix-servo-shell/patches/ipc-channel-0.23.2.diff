@@ -790,3 +790,262 @@ index 009d32f..73ad129 100644
          }
      }
  
+
+# --- Phase 16.3 security hardening ---
+diff --git a/crates/helix-servo-shell/patches/ipc-channel-0.23.2/src/platform/windows/mod.rs b/crates/helix-servo-shell/patches/ipc-channel-0.23.2/src/platform/windows/mod.rs
+index 73ad129..c580d9e 100644
+--- a/crates/helix-servo-shell/patches/ipc-channel-0.23.2/src/platform/windows/mod.rs
++++ b/crates/helix-servo-shell/patches/ipc-channel-0.23.2/src/platform/windows/mod.rs
+@@ -43,8 +43,11 @@ use windows::{
+             INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
+         },
+         Security::{
+-            Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW,
+-            PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
++            Authorization::{
++                ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
++            },
++            GetTokenInformation, TokenLogonSid, TokenUser, PSECURITY_DESCRIPTOR,
++            SECURITY_ATTRIBUTES, TOKEN_GROUPS, TOKEN_QUERY, TOKEN_USER,
+         },
+         Storage::FileSystem::{
+             CreateFileA, GetFileInformationByHandleEx, ReadFile, WriteFile,
+@@ -62,8 +65,8 @@ use windows::{
+                 PIPE_TYPE_BYTE,
+             },
+             Threading::{
+-                CreateEventA, GetCurrentProcess, OpenProcess, ResetEvent, INFINITE,
+-                PROCESS_DUP_HANDLE,
++                CreateEventA, GetCurrentProcess, OpenProcess, OpenProcessToken, ResetEvent,
++                INFINITE, PROCESS_DUP_HANDLE,
+             },
+             IO::{
+                 CancelIoEx, CreateIoCompletionPort, GetOverlappedResult, GetOverlappedResultEx,
+@@ -164,6 +167,9 @@ pub fn set_windows_use_local_pipe_namespace(enabled: bool) {
+ /// Strictly forbids wildcard `S-1-15-2-1` (`ALL APPLICATION PACKAGES`).
+ static PIPE_APPCONTAINER_SID: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+ 
++/// Maximum pipe entries retained in PID transfer tracking maps (bounds memory & prevents stale PID reuse).
++const MAX_TRACKED_PIPES: usize = 4096;
++
+ /// Maps normalized pipe name (`\rust-ipc-<uuid>`) to the child PID that received its `OsIpcReceiver`.
+ static TRANSFERRED_RECEIVER_PID: LazyLock<Mutex<HashMap<String, u32>>> =
+     LazyLock::new(|| Mutex::new(HashMap::new()));
+@@ -172,9 +178,140 @@ static TRANSFERRED_RECEIVER_PID: LazyLock<Mutex<HashMap<String, u32>>> =
+ static TRANSFERRED_SENDER_PIDS: LazyLock<Mutex<HashMap<String, HashSet<u32>>>> =
+     LazyLock::new(|| Mutex::new(HashMap::new()));
+ 
++fn record_transferred_receiver_pid(key: String, pid: u32) {
++    if let Ok(mut map) = TRANSFERRED_RECEIVER_PID.lock() {
++        if map.len() >= MAX_TRACKED_PIPES && !map.contains_key(&key) {
++            if let Some(evict_key) = map.keys().next().cloned() {
++                map.remove(&evict_key);
++            }
++        }
++        map.insert(key, pid);
++    }
++}
++
++fn record_transferred_sender_pid(key: String, pid: u32) {
++    if let Ok(mut map) = TRANSFERRED_SENDER_PIDS.lock() {
++        if map.len() >= MAX_TRACKED_PIPES && !map.contains_key(&key) {
++            if let Some(evict_key) = map.keys().next().cloned() {
++                map.remove(&evict_key);
++            }
++        }
++        map.entry(key).or_default().insert(pid);
++    }
++}
++
++/// Strictly validates an AppContainer SID (`S-1-15-2-<digits>(-<digits>)*`), rejecting wildcards
++/// (`S-1-15-2-1`), empty segments, trailing hyphens, and non-digit characters.
++fn is_valid_exact_appcontainer_sid(s: &str) -> bool {
++    if s.len() > 184 || s == "S-1-15-2-1" {
++        return false;
++    }
++    let Some(rest) = s.strip_prefix("S-1-15-2-") else {
++        return false;
++    };
++    if rest.is_empty() {
++        return false;
++    }
++    rest.split('-')
++        .all(|seg| !seg.is_empty() && seg.bytes().all(|b| b.is_ascii_digit()))
++}
++
++/// Strictly validates any numeric Windows SID (`S-1-<authority>(-<subauthority>)+`).
++fn is_valid_numeric_sid(s: &str) -> bool {
++    if s.len() > 184 {
++        return false;
++    }
++    let Some(rest) = s.strip_prefix("S-1-") else {
++        return false;
++    };
++    let mut parts = rest.split('-');
++    let Some(authority) = parts.next() else {
++        return false;
++    };
++    if authority.is_empty() || !authority.bytes().all(|b| b.is_ascii_digit()) {
++        return false;
++    }
++    let mut sub_count = 0usize;
++    for seg in parts {
++        if seg.is_empty() || !seg.bytes().all(|b| b.is_ascii_digit()) {
++            return false;
++        }
++        sub_count += 1;
++    }
++    sub_count >= 1
++}
++
++/// Queries the current logon session numeric `LogonSid` (falling back to numeric `TokenUser` SID).
++fn query_owner_sid_string() -> Result<String, WinError> {
++    let mut token = HANDLE::default();
++    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)? };
++    let token_guard = WinHandle::new(token);
++
++    let mut needed = 0_u32;
++    let _ = unsafe { GetTokenInformation(token_guard.as_raw(), TokenLogonSid, None, 0, &mut needed) };
++    if needed > 0 {
++        let mut buf = vec![0_u64; (needed as usize).div_ceil(8)];
++        let ok = unsafe {
++            GetTokenInformation(
++                token_guard.as_raw(),
++                TokenLogonSid,
++                Some(buf.as_mut_ptr().cast()),
++                needed,
++                &mut needed,
++            )
++        };
++        if ok.is_ok() {
++            let groups = unsafe { &*(buf.as_ptr().cast::<TOKEN_GROUPS>()) };
++            if groups.GroupCount > 0 {
++                let psid = groups.Groups[0].Sid;
++                if let Ok(sid) = psid_to_string(psid) {
++                    if is_valid_numeric_sid(&sid) {
++                        return Ok(sid);
++                    }
++                }
++            }
++        }
++    }
++
++    let mut user_needed = 0_u32;
++    let _ = unsafe { GetTokenInformation(token_guard.as_raw(), TokenUser, None, 0, &mut user_needed) };
++    if user_needed == 0 {
++        return Err(WinError::from_hresult(ERROR_ACCESS_DENIED.to_hresult()));
++    }
++    let mut buf = vec![0_u64; (user_needed as usize).div_ceil(8)];
++    unsafe {
++        GetTokenInformation(
++            token_guard.as_raw(),
++            TokenUser,
++            Some(buf.as_mut_ptr().cast()),
++            user_needed,
++            &mut user_needed,
++        )?;
++    }
++    let user = unsafe { &*(buf.as_ptr().cast::<TOKEN_USER>()) };
++    let sid = psid_to_string(user.User.Sid)?;
++    if !is_valid_numeric_sid(&sid) {
++        return Err(WinError::from_hresult(ERROR_ACCESS_DENIED.to_hresult()));
++    }
++    Ok(sid)
++}
++
++fn psid_to_string(psid: windows::Win32::Security::PSID) -> Result<String, WinError> {
++    let mut wide_ptr = windows::core::PWSTR::null();
++    unsafe { ConvertSidToStringSidW(psid, &mut wide_ptr)? };
++    if wide_ptr.is_null() {
++        return Err(WinError::from_hresult(ERROR_ACCESS_DENIED.to_hresult()));
++    }
++    let s = unsafe { wide_ptr.to_string() }.map_err(|_| WinError::from_hresult(ERROR_ACCESS_DENIED.to_hresult()))?;
++    unsafe {
++        let _ = LocalFree(Some(HLOCAL(wide_ptr.0.cast())));
++    }
++    Ok(s)
++}
++
+ /// Configures the exact Windows AppContainer package SID granted `GRGW` access on IPC named pipes.
+ ///
+-/// Rejects `S-1-15-2-1` (`ALL APPLICATION PACKAGES`) and non-AppContainer SIDs.
++/// Rejects `S-1-15-2-1` (`ALL APPLICATION PACKAGES`) and malformed/non-AppContainer SIDs.
+ pub fn set_windows_pipe_appcontainer_sid(sid: Option<String>) -> Result<(), String> {
+     if let Some(ref s) = sid {
+         if s == "S-1-15-2-1" {
+@@ -182,9 +319,7 @@ pub fn set_windows_pipe_appcontainer_sid(sid: Option<String>) -> Result<(), Stri
+                 "refusing wildcard ALL APPLICATION PACKAGES SID (S-1-15-2-1)",
+             ));
+         }
+-        if !s.starts_with("S-1-15-2-")
+-            || !s.chars().all(|c| c.is_ascii_digit() || c == 'S' || c == '-')
+-        {
++        if !is_valid_exact_appcontainer_sid(s) {
+             return Err(format!("invalid AppContainer SID format: {s}"));
+         }
+     }
+@@ -208,9 +343,13 @@ impl Drop for LocalFreeSd {
+ }
+ 
+ fn build_pipe_security_descriptor(sid: &str) -> Result<LocalFreeSd, WinError> {
+-    // Owner: full access; exact AppContainer SID: read+write only; Low Mandatory Label
+-    // so Low-IL AppContainer children can open the duplex pipe while other AppContainers cannot.
+-    let sddl = format!("D:(A;;GA;;;OW)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)\0");
++    if !is_valid_exact_appcontainer_sid(sid) {
++        return Err(WinError::from_hresult(ERROR_ACCESS_DENIED.to_hresult()));
++    }
++    // Pin explicit numeric LogonSid (or TokenUser fallback) + SYSTEM instead of generic `OW`,
++    // matching `helix-media/src/pipe.rs`. Low Mandatory Label allows Low-IL AppContainer access.
++    let owner_sid = query_owner_sid_string()?;
++    let sddl = format!("D:(A;;GA;;;{owner_sid})(A;;GA;;;SY)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)\0");
+     let wide: Vec<u16> = sddl.encode_utf16().collect();
+     let mut sd = PSECURITY_DESCRIPTOR::default();
+     unsafe {
+@@ -334,8 +473,12 @@ impl<'data> Message<'data> {
+ 
+     fn oob_data(&self, pipe_handle: HANDLE) -> Result<Option<OutOfBandMessage>, WinError> {
+         if self.oob_len > 0 {
+-            let mut oob = postcard::from_bytes::<OutOfBandMessage>(self.oob_bytes())
+-                .expect("Failed to deserialize OOB data");
++            let mut oob = postcard::from_bytes::<OutOfBandMessage>(self.oob_bytes()).map_err(
++                |e| {
++                    win32_trace!("Rejected malformed OOB data: {:?}", e);
++                    WinError::from_hresult(ERROR_ACCESS_DENIED.to_hresult())
++                },
++            )?;
+             if oob.pull_from_sender {
+                 oob.pull_handles_from_peer(pipe_handle)?;
+             } else if oob.target_process_id != *CURRENT_PROCESS_ID {
+@@ -1700,9 +1843,7 @@ impl OsIpcSender {
+                 OsIpcChannel::Sender(mut s) => match &target {
+                     TargetProcess::Pushable(server_h, server_pid) => {
+                         if let Some(key) = get_pipe_name_key(s.handle.as_raw()) {
+-                            if let Ok(mut map) = TRANSFERRED_SENDER_PIDS.lock() {
+-                                map.entry(key).or_default().insert(*server_pid);
+-                            }
++                            record_transferred_sender_pid(key, *server_pid);
+                         }
+                         let mut raw_remote_handle = move_handle_to_process(s.handle, server_h)?;
+                         oob.channel_handles
+@@ -1723,9 +1864,7 @@ impl OsIpcSender {
+                     match &target {
+                         TargetProcess::Pushable(server_h, server_pid) => {
+                             if let Some(key) = get_pipe_name_key(handle.as_raw()) {
+-                                if let Ok(mut map) = TRANSFERRED_RECEIVER_PID.lock() {
+-                                    map.insert(key, *server_pid);
+-                                }
++                                record_transferred_receiver_pid(key, *server_pid);
+                             }
+                             let mut raw_remote_handle = move_handle_to_process(handle, server_h)?;
+                             oob.channel_handles
+@@ -1756,9 +1895,7 @@ impl OsIpcSender {
+                 match &target {
+                     TargetProcess::Pushable(server_h, server_pid) => {
+                         if let Some(key) = get_pipe_name_key(handle.as_raw()) {
+-                            if let Ok(mut map) = TRANSFERRED_RECEIVER_PID.lock() {
+-                                map.insert(key, *server_pid);
+-                            }
++                            record_transferred_receiver_pid(key, *server_pid);
+                         }
+                         let mut raw_receiver_handle = move_handle_to_process(handle, server_h)?;
+                         oob.big_data_receiver_handle =

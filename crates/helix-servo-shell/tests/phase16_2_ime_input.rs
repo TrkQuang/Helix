@@ -161,7 +161,8 @@ fn drive_ime_word(
 
 #[test]
 fn all_eight_vietnamese_phrases_telex_and_vni_web_no_duplicates() {
-    let telex_sequences: [(&str, &[&[&str]], &[&str]); 8] = [
+    type TelexCase<'a> = (&'a str, &'a [&'a [&'a str]], &'a [&'a str]);
+    let telex_sequences: [TelexCase<'_>; 8] = [
         (
             "xin chào",
             &[&["x", "xi", "xin"], &["c", "ch", "cha", "chà", "chào"]],
@@ -196,7 +197,9 @@ fn all_eight_vietnamese_phrases_telex_and_vni_web_no_duplicates() {
         (
             "Nguyễn Văn A",
             &[
-                &["N", "Ng", "Ngu", "Nguy", "Nguye", "Nguyê", "Nguyễ", "Nguyễn"],
+                &[
+                    "N", "Ng", "Ngu", "Nguy", "Nguye", "Nguyê", "Nguyễ", "Nguyễn",
+                ],
                 &["V", "Va", "Vă", "Văn"],
                 &["A"],
             ],
@@ -294,12 +297,28 @@ fn vk_packet_vietnamese_and_processkey_fallback() {
     );
     // Control char in VK_PACKET is never forwarded as text
     assert_eq!(
-        st.resolve_key_text_fallback(false, Some(VK_PACKET), Some("\x08"), true, false, false, false),
+        st.resolve_key_text_fallback(
+            false,
+            Some(VK_PACKET),
+            Some("\x08"),
+            true,
+            false,
+            false,
+            false
+        ),
         KeyTextDecision::ForwardKey
     );
     // Key release always forwards cleanly
     assert_eq!(
-        st.resolve_key_text_fallback(false, Some(VK_PACKET), Some("ệ"), false, false, false, false),
+        st.resolve_key_text_fallback(
+            false,
+            Some(VK_PACKET),
+            Some("ệ"),
+            false,
+            false,
+            false,
+            false
+        ),
         KeyTextDecision::ForwardKey
     );
     // VK_PROCESSKEY is suppressed so IME owns the keystroke

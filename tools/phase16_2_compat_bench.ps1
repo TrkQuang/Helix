@@ -1,4 +1,4 @@
-﻿# Phase 16.2 — 12-Site Real-World Compatibility Matrix & Fair Brave Stable vs Helix Benchmark (A-M)
+# Phase 16.2 — 12-Site Real-World Compatibility Matrix & Fair Brave Stable vs Helix Benchmark (A-M)
 # Windows PowerShell 5.1 compatible (NO && / ||, uses System.Diagnostics.ProcessStartInfo).
 #
 # STRICT SAFETY & HONESTY RULES:
@@ -346,23 +346,34 @@ function Invoke-HelixCompatSite {
     $stdoutLines = @($stdoutText -split "`r?`n")
     $stderrLines = @($stderrText -split "`r?`n")
     $summaryLine = ($stdoutLines | Where-Object { $_ -match '^Closed Helix Servo shell:' } | Select-Object -First 1)
+    $tabLine = ($stdoutLines | Where-Object { $_ -match '^\s+tab-\d+\s+status=' } | Select-Object -First 1)
     $errLine = ($stderrLines | Where-Object { $_ -match '^SERVO SHELL ERROR:' } | Select-Object -First 1)
 
     $status = "unknown"
     $elapsedMs = [math]::Round($sw.Elapsed.TotalMilliseconds, 2)
     $shotSource = ""
-    if ($summaryLine -match 'status=([^\s]+)') { $status = $Matches[1] }
+    if ($tabLine -match 'status=([^\s]+)') {
+        $status = $Matches[1]
+    } elseif (Test-Path $metricsFile) {
+        try {
+            $mJson = Get-Content -Path $metricsFile -Raw | ConvertFrom-Json
+            if ($mJson.tabs -and $mJson.tabs.Count -gt 0 -and $mJson.tabs[0].status) {
+                $status = [string]$mJson.tabs[0].status
+            }
+        } catch {}
+    }
     if ($summaryLine -match 'elapsed_ms=([0-9.]+)') { $elapsedMs = [double]$Matches[1] }
-    if ($stderrText -match 'source=frame_ready_fallback|frame_ready_fallback') {
+    $shotMetaLine = ($stdoutLines | Where-Object { $_ -match '^(?:GUI_)?SCREENSHOT_META=' } | Select-Object -First 1)
+    if ($shotMetaLine -match 'frame_ready_fallback') {
         $shotSource = "frame_ready_fallback"
-    } elseif ($stdoutText -match 'servo_take_screenshot') {
+    } elseif ($shotMetaLine -match 'servo_take_screenshot') {
         $shotSource = "servo_take_screenshot"
     } elseif (Test-Path $pngFile) {
         $shotSource = "screenshot_saved"
     }
 
-    $consoleErrors = @($stderrLines | Where-Object { $_ -match '\[CONSOLE ERROR\]|CONSOLE_ERROR' }).Count
-    $probeLine = ($stdoutLines | Where-Object { $_ -match '^PROBE_JS=' } | Select-Object -First 1)
+    $consoleErrors = @($stdoutLines | Where-Object { $_ -match '^\s*console\.error\b|\[CONSOLE ERROR\]|CONSOLE_ERROR' }).Count
+    $probeLine = ($stdoutLines | Where-Object { $_ -match '^PROBE_JSON=' } | Select-Object -First 1)
     $probeObj = $null
     $finalUrl = $Site.url
     $title = ""
@@ -371,7 +382,7 @@ function Invoke-HelixCompatSite {
     $scripts = 0
     $scrollCheck = "NOT_TESTED"
     if ($probeLine) {
-        $rawJson = $probeLine.Substring("PROBE_JS=".Length)
+        $rawJson = $probeLine.Substring("PROBE_JSON=".Length)
         try {
             $probeObj = $rawJson | ConvertFrom-Json
             if ($probeObj.url) { $finalUrl = [string]$probeObj.url }

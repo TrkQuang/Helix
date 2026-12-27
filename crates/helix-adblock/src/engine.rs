@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::Instant;
 
@@ -315,6 +315,8 @@ struct ServiceInner {
     storage_dir: Option<PathBuf>,
     private_mode: bool,
     config: RwLock<ShieldsConfig>,
+    config_io_lock: Mutex<()>,
+    update_lock: Mutex<()>,
     engines: RwLock<Arc<CompiledEngines>>,
     lists: RwLock<Vec<LoadedList>>,
     update_status: RwLock<String>,
@@ -361,6 +363,8 @@ impl HelixShieldsService {
                 storage_dir,
                 private_mode,
                 config: RwLock::new(loaded_config),
+                config_io_lock: Mutex::new(()),
+                update_lock: Mutex::new(()),
                 engines: RwLock::new(compiled),
                 lists: RwLock::new(lists),
                 update_status: RwLock::new(initial_status),
@@ -385,6 +389,8 @@ impl HelixShieldsService {
                 storage_dir: None,
                 private_mode,
                 config: RwLock::new(config),
+                config_io_lock: Mutex::new(()),
+                update_lock: Mutex::new(()),
                 engines: RwLock::new(compiled),
                 lists: RwLock::new(Vec::new()),
                 update_status: RwLock::new("Shields disabled".to_string()),
@@ -745,6 +751,12 @@ impl HelixShieldsService {
         version: &str,
     ) -> Result<usize, String> {
         let validated = validate_list_bytes(raw_rules.as_bytes())?;
+        // Serialize list mutations so concurrent updates cannot lose writes or produce split state.
+        let _update_guard = self
+            .inner
+            .update_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
 
         // Stage candidate list snapshot outside engine write lock.
         let (candidate_lists, kind, rule_count) = {
@@ -784,25 +796,24 @@ impl HelixShieldsService {
             }
         }
 
-        // Compile new engine entirely outside locks so concurrent reads never block.
+        // Compile new engine outside reader locks so concurrent request matching stays lock-free.
         let new_engines = Arc::new(CompiledEngines::compile(&candidate_lists));
         let new_rule_count = new_engines.total_rule_count;
         let new_load_ms = new_engines.load_ms;
 
+        // Acquire both write locks together (consistent lock order) to prevent split-state reads.
         {
             let mut engines_guard = self
                 .inner
                 .engines
                 .write()
                 .unwrap_or_else(PoisonError::into_inner);
-            *engines_guard = new_engines;
-        }
-        {
             let mut lists_guard = self
                 .inner
                 .lists
                 .write()
                 .unwrap_or_else(PoisonError::into_inner);
+            *engines_guard = new_engines;
             *lists_guard = candidate_lists;
         }
 
@@ -871,19 +882,34 @@ impl HelixShieldsService {
     }
 
     fn mutate_config(&self, f: impl FnOnce(&mut ShieldsConfig)) -> Result<(), String> {
-        let mut guard = self
+        let _io_guard = self
             .inner
-            .config
-            .write()
+            .config_io_lock
+            .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let mut next = guard.clone();
-        f(&mut next);
+        let next = {
+            let mut next = self
+                .inner
+                .config
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            f(&mut next);
+            next
+        };
+        // Perform atomic disk I/O (including sync_all) outside the config read/write lock
+        // so concurrent evaluate_network_request callers never stall on disk latency.
         if !self.inner.private_mode {
             if let Some(ref dir) = self.inner.storage_dir {
                 let path = dir.join(CONFIG_FILE_NAME);
                 atomic_write_file(&path, next.to_config_text().as_bytes())?;
             }
         }
+        let mut guard = self
+            .inner
+            .config
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
         *guard = next;
         Ok(())
     }

@@ -672,3 +672,56 @@ fn test_background_update_honest_status_and_fetcher() {
             .blocked
     );
 }
+
+#[test]
+fn test_phase16_3_cosmetic_and_localhost_and_concurrent_updates() {
+    // Backslash escape and CSS comment delimiters must be rejected.
+    assert!(sanitize_selector(".ad\\75 rl(evil)").is_none());
+    assert!(sanitize_selector(".ad/*comment*/").is_none());
+    assert!(sanitize_selector(".ad*/").is_none());
+
+    // Localhost subresources must NOT be blocked by HOSTS_CORE_RULES.
+    let shields = HelixShieldsService::new(None, true, &[]);
+    let local_res = shields.evaluate_network_request(
+        "http://localhost:8080/app.js",
+        "http://localhost:8080/",
+        HelixResourceType::Script,
+        false,
+    );
+    assert!(
+        !local_res.blocked,
+        "localhost subresource must not be blocked"
+    );
+
+    // Concurrent validated updates must serialize cleanly without lost updates or split state.
+    let dir = TempDir::new("concurrent_updates");
+    let svc = HelixShieldsService::new(Some(dir.path().clone()), false, &[]);
+    let s1 = svc.clone();
+    let s2 = svc.clone();
+    let t1 = thread::spawn(move || {
+        s1.apply_validated_list_update("easylist-core", "||race-ad-one.example^\n", "v1")
+    });
+    let t2 = thread::spawn(move || {
+        s2.apply_validated_list_update("easyprivacy-core", "||race-track-two.example^\n", "v2")
+    });
+    assert!(t1.join().expect("join t1").is_ok());
+    assert!(t2.join().expect("join t2").is_ok());
+    assert!(
+        svc.evaluate_network_request(
+            "https://race-ad-one.example/a.js",
+            "https://site.example/",
+            HelixResourceType::Script,
+            false,
+        )
+        .blocked
+    );
+    assert!(
+        svc.evaluate_network_request(
+            "https://race-track-two.example/t.js",
+            "https://site.example/",
+            HelixResourceType::Script,
+            false,
+        )
+        .blocked
+    );
+}

@@ -141,21 +141,22 @@ impl DualPipeServer {
     pub fn accept(self) -> Result<(PipeReader, PipeWriter, u32), MediaError> {
         let client_pid = accept_one_pipe(&self.cmd_in)?;
         let evt_client_pid = accept_one_pipe(&self.evt_out)?;
-        if client_pid != 0 && evt_client_pid != 0 && evt_client_pid != client_pid {
+        if client_pid == 0 || evt_client_pid == 0 {
+            return Err(MediaError::Unauthorized(format!(
+                "pipe client PID unavailable on {}: cmd={client_pid}, evt={evt_client_pid}",
+                self.base_name
+            )));
+        }
+        if evt_client_pid != client_pid {
             return Err(MediaError::Unauthorized(format!(
                 "pipe client PID mismatch on {}: cmd={client_pid}, evt={evt_client_pid}",
                 self.base_name
             )));
         }
-        let resolved_pid = if client_pid != 0 {
-            client_pid
-        } else {
-            evt_client_pid
-        };
         Ok((
             PipeReader(self.cmd_in),
             PipeWriter(self.evt_out),
-            resolved_pid,
+            client_pid,
         ))
     }
 }

@@ -890,7 +890,10 @@ impl DevToolsState {
         let tab_w = (tabs_avail / 3.0).clamp(0.0, 86.0);
         let mut tx = drawer.x + SPACE_8;
         for (idx, tab) in DevToolsTab::ALL.iter().copied().enumerate() {
-            lay.tabs[idx] = (tab, UiRect::new(tx, header_y + 2.0, tab_w, (header_h - 4.0).max(0.0)));
+            lay.tabs[idx] = (
+                tab,
+                UiRect::new(tx, header_y + 2.0, tab_w, (header_h - 4.0).max(0.0)),
+            );
             tx += tab_w + 2.0;
         }
 
@@ -914,8 +917,7 @@ impl DevToolsState {
                 let input_h = DEVTOOLS_INPUT_HEIGHT.min(content_h);
                 let body_h = (content_h - input_h).max(0.0);
                 lay.console_body = UiRect::new(drawer.x, content_y, drawer.w, body_h);
-                lay.console_input =
-                    UiRect::new(drawer.x, content_y + body_h, drawer.w, input_h);
+                lay.console_input = UiRect::new(drawer.x, content_y + body_h, drawer.w, input_h);
             }
             DevToolsTab::Elements => {
                 let input_h = DEVTOOLS_INPUT_HEIGHT.min(content_h);
@@ -929,7 +931,8 @@ impl DevToolsState {
                 lay.dom_pane = UiRect::new(drawer.x, content_y, dom_w, split_h);
                 lay.style_pane = UiRect::new(drawer.x + dom_w, content_y, style_w, split_h);
                 let apply_w = if drawer.w >= 140.0 { 62.0 } else { 0.0 };
-                let style_input_w = (drawer.w - apply_w - if apply_w > 0.0 { SPACE_8 } else { 0.0 }).max(0.0);
+                let style_input_w =
+                    (drawer.w - apply_w - if apply_w > 0.0 { SPACE_8 } else { 0.0 }).max(0.0);
                 lay.style_input =
                     UiRect::new(drawer.x, content_y + split_h, style_input_w, input_h);
                 if apply_w > 0.0 {
@@ -1175,7 +1178,11 @@ impl DevToolsState {
             }
         };
         if active_tab == DevToolsTab::Console && lay.console_body.contains(x, y) {
-            return apply(&mut data.console_scroll, data.console.len(), lay.console_body.h);
+            return apply(
+                &mut data.console_scroll,
+                data.console.len(),
+                lay.console_body.h,
+            );
         }
         if active_tab == DevToolsTab::Elements && lay.dom_pane.contains(x, y) {
             return apply(&mut data.dom_scroll, data.dom_nodes.len(), lay.dom_pane.h);
@@ -1334,36 +1341,59 @@ impl DevToolsState {
 
     /// Builds the JS command string for taking a bounded DOM snapshot.
     pub fn build_snapshot_js() -> String {
-        DEVTOOLS_JS
-            .replace("__MODE__", &json_quote_str("snapshot"))
-            .replace("__SELECTOR__", "\"\"")
-            .replace("__PROP__", "\"\"")
-            .replace("__VALUE__", "\"\"")
+        let mode = json_quote_str("snapshot");
+        replace_placeholders_single_pass(
+            DEVTOOLS_JS,
+            &[
+                ("__MODE__", &mode),
+                ("__SELECTOR__", "\"\""),
+                ("__PROP__", "\"\""),
+                ("__VALUE__", "\"\""),
+            ],
+        )
     }
 
     /// Builds the JS command string for inspecting a selected element by CSS selector.
     pub fn build_inspect_js(selector: &str) -> String {
-        DEVTOOLS_JS
-            .replace("__MODE__", &json_quote_str("inspect"))
-            .replace("__SELECTOR__", &json_quote_str(selector))
-            .replace("__PROP__", "\"\"")
-            .replace("__VALUE__", "\"\"")
+        let mode = json_quote_str("inspect");
+        let sel = json_quote_str(selector);
+        replace_placeholders_single_pass(
+            DEVTOOLS_JS,
+            &[
+                ("__MODE__", &mode),
+                ("__SELECTOR__", &sel),
+                ("__PROP__", "\"\""),
+                ("__VALUE__", "\"\""),
+            ],
+        )
     }
 
     /// Builds the JS command string for editing an inline CSS property safely.
     pub fn build_set_style_js(selector: &str, property: &str, value: &str) -> String {
-        DEVTOOLS_JS
-            .replace("__MODE__", &json_quote_str("set_style"))
-            .replace("__SELECTOR__", &json_quote_str(selector))
-            .replace("__PROP__", &json_quote_str(property))
-            .replace("__VALUE__", &json_quote_str(value))
+        let mode = json_quote_str("set_style");
+        let sel = json_quote_str(selector);
+        let prop = json_quote_str(property);
+        let val = json_quote_str(value);
+        replace_placeholders_single_pass(
+            DEVTOOLS_JS,
+            &[
+                ("__MODE__", &mode),
+                ("__SELECTOR__", &sel),
+                ("__PROP__", &prop),
+                ("__VALUE__", &val),
+            ],
+        )
     }
 
     /// Parses a JSON payload emitted by `devtools.js` (`mode: "snapshot"`) and updates `tab_id`.
     ///
     /// # Errors
     /// Returns an error string when JSON is malformed, oversized, or reports `ok: false`.
-    pub fn apply_dom_snapshot_json(&mut self, tab_id: u64, raw_json: &str) -> Result<usize, String> {
+    pub fn apply_dom_snapshot_json(
+        &mut self,
+        tab_id: u64,
+        raw_json: &str,
+    ) -> Result<usize, String> {
         let value = parse_json_bounded(raw_json)?;
         let obj = value
             .as_object()
@@ -1376,8 +1406,8 @@ impl DevToolsState {
             return Err(msg);
         }
         let truncated = obj_bool(obj, "truncated").unwrap_or(false);
-        let arr = obj_array(obj, "nodes")
-            .ok_or_else(|| String::from("snapshot missing nodes array"))?;
+        let arr =
+            obj_array(obj, "nodes").ok_or_else(|| String::from("snapshot missing nodes array"))?;
         let mut nodes = Vec::with_capacity(arr.len().min(MAX_DEVTOOLS_DOM_NODES));
         for item in arr.iter().take(MAX_DEVTOOLS_DOM_NODES) {
             let Some(n) = item.as_object() else {
@@ -1472,7 +1502,12 @@ impl DevToolsState {
         }
         let s = scale.max(0.1);
         let mut canvas = Canvas::new(buf, width, height, s, light);
-        self.paint_on_canvas(&mut canvas, width as f32 / s, height as f32 / s, chrome_height);
+        self.paint_on_canvas(
+            &mut canvas,
+            width as f32 / s,
+            height as f32 / s,
+            chrome_height,
+        );
     }
 
     /// Paints the DevTools drawer directly onto an existing Chrome [`Canvas`].
@@ -1502,7 +1537,12 @@ impl DevToolsState {
             p.border
         };
         c.rect(
-            UiRect::new(lay.resize_handle.x, lay.resize_handle.y, lay.resize_handle.w, 1.0),
+            UiRect::new(
+                lay.resize_handle.x,
+                lay.resize_handle.y,
+                lay.resize_handle.w,
+                1.0,
+            ),
             handle_color,
         );
         if self.resizing || self.hovered == Some(DevToolsHitTarget::ResizeHandle) {
@@ -1543,7 +1583,12 @@ impl DevToolsState {
             c.center(tab.label(), rect, TOOLTIP_TEXT, weight, label_color);
             if active {
                 c.rect(
-                    UiRect::new(rect.x + SPACE_8, rect.y + rect.h - 2.0, (rect.w - SPACE_16).max(0.0), 2.0),
+                    UiRect::new(
+                        rect.x + SPACE_8,
+                        rect.y + rect.h - 2.0,
+                        (rect.w - SPACE_16).max(0.0),
+                        2.0,
+                    ),
                     p.accent,
                 );
             }
@@ -1581,7 +1626,11 @@ impl DevToolsState {
         // Action buttons.
         if lay.refresh_dom_button.w > 0.0 {
             let hover = self.hovered == Some(DevToolsHitTarget::RefreshDomButton);
-            c.round(lay.refresh_dom_button, RADIUS_SM, if hover { p.hover } else { p.surface });
+            c.round(
+                lay.refresh_dom_button,
+                RADIUS_SM,
+                if hover { p.hover } else { p.surface },
+            );
             c.center("Refresh", lay.refresh_dom_button, 11.5, MEDIUM, p.text);
         }
         if lay.clear_button.w > 0.0 {
@@ -1625,7 +1674,10 @@ impl DevToolsState {
                     if entry.level == DevToolsConsoleLevel::Error {
                         c.rect(row_rect, Color::rgba(p.error.r, p.error.g, p.error.b, 28));
                     } else if entry.level == DevToolsConsoleLevel::Warn {
-                        c.rect(row_rect, Color::rgba(p.warning.r, p.warning.g, p.warning.b, 24));
+                        c.rect(
+                            row_rect,
+                            Color::rgba(p.warning.r, p.warning.g, p.warning.b, 24),
+                        );
                     }
                     let tag_color = match entry.level {
                         DevToolsConsoleLevel::Error => p.error,
@@ -1667,7 +1719,12 @@ impl DevToolsState {
                 if d.console.is_empty() {
                     c.text(
                         "Console is empty. Evaluate JavaScript below.",
-                        UiRect::new(body.x + SPACE_12, body.y + SPACE_8, (body.w - SPACE_16).max(0.0), 22.0),
+                        UiRect::new(
+                            body.x + SPACE_12,
+                            body.y + SPACE_8,
+                            (body.w - SPACE_16).max(0.0),
+                            22.0,
+                        ),
                         TOOLTIP_TEXT,
                         REGULAR,
                         p.muted,
@@ -1676,7 +1733,12 @@ impl DevToolsState {
             } else {
                 c.text(
                     "Console is empty. Evaluate JavaScript below.",
-                    UiRect::new(body.x + SPACE_12, body.y + SPACE_8, (body.w - SPACE_16).max(0.0), 22.0),
+                    UiRect::new(
+                        body.x + SPACE_12,
+                        body.y + SPACE_8,
+                        (body.w - SPACE_16).max(0.0),
+                        22.0,
+                    ),
                     TOOLTIP_TEXT,
                     REGULAR,
                     p.muted,
@@ -1746,9 +1808,15 @@ impl DevToolsState {
                         let selected = d.selected_dom_index == Some(idx);
                         let hovered = self.hovered == Some(DevToolsHitTarget::DomRow(idx));
                         if selected {
-                            c.rect(UiRect::new(lay.dom_pane.x, y, lay.dom_pane.w, DEVTOOLS_ROW_HEIGHT), p.selected);
+                            c.rect(
+                                UiRect::new(lay.dom_pane.x, y, lay.dom_pane.w, DEVTOOLS_ROW_HEIGHT),
+                                p.selected,
+                            );
                         } else if hovered {
-                            c.rect(UiRect::new(lay.dom_pane.x, y, lay.dom_pane.w, DEVTOOLS_ROW_HEIGHT), p.hover);
+                            c.rect(
+                                UiRect::new(lay.dom_pane.x, y, lay.dom_pane.w, DEVTOOLS_ROW_HEIGHT),
+                                p.hover,
+                            );
                         }
                         let indent = (f32::from(node.depth) * 10.0).min(lay.dom_pane.w * 0.45);
                         let mut label = format!("<{}", node.tag);
@@ -1804,7 +1872,13 @@ impl DevToolsState {
             let mut y = lay.style_pane.y + SPACE_4;
             if let Some(d) = data {
                 if let Some(ref err) = d.last_error {
-                    c.text(err, UiRect::new(inner_x, y, inner_w, 18.0), 11.5, SEMIBOLD, p.error);
+                    c.text(
+                        err,
+                        UiRect::new(inner_x, y, inner_w, 18.0),
+                        11.5,
+                        SEMIBOLD,
+                        p.error,
+                    );
                     y += 20.0;
                 }
                 if let Some(ref det) = d.selected_details {
@@ -1854,7 +1928,10 @@ impl DevToolsState {
                 UiRect::new(lay.drawer.x, input_r.y, lay.drawer.w, input_r.h),
                 p.field,
             );
-            c.rect(UiRect::new(lay.drawer.x, input_r.y, lay.drawer.w, 1.0), p.border);
+            c.rect(
+                UiRect::new(lay.drawer.x, input_r.y, lay.drawer.w, 1.0),
+                p.border,
+            );
             let focused = self.focused_input == DevToolsInputFocus::Style;
             paint_input_text(
                 c,
@@ -1896,7 +1973,10 @@ impl DevToolsState {
         // Column header row.
         let hdr_h = DEVTOOLS_ROW_HEIGHT.min(body.h);
         c.rect(UiRect::new(body.x, body.y, body.w, hdr_h), p.bar);
-        c.rect(UiRect::new(body.x, body.y + hdr_h - 1.0, body.w, 1.0), p.border);
+        c.rect(
+            UiRect::new(body.x, body.y + hdr_h - 1.0, body.w, 1.0),
+            p.border,
+        );
 
         let method_w = 50.0;
         let status_w = 72.0;
@@ -1910,11 +1990,41 @@ impl DevToolsState {
         let x_time = x_type + type_w;
         let x_url = x_time + time_w;
 
-        c.text("Method", UiRect::new(x_method, body.y, method_w, hdr_h), 11.0, SEMIBOLD, p.secondary);
-        c.text("Shields", UiRect::new(x_status, body.y, status_w, hdr_h), 11.0, SEMIBOLD, p.secondary);
-        c.text("Type", UiRect::new(x_type, body.y, type_w, hdr_h), 11.0, SEMIBOLD, p.secondary);
-        c.text("Time", UiRect::new(x_time, body.y, time_w, hdr_h), 11.0, SEMIBOLD, p.secondary);
-        c.text("URL", UiRect::new(x_url, body.y, url_w, hdr_h), 11.0, SEMIBOLD, p.secondary);
+        c.text(
+            "Method",
+            UiRect::new(x_method, body.y, method_w, hdr_h),
+            11.0,
+            SEMIBOLD,
+            p.secondary,
+        );
+        c.text(
+            "Shields",
+            UiRect::new(x_status, body.y, status_w, hdr_h),
+            11.0,
+            SEMIBOLD,
+            p.secondary,
+        );
+        c.text(
+            "Type",
+            UiRect::new(x_type, body.y, type_w, hdr_h),
+            11.0,
+            SEMIBOLD,
+            p.secondary,
+        );
+        c.text(
+            "Time",
+            UiRect::new(x_time, body.y, time_w, hdr_h),
+            11.0,
+            SEMIBOLD,
+            p.secondary,
+        );
+        c.text(
+            "URL",
+            UiRect::new(x_url, body.y, url_w, hdr_h),
+            11.0,
+            SEMIBOLD,
+            p.secondary,
+        );
 
         let Some(d) = self.active_tab_data() else {
             return;
@@ -1922,7 +2032,12 @@ impl DevToolsState {
         if d.network.is_empty() {
             c.text(
                 "No requests captured yet for this tab.",
-                UiRect::new(body.x + SPACE_12, body.y + hdr_h + SPACE_8, (body.w - SPACE_16).max(0.0), 22.0),
+                UiRect::new(
+                    body.x + SPACE_12,
+                    body.y + hdr_h + SPACE_8,
+                    (body.w - SPACE_16).max(0.0),
+                    22.0,
+                ),
                 TOOLTIP_TEXT,
                 REGULAR,
                 p.muted,
@@ -1930,18 +2045,57 @@ impl DevToolsState {
             return;
         }
         let visible = ((body.h - hdr_h) / DEVTOOLS_ROW_HEIGHT).floor().max(0.0) as usize;
-        for (i, entry) in d.network.iter().skip(d.network_scroll).take(visible).enumerate() {
+        for (i, entry) in d
+            .network
+            .iter()
+            .skip(d.network_scroll)
+            .take(visible)
+            .enumerate()
+        {
             let y = body.y + hdr_h + i as f32 * DEVTOOLS_ROW_HEIGHT;
             let status_color = match entry.status {
                 DevToolsNetworkStatus::Allowed => p.success,
                 DevToolsNetworkStatus::Blocked => p.error,
             };
-            c.text(&entry.method, UiRect::new(x_method, y, method_w, DEVTOOLS_ROW_HEIGHT), 11.5, REGULAR, p.secondary);
-            c.text(entry.status.label(), UiRect::new(x_status, y, status_w, DEVTOOLS_ROW_HEIGHT), 11.0, SEMIBOLD, status_color);
-            c.text(&entry.resource_type, UiRect::new(x_type, y, type_w, DEVTOOLS_ROW_HEIGHT), 11.5, REGULAR, p.muted);
-            c.text(&format!("{}ms", entry.elapsed_ms), UiRect::new(x_time, y, time_w, DEVTOOLS_ROW_HEIGHT), 11.5, REGULAR, p.muted);
-            c.text(&entry.url, UiRect::new(x_url, y, url_w, DEVTOOLS_ROW_HEIGHT), 11.5, REGULAR, p.text);
-            c.rect(UiRect::new(body.x, y + DEVTOOLS_ROW_HEIGHT - 1.0, body.w, 1.0), p.bg);
+            c.text(
+                &entry.method,
+                UiRect::new(x_method, y, method_w, DEVTOOLS_ROW_HEIGHT),
+                11.5,
+                REGULAR,
+                p.secondary,
+            );
+            c.text(
+                entry.status.label(),
+                UiRect::new(x_status, y, status_w, DEVTOOLS_ROW_HEIGHT),
+                11.0,
+                SEMIBOLD,
+                status_color,
+            );
+            c.text(
+                &entry.resource_type,
+                UiRect::new(x_type, y, type_w, DEVTOOLS_ROW_HEIGHT),
+                11.5,
+                REGULAR,
+                p.muted,
+            );
+            c.text(
+                &format!("{}ms", entry.elapsed_ms),
+                UiRect::new(x_time, y, time_w, DEVTOOLS_ROW_HEIGHT),
+                11.5,
+                REGULAR,
+                p.muted,
+            );
+            c.text(
+                &entry.url,
+                UiRect::new(x_url, y, url_w, DEVTOOLS_ROW_HEIGHT),
+                11.5,
+                REGULAR,
+                p.text,
+            );
+            c.rect(
+                UiRect::new(body.x, y + DEVTOOLS_ROW_HEIGHT - 1.0, body.w, 1.0),
+                p.bg,
+            );
         }
     }
 
@@ -1982,7 +2136,10 @@ fn paint_input_text(
     if display.is_empty() {
         c.text(placeholder, area, TOOLTIP_TEXT, REGULAR, p.muted);
         if focused {
-            c.rect(UiRect::new(area.x, area.y + 6.0, 1.5, (area.h - 12.0).max(0.0)), p.accent);
+            c.rect(
+                UiRect::new(area.x, area.y + 6.0, 1.5, (area.h - 12.0).max(0.0)),
+                p.accent,
+            );
         }
         return;
     }
@@ -1992,7 +2149,12 @@ fn paint_input_text(
             let x0 = area.x + c.measure(&input.text[..sel.start], TOOLTIP_TEXT, REGULAR);
             let x1 = area.x + c.measure(&input.text[..sel.end], TOOLTIP_TEXT, REGULAR);
             c.round(
-                UiRect::new(x0, area.y + 5.0, (x1 - x0).max(2.0).min(area.w), (area.h - 10.0).max(0.0)),
+                UiRect::new(
+                    x0,
+                    area.y + 5.0,
+                    (x1 - x0).max(2.0).min(area.w),
+                    (area.h - 10.0).max(0.0),
+                ),
                 2.0,
                 p.selected,
             );
@@ -2009,7 +2171,12 @@ fn paint_input_text(
             let pre_w = c.measure(pre, TOOLTIP_TEXT, REGULAR);
             let x = (area.x + prefix_w).min(area.x + area.w);
             c.rect(
-                UiRect::new(x, area.y + area.h - 5.0, pre_w.min((area.x + area.w - x).max(0.0)), 1.5),
+                UiRect::new(
+                    x,
+                    area.y + area.h - 5.0,
+                    pre_w.min((area.x + area.w - x).max(0.0)),
+                    1.5,
+                ),
                 p.accent,
             );
         } else {
@@ -2407,8 +2574,8 @@ impl JsonParser<'_> {
             .get(self.pos..self.pos + 4)
             .ok_or_else(|| String::from("truncated \\uXXXX escape"))?;
         self.pos += 4;
-        let text = std::str::from_utf8(slice)
-            .map_err(|_| String::from("invalid \\uXXXX escape"))?;
+        let text =
+            std::str::from_utf8(slice).map_err(|_| String::from("invalid \\uXXXX escape"))?;
         u16::from_str_radix(text, 16).map_err(|_| String::from("invalid hex in \\uXXXX escape"))
     }
 }
@@ -2422,5 +2589,64 @@ const fn utf8_char_width(first: u8) -> usize {
         4
     } else {
         1
+    }
+}
+
+/// Replaces placeholders in `template` in a single linear pass so substituted values
+/// containing another placeholder token (e.g. `__PROP__`, `__VALUE__`) are never re-scanned.
+fn replace_placeholders_single_pass(template: &str, replacements: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len().saturating_add(64));
+    let mut rest = template;
+    while !rest.is_empty() {
+        let mut next_match: Option<(usize, &str, &str)> = None;
+        for &(needle, value) in replacements {
+            if needle.is_empty() {
+                continue;
+            }
+            if let Some(pos) = rest.find(needle) {
+                if next_match.is_none_or(|(best_pos, _, _)| pos < best_pos) {
+                    next_match = Some((pos, needle, value));
+                }
+            }
+        }
+        match next_match {
+            Some((pos, needle, value)) => {
+                out.push_str(&rest[..pos]);
+                out.push_str(value);
+                rest = &rest[pos + needle.len()..];
+            }
+            None => {
+                out.push_str(rest);
+                break;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod placeholder_security_tests {
+    use super::*;
+
+    #[test]
+    fn single_pass_prevents_chained_placeholder_injection() {
+        let poison_selector = "__PROP__\" + alert(1) + \"__VALUE__";
+        let js = DevToolsState::build_set_style_js(poison_selector, "color__VALUE__", "red");
+        let expected_sel = json_quote_str(poison_selector);
+        let expected_prop = json_quote_str("color__VALUE__");
+        let expected_val = json_quote_str("red");
+        assert!(
+            js.contains(&expected_sel),
+            "selector literal must remain intact and quoted once"
+        );
+        assert!(
+            js.contains(&expected_prop),
+            "property literal must remain intact and quoted once"
+        );
+        assert!(js.contains(&expected_val), "value literal must appear once");
+        assert!(
+            !js.contains("__MODE__") && !js.contains("__SELECTOR__") && !js.contains("\"\"color"),
+            "no unexpanded template tokens or broken quote boundaries allowed"
+        );
     }
 }

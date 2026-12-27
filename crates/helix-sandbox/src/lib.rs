@@ -16,15 +16,17 @@ mod windows_sandbox;
 
 #[cfg(not(windows))]
 pub use fallback::{
-    apply_renderer_self_hardening, current_pid, enumerate_child_pids, query_child_process_memory,
+    apply_renderer_self_hardening, attach_parent_console_if_needed, current_pid,
+    enumerate_child_pids, open_file_picker_dialog, query_child_process_memory,
     query_current_process_memory, query_process_memory_detailed, query_wheel_scroll_lines,
-    WindowsJobObject,
+    save_file_dialog, terminate_process_if_alive, WindowsJobObject,
 };
 #[cfg(windows)]
 pub use windows_sandbox::{
-    apply_renderer_self_hardening, current_pid, enumerate_child_pids, probe_restricted_token,
+    apply_renderer_self_hardening, attach_parent_console_if_needed, current_pid,
+    enumerate_child_pids, open_file_picker_dialog, probe_restricted_token,
     query_child_process_memory, query_current_process_memory, query_process_memory_detailed,
-    query_wheel_scroll_lines, WindowsJobObject,
+    query_wheel_scroll_lines, save_file_dialog, terminate_process_if_alive, WindowsJobObject,
 };
 
 pub use appcontainer::{

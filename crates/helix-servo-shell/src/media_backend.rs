@@ -37,6 +37,8 @@ use servo_media_dummy::DummyBackend;
 pub const ENV_MEDIA_PIPE: &str = "HELIX_MEDIA_PIPE";
 /// Environment variable passing the 64-hex-char CSPRNG auth token for the media bridge.
 pub const ENV_MEDIA_TOKEN: &str = "HELIX_MEDIA_TOKEN";
+/// Environment variable pinning the Browser Broker PID for `GetNamedPipeServerProcessId`.
+pub const ENV_MEDIA_BROKER_PID: &str = "HELIX_MEDIA_BROKER_PID";
 /// Environment variable enabling zero-copy GPU `VideoFrameData::Texture` mode in children.
 pub const ENV_GPU_MEDIA: &str = "HELIX_GPU_MEDIA";
 
@@ -112,7 +114,11 @@ impl Transport {
             std::env::var(ENV_MEDIA_TOKEN),
         ) {
             if !pipe.is_empty() && !tok.is_empty() {
-                return MediaBridgeClient::connect(&pipe, &tok)
+                let expected_pid = std::env::var(ENV_MEDIA_BROKER_PID)
+                    .ok()
+                    .and_then(|s| s.trim().parse::<u32>().ok())
+                    .filter(|&p| p != 0);
+                return MediaBridgeClient::connect_verified(&pipe, &tok, expected_pid)
                     .map(Self::Bridge)
                     .map_err(|e| e.to_string());
             }

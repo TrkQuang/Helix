@@ -1,4 +1,4 @@
-﻿# Phase 16 — Helix Shields Evaluation Harness (A/B Benchmarks, 11-Site Compat, 2x180s Soaks)
+# Phase 16 — Helix Shields Evaluation Harness (A/B Benchmarks, 11-Site Compat, 2x180s Soaks)
 #
 # STRICT RULES:
 #   - ALL soak tests are STRICTLY 180 seconds (3 minutes), checkpoints T=0/60/120/180s.
@@ -870,17 +870,17 @@ document.addEventListener('DOMContentLoaded', function () {
     $videoHtml = "<!doctype html><html><head><meta charset='utf-8'><title>Helix P16 Video 480p</title><style>body{margin:0;background:#111}video{width:100vw;height:100vh;object-fit:contain;display:block}</style></head><body><video src='/sample_480p.mp4' autoplay muted loop playsinline></video></body></html>"
     Set-Content -Path (Join-Path $fpDir "video_480p.html") -Encoding UTF8 -Value $videoHtml
 
-    # Filter list 1: targeted local A/B rules (filename avoids 'host'/'privacy'/'tracker' -> ListKind::AdStandard)
+    # Filter list 1: targeted local A/B rules (ABP ||host anchors omit :port)
     $abList = @"
 ! Title: Helix P16 Local A/B Test Rules
-! Blocks ad/tracker endpoints on 127.0.0.1:18716 without affecting first-party 127.0.0.1:18715
-||127.0.0.1:18716/ads/
-||127.0.0.1:18716/track/
-||127.0.0.1:18716/pagead/
-||127.0.0.1:18716/adserver/
-||127.0.0.1:18716/beacon/
-||127.0.0.1:18716/collect
-||127.0.0.1:18716/pixel.gif
+! Blocks ad/tracker endpoints on 127.0.0.1 without affecting first-party paths
+||127.0.0.1/ads/
+||127.0.0.1/track/
+||127.0.0.1/pagead/
+||127.0.0.1/adserver/
+||127.0.0.1/beacon/
+||127.0.0.1/collect
+||127.0.0.1/pixel.gif
 ##div[id^="google_ads_"]
 ##div[id^="div-gpt-ad"]
 ##ins.adsbygoogle
@@ -891,10 +891,10 @@ document.addEventListener('DOMContentLoaded', function () {
     # Filter list 2: multi-list realistic EasyList-style ruleset (1,800+ valid rules)
     $elSb = New-Object System.Text.StringBuilder
     [void]$elSb.AppendLine("! Title: Synthetic EasyList Multi-Bench")
-    [void]$elSb.AppendLine("||127.0.0.1:18716/ads/")
-    [void]$elSb.AppendLine("||127.0.0.1:18716/track/")
-    [void]$elSb.AppendLine("||127.0.0.1:18716/pagead/")
-    [void]$elSb.AppendLine("||127.0.0.1:18716/adserver/")
+    [void]$elSb.AppendLine("||127.0.0.1/ads/")
+    [void]$elSb.AppendLine("||127.0.0.1/track/")
+    [void]$elSb.AppendLine("||127.0.0.1/pagead/")
+    [void]$elSb.AppendLine("||127.0.0.1/adserver/")
     for ($i = 1; $i -le 1200; $i++) {
         [void]$elSb.AppendLine("||ad-net-$i.example.invalid^")
     }
@@ -910,9 +910,9 @@ document.addEventListener('DOMContentLoaded', function () {
     # Filter list 3: privacy/tracking list (400+ valid rules; 'privacy' triggers ListKind::TrackingStandard)
     $epSb = New-Object System.Text.StringBuilder
     [void]$epSb.AppendLine("! Title: Synthetic EasyPrivacy Multi-Bench")
-    [void]$epSb.AppendLine("||127.0.0.1:18716/beacon/")
-    [void]$epSb.AppendLine("||127.0.0.1:18716/collect")
-    [void]$epSb.AppendLine("||127.0.0.1:18716/pixel.gif")
+    [void]$epSb.AppendLine("||127.0.0.1/beacon/")
+    [void]$epSb.AppendLine("||127.0.0.1/collect")
+    [void]$epSb.AppendLine("||127.0.0.1/pixel.gif")
     for ($i = 1; $i -le 420; $i++) {
         [void]$epSb.AppendLine("||telemetry-$i.example.invalid^`$third-party")
     }

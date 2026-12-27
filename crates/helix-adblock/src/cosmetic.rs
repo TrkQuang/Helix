@@ -34,9 +34,13 @@ pub fn sanitize_selector(raw: &str) -> Option<String> {
     }
 
     for ch in trimmed.chars() {
-        if matches!(ch, '{' | '}' | '<' | '>' | ';' | '\0' | '\r' | '\n') {
+        if matches!(ch, '{' | '}' | '<' | '>' | ';' | '\\' | '\0' | '\r' | '\n') {
             return None;
         }
+    }
+
+    if trimmed.contains("/*") || trimmed.contains("*/") {
+        return None;
     }
 
     let lower = trimmed.to_ascii_lowercase();

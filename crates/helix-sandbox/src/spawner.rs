@@ -45,7 +45,7 @@ mod win_impl {
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
         InitializeProcThreadAttributeList, ResumeThread, TerminateProcess,
-        UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED,
+        UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
         CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST,
         PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
         PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTUPINFOEXW,
@@ -383,8 +383,10 @@ mod win_impl {
             // SAFETY: `PROCESS_INFORMATION` is a plain C struct initialized by `CreateProcessW`.
             #[allow(unsafe_code)]
             let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
-            let flags =
-                EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT;
+            let flags = EXTENDED_STARTUPINFO_PRESENT
+                | CREATE_SUSPENDED
+                | CREATE_UNICODE_ENVIRONMENT
+                | CREATE_NO_WINDOW;
 
             // SAFETY: All pointers (`app_w`, `cmdline_w`, `env_block`, `cwd_w`, `si`, `attr_list`,
             // `sec_caps`, `handle_list_copy`) live until after `CreateProcessW` returns.

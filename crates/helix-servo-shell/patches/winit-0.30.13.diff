@@ -1,7 +1,7 @@
-﻿diff --git "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs" "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs"
-index 6d60c1c..2da3d7d 100644
---- "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs"
-+++ "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs"
+diff --git "a/C:\\Users\\lamgi\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs" "b/C:\\GiaThuanFile\\Helix\\helix\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs"
+index 6d60c1c..4c7240c 100644
+--- "a/C:\\Users\\lamgi\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs"
++++ "b/C:\\GiaThuanFile\\Helix\\helix\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\event_loop.rs"
 @@ -18,7 +18,7 @@ use crate::utils::Lazy;
  
  use windows_sys::Win32::Devices::HumanInterfaceDevice::MOUSE_MOVE_RELATIVE;
@@ -72,7 +72,7 @@ index 6d60c1c..2da3d7d 100644
 +                let mut w = userdata.window_state_lock();
 +                let should_emit = w.ime_allowed && w.ime_state == ImeState::Disabled;
 +                if should_emit {
-+                    let unit = wparam as u32;
++                    let unit = (wparam as u32) & 0xFFFF;
 +                    let committed = if (0xD800..=0xDBFF).contains(&unit) {
 +                        w.pending_high_surrogate = Some(unit as u16);
 +                        None
@@ -140,10 +140,10 @@ index 6d60c1c..2da3d7d 100644
              if active_focus_changed {
                  unsafe { lose_active_focus(window, userdata) };
              }
-diff --git "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs" "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs"
+diff --git "a/C:\\Users\\lamgi\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs" "b/C:\\GiaThuanFile\\Helix\\helix\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs"
 index 9c10949..2a7e565 100644
---- "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs"
-+++ "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs"
+--- "a/C:\\Users\\lamgi\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs"
++++ "b/C:\\GiaThuanFile\\Helix\\helix\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\keyboard.rs"
 @@ -14,8 +14,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
      VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END, VK_F4, VK_HOME, VK_INSERT,
      VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_MULTIPLY, VK_NEXT, VK_NUMLOCK,
@@ -185,10 +185,10 @@ index 9c10949..2a7e565 100644
              PartialLogicalKey::TextOr(preliminary_logical_key)
          } else {
              PartialLogicalKey::This(preliminary_logical_key)
-diff --git "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs" "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs"
+diff --git "a/C:\\Users\\lamgi\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs" "b/C:\\GiaThuanFile\\Helix\\helix\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs"
 index 8e24a4f..6cd77d9 100644
---- "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs"
-+++ "b/c:\\Users\\shuut\\Documents\\HelixEngine\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs"
+--- "a/C:\\Users\\lamgi\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs"
++++ "b/C:\\GiaThuanFile\\Helix\\helix\\crates\\helix-servo-shell\\patches\\winit-0.30.13\\src\\platform_impl\\windows\\window_state.rs"
 @@ -45,6 +45,8 @@ pub(crate) struct WindowState {
  
      pub ime_state: ImeState,

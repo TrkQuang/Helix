@@ -1,4 +1,4 @@
-﻿# Phase 16 — Portable Windows x64 Packaging & Verification Script
+# Phase 16 — Portable Windows x64 Packaging & Verification Script
 # Windows PowerShell 5.1 compatible. Requires NO administrator rights.
 # Stages dist/helix-browser-phase16-win64-portable/, builds ZIP, extracts to %TEMP%,
 # verifies --version / --help via System.Diagnostics.ProcessStartInfo, checks
@@ -292,6 +292,15 @@ $versionContent = @(
 ) -join "`r`n"
 Write-Utf8NoBom (Join-Path $stageDir "VERSION.txt") ($versionContent + "`r`n")
 
+# 5b. Copy THIRD-PARTY-LICENSES.md (adblock-rust MPL-2.0, EasyList/EasyPrivacy, clipboard-win, etc.).
+$licenseSrc = Join-Path $repoRoot "crates\helix-adblock\THIRD-PARTY-LICENSES.md"
+if (Test-Path $licenseSrc) {
+    Copy-Item -Path $licenseSrc -Destination (Join-Path $stageDir "THIRD-PARTY-LICENSES.md") -Force
+    [void]$report.AppendLine("THIRD_PARTY_LICENSES_INCLUDED=True")
+} else {
+    [void]$report.AppendLine("THIRD_PARTY_LICENSES_INCLUDED=False")
+}
+
 # 6. Write Vietnamese README-PORTABLE.md (honest CLI docs + unsigned notice).
 $readmeContent = @'
 # Helix Browser — Bản Portable Windows x64 (Phase 16)
@@ -310,6 +319,7 @@ Bản phân phối portable này chứa tệp thực thi `helix-servo.exe` (đ�
 - `helix.ico` (nếu đi kèm) — Biểu tượng ứng dụng Helix Browser.
 - `VERSION.txt` — Phiên bản, nhánh, commit và thời điểm đóng gói.
 - `DEPENDENCY-MANIFEST.txt` — Kết quả `dumpbin /dependents` và kiểm tra DLL cấm (không chứa CEF/WebView2/GStreamer/FFmpeg/OpenSSL 1.1/ANGLE/wry).
+- `THIRD-PARTY-LICENSES.md` — Thông báo bản quyền mã nguồn mở (`adblock-rust` MPL-2.0, EasyList/EasyPrivacy CC BY-SA 3.0 / GPLv3+, ABPVN, StevenBlack MIT, `clipboard-win` BSL-1.0).
 - `SHA256SUMS.txt` — Mã băm SHA-256 thực tế của các tệp trong thư mục portable.
 
 ## Cách chạy & Các cờ dòng lệnh (CLI flags)
@@ -365,6 +375,10 @@ Mở PowerShell hoặc Command Prompt trong thư mục đã giải nén:
 | `--timeout-ms <MS>` | Thời gian chờ tải trang tối đa (mili-giây). |
 | `--metrics-json <file.json>` | Xuất số liệu đo đạc phiên chạy ra tệp JSON. |
 | `--allow-file-root <dir>` | Cho phép truy cập có kiểm soát tệp cục bộ `file://` bên trong thư mục chỉ định. |
+| `--disable-shields` | Tắt Helix Native Shields (chặn quảng cáo/tracker) trong phiên chạy hiện tại. |
+| `--shields-list <path>` | Nạp thêm tệp bộ lọc cục bộ định dạng Adblock/Hosts cho Helix Shields. |
+| `--shields-allow <host>` | Thêm tên miền vào danh sách cho phép (allowlist) của Helix Shields trong phiên. |
+| `--verbose` | Bật ghi nhật ký chẩn đoán ra console (chế độ GUI mặc định không mở cửa sổ CMD). |
 | `--probe-js <expr>` | Thực thi biểu thức JavaScript thăm dò và in kết quả. |
 | `--version, -V` | In phiên bản `helix-servo` và trạng thái `servo-engine`. |
 | `--help, -h` | In hướng dẫn sử dụng đầy đủ. |

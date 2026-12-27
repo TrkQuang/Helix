@@ -532,3 +532,201 @@ pub fn query_process_memory_detailed(pid: u32) -> Option<DetailedProcessMemory> 
 
     Some(out)
 }
+
+/// Terminates a tracked child process if it is still running (used as a bounded shutdown backstop).
+///
+/// Refuses to terminate PID `0` or the current process. Returns `true` if `TerminateProcess` succeeded.
+pub fn terminate_process_if_alive(pid: u32, exit_code: u32) -> bool {
+    if pid == 0 || pid == current_pid() {
+        return false;
+    }
+    // SAFETY: Opens the target PID solely with `PROCESS_TERMINATE` and closes the handle before returning.
+    #[allow(unsafe_code)]
+    let raw = unsafe {
+        OpenProcess(
+            windows_sys::Win32::System::Threading::PROCESS_TERMINATE,
+            0,
+            pid,
+        )
+    };
+    let Some(handle) = OwnedHandle::from_raw(raw) else {
+        return false;
+    };
+    // SAFETY: `handle` is a valid process handle owned exclusively by this scope.
+    #[allow(unsafe_code)]
+    let ok = unsafe {
+        windows_sys::Win32::System::Threading::TerminateProcess(handle.as_raw(), exit_code)
+    };
+    ok != 0
+}
+
+/// Attaches to the parent console ONLY when neither `stdout` nor `stderr` is already redirected
+/// to a pipe or disk file (preserving `Command::output()` / PowerShell capture cleanly).
+///
+/// Intended for `windows_subsystem = "windows"` CLI/diagnostic invocations (`--help`, `--version`,
+/// `--headless`, `--probe-media`, `--verbose`, etc.).
+pub fn attach_parent_console_if_needed() -> bool {
+    use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_DISK, FILE_TYPE_PIPE};
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+    };
+
+    for std_id in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: `GetStdHandle` returns a non-owning standard handle or NULL/INVALID_HANDLE_VALUE.
+        #[allow(unsafe_code)]
+        let h = unsafe { GetStdHandle(std_id) };
+        if !h.is_null() && h != INVALID_HANDLE_VALUE {
+            // SAFETY: Valid non-null handle returned by `GetStdHandle`.
+            #[allow(unsafe_code)]
+            let ft = unsafe { GetFileType(h) };
+            if ft == FILE_TYPE_PIPE || ft == FILE_TYPE_DISK {
+                return true;
+            }
+        }
+    }
+    // SAFETY: Attaches to parent process console when running under GUI subsystem without pipes.
+    #[allow(unsafe_code)]
+    let ok = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    ok != 0
+}
+
+fn to_wide_nul_str(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn build_filter_wide(filters: &[(String, String)]) -> Vec<u16> {
+    let mut wide = Vec::new();
+    for (label, pattern) in filters {
+        if label.is_empty() || pattern.is_empty() {
+            continue;
+        }
+        wide.extend(label.encode_utf16());
+        wide.push(0);
+        wide.extend(pattern.encode_utf16());
+        wide.push(0);
+    }
+    if wide.is_empty() {
+        wide.extend("All Files (*.*)".encode_utf16());
+        wide.push(0);
+        wide.extend("*.*".encode_utf16());
+        wide.push(0);
+    }
+    wide.push(0);
+    wide
+}
+
+/// Opens a native Windows file-open dialog (`GetOpenFileNameW`).
+///
+/// Only grants paths explicitly selected by the user; never accesses arbitrary filesystem locations.
+pub fn open_file_picker_dialog(
+    title: &str,
+    filters: &[(String, String)],
+    multiple: bool,
+) -> Option<Vec<std::path::PathBuf>> {
+    use std::path::PathBuf;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+        OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+
+    const BUF_CHARS: usize = 32_768;
+    let mut file_buf = vec![0_u16; BUF_CHARS];
+    let title_w = to_wide_nul_str(title);
+    let filter_w = build_filter_wide(filters);
+    let mut flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if multiple {
+        flags |= OFN_ALLOWMULTISELECT;
+    }
+
+    // SAFETY: `OPENFILENAMEW` is a plain C struct initialized with valid pointers that outlive the call.
+    #[allow(unsafe_code)]
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = u32::try_from(std::mem::size_of::<OPENFILENAMEW>()).unwrap_or(0);
+    ofn.lpstrFilter = filter_w.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = u32::try_from(file_buf.len()).unwrap_or(0);
+    ofn.lpstrTitle = title_w.as_ptr();
+    ofn.Flags = flags;
+
+    // SAFETY: All buffers pointed to by `ofn` are valid, writable/readable, and live for the entire call.
+    #[allow(unsafe_code)]
+    let ok = unsafe { GetOpenFileNameW(&raw mut ofn) };
+    if ok == 0 {
+        return None;
+    }
+
+    // Split multi-NUL UTF-16 output: single file => `[full_path]`; multi => `[dir, name1, name2, ...]`.
+    let mut parts: Vec<String> = Vec::new();
+    let mut start = 0_usize;
+    while start < file_buf.len() {
+        let Some(rel_end) = file_buf[start..].iter().position(|&c| c == 0) else {
+            break;
+        };
+        if rel_end == 0 {
+            break;
+        }
+        parts.push(String::from_utf16_lossy(&file_buf[start..start + rel_end]));
+        start += rel_end + 1;
+    }
+    match parts.len() {
+        0 => None,
+        1 => Some(vec![PathBuf::from(&parts[0])]),
+        _ => {
+            let dir = PathBuf::from(&parts[0]);
+            Some(parts[1..].iter().map(|name| dir.join(name)).collect())
+        }
+    }
+}
+
+/// Opens a native Windows Save-As dialog (`GetSaveFileNameW`).
+pub fn save_file_dialog(
+    title: &str,
+    suggested_name: &str,
+    default_ext: Option<&str>,
+    filters: &[(String, String)],
+) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OPENFILENAMEW,
+    };
+
+    const BUF_CHARS: usize = 4_096;
+    let mut file_buf = vec![0_u16; BUF_CHARS];
+    for (dst, src) in file_buf
+        .iter_mut()
+        .zip(suggested_name.encode_utf16().take(BUF_CHARS - 1))
+    {
+        *dst = src;
+    }
+    let title_w = to_wide_nul_str(title);
+    let filter_w = build_filter_wide(filters);
+    let ext_w = default_ext.map(to_wide_nul_str);
+
+    // SAFETY: `OPENFILENAMEW` is a plain C struct initialized with valid pointers that outlive the call.
+    #[allow(unsafe_code)]
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = u32::try_from(std::mem::size_of::<OPENFILENAMEW>()).unwrap_or(0);
+    ofn.lpstrFilter = filter_w.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = u32::try_from(file_buf.len()).unwrap_or(0);
+    ofn.lpstrTitle = title_w.as_ptr();
+    if let Some(ref ext) = ext_w {
+        ofn.lpstrDefExt = ext.as_ptr();
+    }
+    ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
+
+    // SAFETY: All buffers pointed to by `ofn` are valid and live for the entire call.
+    #[allow(unsafe_code)]
+    let ok = unsafe { GetSaveFileNameW(&raw mut ofn) };
+    if ok == 0 {
+        return None;
+    }
+    let end = file_buf
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(file_buf.len());
+    if end == 0 {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf16_lossy(&file_buf[..end])))
+}

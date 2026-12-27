@@ -92,7 +92,12 @@ fn parse_range_start(req: &str) -> Option<usize> {
     None
 }
 
-fn wait_until(mgr: &mut DownloadManager, id: u64, timeout: Duration, pred: impl Fn(TransferState) -> bool) -> TransferState {
+fn wait_until(
+    mgr: &mut DownloadManager,
+    id: u64,
+    timeout: Duration,
+    pred: impl Fn(TransferState) -> bool,
+) -> TransferState {
     let start = Instant::now();
     while start.elapsed() < timeout {
         mgr.poll_updates();
@@ -159,7 +164,10 @@ fn streaming_download_matches_exact_bytes_and_persists_tsv() {
 
     #[cfg(windows)]
     {
-        assert!(rec.motw_applied, "expected Windows MotW ADS to apply on NTFS");
+        assert!(
+            rec.motw_applied,
+            "expected Windows MotW ADS to apply on NTFS"
+        );
         let ads_path = format!("{}:Zone.Identifier", rec.dest_path.display());
         let ads = fs::read_to_string(ads_path).expect("read Zone.Identifier ADS");
         assert!(ads.contains("[ZoneTransfer]"));
@@ -238,7 +246,10 @@ fn pause_and_resume_with_206_range_and_if_range() {
 
     let mid = mgr.get(id).expect("paused record");
     assert!(mid.bytes_received > 0 && mid.bytes_received < payload.len() as u64);
-    assert!(mid.temp_path.exists(), "temp file must persist while paused");
+    assert!(
+        mid.temp_path.exists(),
+        "temp file must persist while paused"
+    );
     assert!(mid.accept_ranges);
 
     assert!(mgr.resume(id), "resume paused download");
@@ -308,7 +319,8 @@ fn resume_restarts_cleanly_when_server_replies_200_instead_of_206() {
     }
     assert!(mgr.pause(id));
     assert_eq!(
-        wait_until(&mut mgr, id, Duration::from_secs(5), |s| s == TransferState::Paused),
+        wait_until(&mut mgr, id, Duration::from_secs(5), |s| s
+            == TransferState::Paused),
         TransferState::Paused
     );
     assert!(mgr.resume(id));
@@ -339,7 +351,8 @@ fn cancel_removes_temp_file_and_retry_recovers_from_failure() {
     let srv_cancel = thread::spawn(move || {
         let (mut s, _) = listener_cancel.accept().expect("accept");
         let _ = read_http_request(&mut s);
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 524288\r\nConnection: close\r\n\r\n");
+        let _ =
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 524288\r\nConnection: close\r\n\r\n");
         let buf = [0xAB_u8; 4096];
         for _ in 0..128 {
             if s.write_all(&buf).is_err() {
@@ -378,23 +391,29 @@ fn cancel_removes_temp_file_and_retry_recovers_from_failure() {
     mgr.poll_updates();
     assert!(mgr.cancel(cancel_id));
     assert_eq!(
-        wait_until(&mut mgr, cancel_id, Duration::from_secs(5), |s| s == TransferState::Cancelled),
+        wait_until(&mut mgr, cancel_id, Duration::from_secs(5), |s| s
+            == TransferState::Cancelled),
         TransferState::Cancelled
     );
     let cancelled = mgr.get(cancel_id).expect("cancelled rec");
-    assert!(!cancelled.temp_path.exists(), "cancel must delete .helixdownload");
+    assert!(
+        !cancelled.temp_path.exists(),
+        "cancel must delete .helixdownload"
+    );
     assert!(!cancelled.dest_path.exists());
 
     let retry_id = mgr
         .start(&format!("http://127.0.0.1:{port_retry}/flaky.txt"))
         .expect("start retry");
     assert_eq!(
-        wait_until(&mut mgr, retry_id, Duration::from_secs(5), |s| s == TransferState::Failed),
+        wait_until(&mut mgr, retry_id, Duration::from_secs(5), |s| s
+            == TransferState::Failed),
         TransferState::Failed
     );
     assert!(mgr.retry(retry_id));
     assert_eq!(
-        wait_until(&mut mgr, retry_id, Duration::from_secs(5), |s| s == TransferState::Completed),
+        wait_until(&mut mgr, retry_id, Duration::from_secs(5), |s| s
+            == TransferState::Completed),
         TransferState::Completed
     );
     assert_eq!(
@@ -435,7 +454,8 @@ fn chunked_transfer_encoding_and_conflict_numbering() {
         .start(&format!("http://127.0.0.1:{port}/chunked.txt"))
         .expect("start");
     assert_eq!(
-        wait_until(&mut mgr, id, Duration::from_secs(5), |s| s == TransferState::Completed),
+        wait_until(&mut mgr, id, Duration::from_secs(5), |s| s
+            == TransferState::Completed),
         TransferState::Completed
     );
     let rec = mgr.get(id).expect("record");
@@ -464,10 +484,10 @@ fn filename_sanitization_conflict_numbering_and_scheme_blocking() {
     assert!(!parsed.contains('\0'));
     assert_eq!(parsed, "evil.exe");
 
-    let (n0, p0) = allocate_unique_path(tmp.path(), "report.pdf");
+    let (n0, p0) = allocate_unique_path(tmp.path(), "report.pdf").expect("slot 0");
     assert_eq!(n0, "report.pdf");
     fs::write(&p0, b"first").expect("seed");
-    let (n1, _) = allocate_unique_path(tmp.path(), "report.pdf");
+    let (n1, _) = allocate_unique_path(tmp.path(), "report.pdf").expect("slot 1");
     assert_eq!(n1, "report (1).pdf");
 }
 
@@ -482,7 +502,8 @@ fn private_mode_writes_zero_tsv_files_to_disk() {
     let srv = thread::spawn(move || {
         let (mut s, _) = listener.accept().expect("accept");
         let _ = read_http_request(&mut s);
-        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nprivate");
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nprivate");
     });
 
     let mut mgr = DownloadManager::new(profile_dir.clone(), dl_dir, true);
@@ -490,10 +511,14 @@ fn private_mode_writes_zero_tsv_files_to_disk() {
         .start(&format!("http://127.0.0.1:{port}/secret.txt"))
         .expect("start");
     assert_eq!(
-        wait_until(&mut mgr, id, Duration::from_secs(5), |s| s == TransferState::Completed),
+        wait_until(&mut mgr, id, Duration::from_secs(5), |s| s
+            == TransferState::Completed),
         TransferState::Completed
     );
-    assert!(!profile_dir.exists(), "private mode must never create profile_dir");
+    assert!(
+        !profile_dir.exists(),
+        "private mode must never create profile_dir"
+    );
     assert!(!profile_dir.join("downloads.tsv").exists());
     assert!(!profile_dir.join("downloads.meta.tsv").exists());
     assert!(!mgr.save_to_profile_dir().expect("no-op ok"));
@@ -559,7 +584,8 @@ fn devtools_state_isolation_caps_ime_json_and_narrow_layout() {
     );
 
     let inspect = r##"{"ok":true,"mode":"inspect","selector":"#hero","tag":"h1","attributes":[["id","hero"]],"computed":[["color","rgb(255, 255, 255)"]],"inline":[],"box":{"x":12.5,"y":24.0,"width":320.0,"height":48.0}}"##;
-    dt.apply_element_details_json(1, inspect).expect("parse inspect");
+    dt.apply_element_details_json(1, inspect)
+        .expect("parse inspect");
     let details = dt
         .tab_data(1)
         .expect("tab1")
@@ -567,7 +593,10 @@ fn devtools_state_isolation_caps_ime_json_and_narrow_layout() {
         .as_ref()
         .expect("details");
     assert_eq!(details.box_metrics.width, 320.0);
-    assert_eq!(parse_inline_style_edit("color: #b194ff;"), Some((String::from("color"), String::from("#b194ff"))));
+    assert_eq!(
+        parse_inline_style_edit("color: #b194ff;"),
+        Some((String::from("color"), String::from("#b194ff")))
+    );
     assert!(parse_inline_style_edit("bad prop: 1").is_none());
 
     // Vietnamese IME preedit + commit in Console input.

@@ -193,6 +193,7 @@ enum WorkerEvent {
     },
     Completed {
         id: u64,
+        final_url: String,
         bytes_received: u64,
         final_path: PathBuf,
         filename: String,
@@ -340,7 +341,7 @@ impl DownloadManager {
             .map_or_else(|| filename_from_url(&parsed), ToOwned::to_owned);
         let from_url = suggested_filename.is_none_or(|s| s.trim().is_empty());
         let safe_name = sanitize_download_filename(&raw_name);
-        let (final_name, dest_path) = allocate_unique_path(dest_dir, &safe_name);
+        let (final_name, dest_path) = allocate_unique_path(dest_dir, &safe_name)?;
         let temp_path = temp_path_for(&dest_path);
         let dangerous_warning = is_dangerous_download_extension(&final_name);
 
@@ -454,7 +455,13 @@ impl DownloadManager {
         }
         let _ = fs::remove_file(&rec.temp_path);
         if rec.dest_path.exists() {
-            let (new_name, new_dest) = allocate_unique_path(&rec.dest_dir, &rec.filename);
+            let Ok((new_name, new_dest)) = allocate_unique_path(&rec.dest_dir, &rec.filename)
+            else {
+                rec.error = Some(String::from("too many conflicting download filenames"));
+                rec.state = TransferState::Failed;
+                let _ = self.persist_if_allowed();
+                return false;
+            };
             rec.filename = new_name;
             rec.temp_path = temp_path_for(&new_dest);
             rec.dest_path = new_dest;
@@ -568,6 +575,7 @@ impl DownloadManager {
                 }
                 WorkerEvent::Completed {
                     id,
+                    final_url,
                     bytes_received,
                     final_path,
                     filename,
@@ -576,6 +584,7 @@ impl DownloadManager {
                 } => {
                     self.active_flags.remove(&id);
                     if let Some(rec) = self.records.iter_mut().find(|r| r.id == id) {
+                        rec.final_url = final_url;
                         rec.bytes_received = bytes_received;
                         rec.total_bytes = Some(bytes_received);
                         rec.speed_bytes_per_sec = 0;
@@ -719,7 +728,10 @@ impl DownloadManager {
         if self.private_mode {
             return Ok(false);
         }
-        atomic_write_text(&self.profile_dir.join("downloads.tsv"), &self.serialize_tsv())?;
+        atomic_write_text(
+            &self.profile_dir.join("downloads.tsv"),
+            &self.serialize_tsv(),
+        )?;
         atomic_write_text(
             &self.profile_dir.join("downloads.meta.tsv"),
             &self.serialize_meta_tsv(),
@@ -898,10 +910,7 @@ pub fn validate_download_url(raw_url: &str) -> Result<Url, String> {
     }
     let parsed = Url::parse(trimmed).map_err(|e| format!("malformed download URL: {e}"))?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(format!(
-            "unsupported download scheme '{}'",
-            parsed.scheme()
-        ));
+        return Err(format!("unsupported download scheme '{}'", parsed.scheme()));
     }
     if !parsed.has_host() {
         return Err(String::from("download URL missing host"));
@@ -914,10 +923,7 @@ pub fn filename_from_url(url: &Url) -> String {
     let raw = url
         .path_segments()
         .and_then(|mut segs| segs.rfind(|s| !s.is_empty()))
-        .map_or_else(
-            || String::from("download"),
-            |seg| percent_decode_lossy(seg),
-        );
+        .map_or_else(|| String::from("download"), percent_decode_lossy);
     sanitize_download_filename(&raw)
 }
 
@@ -957,11 +963,18 @@ pub fn parse_content_disposition_filename(header_value: &str) -> Option<String> 
 }
 
 /// Computes a non-conflicting filename and path (`file.ext`, `file (1).ext`, ...).
-pub fn allocate_unique_path(dest_dir: &Path, safe_filename: &str) -> (String, PathBuf) {
+///
+/// # Errors
+/// Returns an error if all slots up to `MAX_CONFLICT_INDEX` (`9_999`) are already occupied,
+/// refusing to silently overwrite an existing file.
+pub fn allocate_unique_path(
+    dest_dir: &Path,
+    safe_filename: &str,
+) -> Result<(String, PathBuf), String> {
     let clean = sanitize_download_filename(safe_filename);
     let candidate = dest_dir.join(&clean);
     if !candidate.exists() && !temp_path_for(&candidate).exists() {
-        return (clean, candidate);
+        return Ok((clean, candidate));
     }
     let (stem, ext) = split_stem_ext(&clean);
     for idx in 1..=MAX_CONFLICT_INDEX {
@@ -972,10 +985,13 @@ pub fn allocate_unique_path(dest_dir: &Path, safe_filename: &str) -> (String, Pa
         };
         let next = dest_dir.join(&numbered);
         if !next.exists() && !temp_path_for(&next).exists() {
-            return (numbered, next);
+            return Ok((numbered, next));
         }
     }
-    (clean, candidate)
+    Err(format!(
+        "exhausted {MAX_CONFLICT_INDEX} unique filename slots for '{clean}' in '{}'",
+        dest_dir.display()
+    ))
 }
 
 fn temp_path_for(dest_path: &Path) -> PathBuf {
@@ -986,7 +1002,9 @@ fn temp_path_for(dest_path: &Path) -> PathBuf {
 
 fn split_stem_ext(filename: &str) -> (&str, &str) {
     match filename.rfind('.') {
-        Some(idx) if idx > 0 && idx + 1 < filename.len() => (&filename[..idx], &filename[idx + 1..]),
+        Some(idx) if idx > 0 && idx + 1 < filename.len() => {
+            (&filename[..idx], &filename[idx + 1..])
+        }
         _ => (filename, ""),
     }
 }
@@ -1090,7 +1108,7 @@ fn spawn_reveal_path(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn apply_mark_of_the_web(path: &Path, host_url: &str) -> bool {
+fn apply_mark_of_the_web(path: &Path, host_url: &str) -> Result<(), String> {
     let ads_path = format!("{}:Zone.Identifier", path.display());
     let safe_url: String = host_url
         .chars()
@@ -1098,12 +1116,13 @@ fn apply_mark_of_the_web(path: &Path, host_url: &str) -> bool {
         .take(2048)
         .collect();
     let payload = format!("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={safe_url}\r\n");
-    fs::write(ads_path, payload.as_bytes()).is_ok()
+    fs::write(&ads_path, payload.as_bytes())
+        .map_err(|e| format!("MotW ADS write failed ({ads_path}): {e}"))
 }
 
 #[cfg(not(windows))]
-fn apply_mark_of_the_web(_path: &Path, _host_url: &str) -> bool {
-    false
+fn apply_mark_of_the_web(_path: &Path, _host_url: &str) -> Result<(), String> {
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1131,7 +1150,7 @@ fn run_download_worker(job: DownloadJob) {
     match result {
         Ok(TransferOutcome::Completed {
             bytes,
-            final_url: _,
+            final_url,
             filename,
             dest_path,
             dangerous_warning,
@@ -1139,6 +1158,7 @@ fn run_download_worker(job: DownloadJob) {
         }) => {
             let _ = job.tx.send(WorkerEvent::Completed {
                 id: job.id,
+                final_url,
                 bytes_received: bytes,
                 final_path: dest_path,
                 filename,
@@ -1270,7 +1290,8 @@ fn execute_download(job: &DownloadJob) -> Result<TransferOutcome, String> {
                         ));
                     }
                 }
-                let total = cr_total.or_else(|| content_length.map(|n| n.saturating_add(job.resume_from)));
+                let total =
+                    cr_total.or_else(|| content_length.map(|n| n.saturating_add(job.resume_from)));
                 (true, false, job.resume_from, total)
             } else {
                 // Server replied 200 OK instead of 206 — restart cleanly from byte 0.
@@ -1287,14 +1308,16 @@ fn execute_download(job: &DownloadJob) -> Result<TransferOutcome, String> {
         if job.filename_from_url && start_offset == 0 {
             if let Some(cd) = head.header("content-disposition") {
                 if let Some(cd_name) = parse_content_disposition_filename(cd) {
-                    let (new_name, new_dest) = allocate_unique_path(&job.dest_dir, &cd_name);
-                    if new_dest != active_dest {
-                        let _ = fs::remove_file(&active_temp);
-                        active_temp = temp_path_for(&new_dest);
-                        active_dest = new_dest;
-                        active_name = new_name;
-                        dangerous = is_dangerous_download_extension(&active_name);
-                        renamed_paths = true;
+                    if let Ok((new_name, new_dest)) = allocate_unique_path(&job.dest_dir, &cd_name)
+                    {
+                        if new_dest != active_dest {
+                            let _ = fs::remove_file(&active_temp);
+                            active_temp = temp_path_for(&new_dest);
+                            active_dest = new_dest;
+                            active_name = new_name;
+                            dangerous = is_dangerous_download_extension(&active_name);
+                            renamed_paths = true;
+                        }
                     }
                 }
             }
@@ -1351,9 +1374,19 @@ fn execute_download(job: &DownloadJob) -> Result<TransferOutcome, String> {
                 file.flush().map_err(|e| format!("flush temp: {e}"))?;
                 file.sync_all().map_err(|e| format!("sync temp: {e}"))?;
                 drop(file);
+                // Apply Mark-of-the-Web ADS onto the temp file BEFORE atomic rename so the
+                // final path is never exposed without ZoneId=3 on NTFS.
+                let motw = match apply_mark_of_the_web(&active_temp, current_url.as_str()) {
+                    Ok(()) => cfg!(windows),
+                    Err(err) => {
+                        if std::env::var_os("HELIX_LOG").is_some() {
+                            eprintln!("HELIX_DOWNLOAD_MOTW_WARN: {err}");
+                        }
+                        false
+                    }
+                };
                 let (final_name, final_path) =
                     finalize_temp_file(&job.dest_dir, &active_name, &active_temp, &active_dest)?;
-                let motw = apply_mark_of_the_web(&final_path, current_url.as_str());
                 return Ok(TransferOutcome::Completed {
                     bytes: final_bytes,
                     final_url: current_url.as_str().to_owned(),
@@ -1452,9 +1485,17 @@ fn execute_https_via_helix_network(
         resp.body.len() as u64
     };
     drop(file);
+    let motw = match apply_mark_of_the_web(&job.temp_path, resp.final_url.as_str()) {
+        Ok(()) => cfg!(windows),
+        Err(err) => {
+            if std::env::var_os("HELIX_LOG").is_some() {
+                eprintln!("HELIX_DOWNLOAD_MOTW_WARN: {err}");
+            }
+            false
+        }
+    };
     let (final_name, final_path) =
         finalize_temp_file(&job.dest_dir, &job.filename, &job.temp_path, &job.dest_path)?;
-    let motw = apply_mark_of_the_web(&final_path, resp.final_url.as_str());
     Ok(TransferOutcome::Completed {
         bytes: total,
         final_url: resp.final_url.as_str().to_owned(),
@@ -1474,7 +1515,7 @@ fn finalize_temp_file(
     if !preferred_dest.exists() && fs::rename(temp_path, preferred_dest).is_ok() {
         return Ok((preferred_name.to_owned(), preferred_dest.to_path_buf()));
     }
-    let (next_name, next_dest) = allocate_unique_path(dest_dir, preferred_name);
+    let (next_name, next_dest) = allocate_unique_path(dest_dir, preferred_name)?;
     fs::rename(temp_path, &next_dest).map_err(|e| format!("finalize download rename: {e}"))?;
     Ok((next_name, next_dest))
 }
@@ -1494,13 +1535,15 @@ impl ParsedHead {
     }
 }
 
+type OpenedStreamHead = (Box<dyn Read>, ParsedHead, Vec<u8>);
+
 fn open_stream_and_read_head(
     url: &Url,
     range_offset: u64,
     etag: Option<&str>,
     last_modified: Option<&str>,
     flags: &WorkerFlags,
-) -> Result<Option<(Box<dyn Read>, ParsedHead, Vec<u8>)>, String> {
+) -> Result<Option<OpenedStreamHead>, String> {
     let host = url
         .host_str()
         .ok_or_else(|| String::from("download URL missing host"))?;
@@ -1531,7 +1574,9 @@ fn open_stream_and_read_head(
         }
         #[cfg(not(feature = "servo-engine"))]
         {
-            return Err(String::from("HTTPS streaming requires servo-engine feature"));
+            return Err(String::from(
+                "HTTPS streaming requires servo-engine feature",
+            ));
         }
     } else {
         let mut plain = tcp;
@@ -1656,7 +1701,9 @@ fn parse_head_bytes(raw: &[u8]) -> Result<ParsedHead, String> {
         .split_once(' ')
         .map(|(_, r)| r)
         .ok_or_else(|| String::from("missing HTTP status code"))?;
-    let (code_s, reason) = rest.split_once(' ').map_or((rest, ""), |(c, r)| (c, r.trim()));
+    let (code_s, reason) = rest
+        .split_once(' ')
+        .map_or((rest, ""), |(c, r)| (c, r.trim()));
     if code_s.len() != 3 || !code_s.bytes().all(|b| b.is_ascii_digit()) {
         return Err(format!("invalid HTTP status code '{code_s}'"));
     }
@@ -1872,7 +1919,10 @@ impl<'a> ChunkReader<'a> {
 
     fn read_line_crlf(&mut self, flags: &WorkerFlags) -> Result<Option<String>, String> {
         loop {
-            if let Some(rel) = self.pending[self.pos..].windows(2).position(|w| w == b"\r\n") {
+            if let Some(rel) = self.pending[self.pos..]
+                .windows(2)
+                .position(|w| w == b"\r\n")
+            {
                 let end = self.pos + rel;
                 let line = std::str::from_utf8(&self.pending[self.pos..end])
                     .map_err(|_| String::from("non-UTF-8 chunk size line"))?

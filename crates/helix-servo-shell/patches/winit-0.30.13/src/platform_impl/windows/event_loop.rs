@@ -1627,7 +1627,7 @@ unsafe fn public_window_callback_inner(
                 let mut w = userdata.window_state_lock();
                 let should_emit = w.ime_allowed && w.ime_state == ImeState::Disabled;
                 if should_emit {
-                    let unit = wparam as u32;
+                    let unit = (wparam as u32) & 0xFFFF;
                     let committed = if (0xD800..=0xDBFF).contains(&unit) {
                         w.pending_high_surrogate = Some(unit as u16);
                         None

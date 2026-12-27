@@ -69,3 +69,32 @@ pub fn query_wheel_scroll_lines() -> u32 {
 pub fn query_process_memory_detailed(_pid: u32) -> Option<crate::config::DetailedProcessMemory> {
     None
 }
+
+/// No-op on non-Windows hosts.
+pub fn terminate_process_if_alive(_pid: u32, _exit_code: u32) -> bool {
+    false
+}
+
+/// No-op on non-Windows hosts.
+pub fn attach_parent_console_if_needed() -> bool {
+    true
+}
+
+/// Unavailable on non-Windows hosts.
+pub fn open_file_picker_dialog(
+    _title: &str,
+    _filters: &[(String, String)],
+    _multiple: bool,
+) -> Option<Vec<std::path::PathBuf>> {
+    None
+}
+
+/// Unavailable on non-Windows hosts.
+pub fn save_file_dialog(
+    _title: &str,
+    _suggested_name: &str,
+    _default_ext: Option<&str>,
+    _filters: &[(String, String)],
+) -> Option<std::path::PathBuf> {
+    None
+}

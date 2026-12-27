@@ -16,9 +16,8 @@ use crate::codec::MediaCapabilities;
 use crate::error::MediaError;
 use crate::limits::{FrameSlotRing, MediaLimits};
 use crate::pipe::{
-    connect_dual_pipe, connect_dual_pipe_verified, generate_auth_token,
-    unique_appcontainer_bridge_pipe_name, unique_local_pipe_name, DualPipeServer, PipeReader,
-    PipeWriter,
+    connect_dual_pipe_verified, generate_auth_token, unique_appcontainer_bridge_pipe_name,
+    unique_local_pipe_name, DualPipeServer, PipeReader, PipeWriter,
 };
 use crate::protocol::{
     constant_time_eq_token, decode_token_hex, encode_token_hex, read_command, read_event,
@@ -845,9 +844,10 @@ impl MediaBroker {
             match connect_dual_pipe_verified(&pipe_name, Duration::from_secs(5), Some(pid)) {
                 Ok(pair) => pair,
                 Err(e) => {
+                    let status = child.try_wait();
                     child.kill(1);
                     let _ = child.wait_timeout(Duration::from_millis(500));
-                    return Err(e);
+                    return Err(MediaError::Ipc(format!("{e} (child_status={status:?})")));
                 }
             };
 
@@ -1068,11 +1068,7 @@ fn join_thread_bounded(handle: JoinHandle<()>, timeout: Duration) -> bool {
     true
 }
 
-fn reap_live_utility(
-    mut live: LiveUtility,
-    graceful_wait: Duration,
-    send_graceful_shutdown: bool,
-) {
+fn reap_live_utility(mut live: LiveUtility, graceful_wait: Duration, send_graceful_shutdown: bool) {
     let writer_opt = live.writer.take();
     let is_alive =
         !live.disconnected.load(Ordering::Acquire) && matches!(live.child.try_wait(), Ok(None));
@@ -1184,8 +1180,18 @@ struct BridgeInner {
 impl MediaBridgeClient {
     /// Connects and authenticates to the Browser Broker's exact-SID media bridge pipe.
     pub fn connect(pipe_name: &str, token_hex: &str) -> Result<Self, MediaError> {
+        Self::connect_verified(pipe_name, token_hex, None)
+    }
+
+    /// Connects and authenticates while optionally pinning `expected_server_pid` against pipe squatting.
+    pub fn connect_verified(
+        pipe_name: &str,
+        token_hex: &str,
+        expected_server_pid: Option<u32>,
+    ) -> Result<Self, MediaError> {
         let token = decode_token_hex(token_hex)?;
-        let (mut writer, mut reader) = connect_dual_pipe(pipe_name, Duration::from_secs(5))?;
+        let (mut writer, mut reader) =
+            connect_dual_pipe_verified(pipe_name, Duration::from_secs(5), expected_server_pid)?;
         write_command(
             &mut writer,
             &MediaCommand::AuthHello {
@@ -1358,7 +1364,7 @@ fn run_renderer_bridge_session(
         }
     }
 
-    let mut forwarders: HashMap<u64, Arc<AtomicU64>> = HashMap::new();
+    let mut forwarders: HashMap<u64, (u64, Arc<AtomicU64>)> = HashMap::new();
     while let Ok(cmd) = read_command(&mut reader) {
         match cmd {
             MediaCommand::AuthHello { .. } | MediaCommand::Shutdown => {
@@ -1378,14 +1384,14 @@ fn run_renderer_bridge_session(
                 }
             }
             MediaCommand::CreatePlayer {
-                player_id,
+                player_id: local_id,
                 seekable,
                 enable_audio,
             } => {
                 if forwarders.len() >= MAX_RENDERER_BRIDGE_PLAYERS
-                    || forwarders.contains_key(&player_id)
+                    || forwarders.contains_key(&local_id)
                 {
-                    let msg = if forwarders.contains_key(&player_id) {
+                    let msg = if forwarders.contains_key(&local_id) {
                         "duplicate player_id on renderer bridge session"
                     } else {
                         "renderer bridge player limit reached"
@@ -1394,7 +1400,7 @@ fn run_renderer_bridge_session(
                         let _ = write_event(
                             &mut *w,
                             &MediaEvent::Error {
-                                player_id,
+                                player_id: local_id,
                                 message: String::from(msg),
                             },
                         );
@@ -1406,29 +1412,46 @@ fn run_renderer_bridge_session(
                         .inner
                         .lock()
                         .map_err(|_| MediaError::Process(String::from("broker poisoned")))?;
+                    // Always allocate a broker-owned unique player_id so separate renderer
+                    // sessions can NEVER collide with or hijack each other's event channel.
+                    let broker_id = st.next_player_id.fetch_add(1, Ordering::Relaxed);
                     let (tx, rx) = mpsc::sync_channel(PLAYER_EVENT_QUEUE_BOUND);
-                    if let Ok(mut map) = st.players.lock() {
-                        map.insert(player_id, tx);
-                    };
+                    {
+                        let mut map = st.players.lock().map_err(|_| {
+                            MediaError::Process(String::from("players map poisoned"))
+                        })?;
+                        if map.contains_key(&broker_id) {
+                            return Err(MediaError::Ipc(String::from(
+                                "broker player_id collision",
+                            )));
+                        }
+                        map.insert(broker_id, tx);
+                    }
+                    let players_arc = Arc::clone(&st.players);
                     drop(st);
-                    broker.send_raw(MediaCommand::CreatePlayer {
-                        player_id,
+                    if let Err(err) = broker.send_raw(MediaCommand::CreatePlayer {
+                        player_id: broker_id,
                         seekable,
                         enable_audio,
-                    })?;
-                    Ok(rx)
+                    }) {
+                        if let Ok(mut map) = players_arc.lock() {
+                            map.remove(&broker_id);
+                        }
+                        return Err(err);
+                    }
+                    Ok((broker_id, rx))
                 });
                 match res {
-                    Ok(rx) => {
+                    Ok((broker_id, rx)) => {
                         let alive = Arc::new(AtomicU64::new(1));
-                        forwarders.insert(player_id, Arc::clone(&alive));
+                        forwarders.insert(local_id, (broker_id, Arc::clone(&alive)));
                         let w_c = Arc::clone(&writer);
                         let _ = thread::Builder::new()
-                            .name(format!("helix-media-fwd-{player_id}"))
+                            .name(format!("helix-media-fwd-{broker_id}"))
                             .spawn(move || {
                                 while alive.load(Ordering::Acquire) == 1 {
                                     match rx.recv_timeout(Duration::from_millis(100)) {
-                                        Ok(ev) => {
+                                        Ok(mut ev) => {
                                             // TUYỆT ĐỐI không gửi raw DXGI handle sang Renderer AppContainer!
                                             if matches!(
                                                 ev,
@@ -1437,6 +1460,7 @@ fn run_renderer_bridge_session(
                                             ) {
                                                 continue;
                                             }
+                                            rewrite_event_player_id(&mut ev, local_id);
                                             if let Ok(mut w) = w_c.lock() {
                                                 if write_event(&mut *w, &ev).is_err() {
                                                     break;
@@ -1454,7 +1478,7 @@ fn run_renderer_bridge_session(
                             let _ = write_event(
                                 &mut *w,
                                 &MediaEvent::Error {
-                                    player_id,
+                                    player_id: local_id,
                                     message: e.to_string(),
                                 },
                             );
@@ -1462,15 +1486,17 @@ fn run_renderer_bridge_session(
                     }
                 }
             }
-            MediaCommand::DestroyPlayer { player_id } => {
-                if let Some(a) = forwarders.remove(&player_id) {
+            MediaCommand::DestroyPlayer {
+                player_id: local_id,
+            } => {
+                if let Some((broker_id, a)) = forwarders.remove(&local_id) {
                     a.store(0, Ordering::Release);
-                    let _ = broker.destroy_player(player_id);
+                    let _ = broker.destroy_player(broker_id);
                 } else if let Ok(mut w) = writer.lock() {
                     let _ = write_event(
                         &mut *w,
                         &MediaEvent::Error {
-                            player_id,
+                            player_id: local_id,
                             message: String::from(
                                 "unauthorized DestroyPlayer for unowned player_id",
                             ),
@@ -1494,7 +1520,7 @@ fn run_renderer_bridge_session(
                     );
                 }
             }
-            other => {
+            mut other => {
                 let owner_id = match &other {
                     MediaCommand::SetInputSize { player_id, .. }
                     | MediaCommand::PushData { player_id, .. }
@@ -1507,13 +1533,13 @@ fn run_renderer_bridge_session(
                     | MediaCommand::SetMute { player_id, .. } => Some(*player_id),
                     _ => None,
                 };
-                if let Some(pid) = owner_id {
-                    if !forwarders.contains_key(&pid) {
+                if let Some(local_id) = owner_id {
+                    let Some(&(broker_id, _)) = forwarders.get(&local_id) else {
                         if let Ok(mut w) = writer.lock() {
                             let _ = write_event(
                                 &mut *w,
                                 &MediaEvent::Error {
-                                    player_id: pid,
+                                    player_id: local_id,
                                     message: String::from(
                                         "unauthorized media command for unowned player_id",
                                     ),
@@ -1521,15 +1547,62 @@ fn run_renderer_bridge_session(
                             );
                         }
                         continue;
-                    }
+                    };
+                    rewrite_command_player_id(&mut other, broker_id);
                 }
                 let _ = broker.send_raw(other);
             }
         }
     }
-    for (id, a) in forwarders.drain() {
+    for (_local_id, (broker_id, a)) in forwarders.drain() {
         a.store(0, Ordering::Release);
-        let _ = broker.destroy_player(id);
+        let _ = broker.destroy_player(broker_id);
+    }
+}
+
+fn rewrite_command_player_id(cmd: &mut MediaCommand, new_id: u64) {
+    match cmd {
+        MediaCommand::CreatePlayer { player_id, .. }
+        | MediaCommand::SetInputSize { player_id, .. }
+        | MediaCommand::PushData { player_id, .. }
+        | MediaCommand::EndOfStream { player_id }
+        | MediaCommand::Play { player_id }
+        | MediaCommand::Pause { player_id }
+        | MediaCommand::Seek { player_id, .. }
+        | MediaCommand::Stop { player_id }
+        | MediaCommand::SetVolume { player_id, .. }
+        | MediaCommand::SetMute { player_id, .. }
+        | MediaCommand::DestroyPlayer { player_id } => *player_id = new_id,
+        MediaCommand::AuthHello { .. }
+        | MediaCommand::QueryCapabilities
+        | MediaCommand::SelfSecurityCheck { .. }
+        | MediaCommand::ExportSharedTestFrame { .. }
+        | MediaCommand::ConfigureGpuTarget { .. }
+        | MediaCommand::Shutdown => {}
+    }
+}
+
+fn rewrite_event_player_id(ev: &mut MediaEvent, new_id: u64) {
+    match ev {
+        MediaEvent::PlayerCreated { player_id }
+        | MediaEvent::PlayerDestroyed { player_id }
+        | MediaEvent::Metadata { player_id, .. }
+        | MediaEvent::VideoFrame { player_id, .. }
+        | MediaEvent::GpuFrameReady { player_id, .. }
+        | MediaEvent::GpuSurfacePoolReady { player_id, .. }
+        | MediaEvent::Position { player_id, .. }
+        | MediaEvent::StateChanged { player_id, .. }
+        | MediaEvent::SeekDone { player_id, .. }
+        | MediaEvent::EndOfStream { player_id }
+        | MediaEvent::NeedData { player_id }
+        | MediaEvent::EnoughData { player_id }
+        | MediaEvent::Error { player_id, .. } => *player_id = new_id,
+        MediaEvent::Metrics(m) => m.player_id = new_id,
+        MediaEvent::AuthAck { .. }
+        | MediaEvent::Capabilities(_)
+        | MediaEvent::SelfSecurityReport(_)
+        | MediaEvent::SharedFrameExported { .. }
+        | MediaEvent::ShutdownAck => {}
     }
 }
 
@@ -1723,7 +1796,10 @@ mod tests {
         let joined = join_thread_bounded(handle, Duration::from_millis(80));
         let elapsed = start.elapsed();
         let _ = done_tx.send(());
-        assert!(!joined, "expected bounded timeout when thread is still blocked");
+        assert!(
+            !joined,
+            "expected bounded timeout when thread is still blocked"
+        );
         assert!(
             elapsed < Duration::from_millis(500),
             "bounded join exceeded timeout guard: {elapsed:?}"
@@ -1739,5 +1815,62 @@ mod tests {
         let elapsed = start.elapsed();
         assert!(!broker.stats().running);
         assert!(elapsed < Duration::from_millis(200));
+    }
+
+    #[test]
+    fn renderer_bridge_rejects_unowned_destroy_and_privileged_commands() {
+        let broker = MediaBroker::new(PathBuf::from("helix-servo-nonexistent.exe"));
+        let pipe = unique_local_pipe_name("media-bridge-test");
+        let token = generate_auth_token().expect("auth token");
+        let tok = encode_token_hex(&token);
+        let server = DualPipeServer::create(&pipe, None).expect("create test bridge server");
+        let b_srv = broker.clone();
+        let srv_thread = thread::spawn(move || {
+            run_renderer_bridge_session(server, token, b_srv);
+        });
+        let client = MediaBridgeClient::connect_verified(&pipe, &tok, Some(std::process::id()))
+            .expect("connect verified bridge");
+        // Unowned DestroyPlayer must be rejected without crashing.
+        client
+            .send_raw(MediaCommand::DestroyPlayer { player_id: 42 })
+            .expect("send unowned destroy");
+        // Privileged SelfSecurityCheck must be rejected.
+        client
+            .send_raw(MediaCommand::SelfSecurityCheck {
+                browser_pid: std::process::id(),
+            })
+            .expect("send privileged command");
+        // CreatePlayer on nonexistent utility must return Error and roll back players map cleanly.
+        let (id1, rx1) = client.create_player(false, false).expect("create p1");
+        let ev = rx1
+            .recv_timeout(Duration::from_secs(2))
+            .expect("error event for missing utility");
+        assert!(
+            matches!(ev, MediaEvent::Error { player_id, .. } if player_id == id1),
+            "expected MediaEvent::Error for local id {id1}, got {ev:?}"
+        );
+        let map_empty = broker
+            .inner
+            .lock()
+            .ok()
+            .and_then(|st| st.players.lock().ok().map(|m| m.is_empty()))
+            .unwrap_or(false);
+        assert!(
+            map_empty,
+            "players map must not leak entries on CreatePlayer failure"
+        );
+        drop(client);
+        assert!(join_thread_bounded(srv_thread, Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn rewrite_helpers_remap_command_and_event_player_ids() {
+        let mut cmd = MediaCommand::Play { player_id: 7 };
+        rewrite_command_player_id(&mut cmd, 999);
+        assert!(matches!(cmd, MediaCommand::Play { player_id: 999 }));
+
+        let mut ev = MediaEvent::PlayerCreated { player_id: 999 };
+        rewrite_event_player_id(&mut ev, 7);
+        assert!(matches!(ev, MediaEvent::PlayerCreated { player_id: 7 }));
     }
 }

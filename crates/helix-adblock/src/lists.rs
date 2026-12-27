@@ -210,7 +210,6 @@ pub const EASYPRIVACY_CORE_RULES: &str = "\
 pub const HOSTS_CORE_RULES: &str = "\
 # Helix Hosts Core (hosts-format ad domains)
 # License: MIT (synthetic sample hosts list; see THIRD-PARTY-LICENSES.md)
-0.0.0.0 localhost
 0.0.0.0 ad.doubleclick.net
 0.0.0.0 stats.g.doubleclick.net
 0.0.0.0 ads.exoclick.com
@@ -296,17 +295,21 @@ pub fn validate_https_update_url(raw_url: &str) -> Result<String, String> {
 /// Returns an error if the file cannot be read, exceeds [`MAX_LIST_BYTES`], fails byte validation,
 /// or contains zero valid filter rules.
 pub fn load_local_list_file(path: &Path) -> Result<LoadedList, String> {
-    let meta = fs::metadata(path)
-        .map_err(|err| format!("Failed to stat filter list '{}': {err}", path.display()))?;
-    if meta.len() > MAX_LIST_BYTES as u64 {
+    use std::io::Read;
+
+    let file = fs::File::open(path)
+        .map_err(|err| format!("Failed to open filter list '{}': {err}", path.display()))?;
+    let mut bytes = Vec::new();
+    let max_read = (MAX_LIST_BYTES as u64).saturating_add(1);
+    file.take(max_read)
+        .read_to_end(&mut bytes)
+        .map_err(|err| format!("Failed to read filter list '{}': {err}", path.display()))?;
+    if bytes.len() > MAX_LIST_BYTES {
         return Err(format!(
             "Filter list '{}' exceeds maximum size of {MAX_LIST_BYTES} bytes",
             path.display()
         ));
     }
-
-    let bytes = fs::read(path)
-        .map_err(|err| format!("Failed to read filter list '{}': {err}", path.display()))?;
     let text = validate_list_bytes(&bytes)?;
     let kind = detect_local_list_kind(path, text);
     let rule_count = count_valid_rules(text, kind);
@@ -351,8 +354,11 @@ pub fn atomic_write_file(target: &Path, content: &[u8]) -> Result<(), String> {
             .map_err(|err| format!("Failed to create directory '{}': {err}", parent.display()))?;
     }
 
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pid = std::process::id();
     let tmp_name = match target.file_name().and_then(|n| n.to_str()) {
-        Some(name) => format!("{name}.tmp"),
+        Some(name) => format!("{name}.{pid}.{seq}.tmp"),
         None => return Err("Invalid target filename for atomic write".to_string()),
     };
     let tmp_path = target.with_file_name(tmp_name);

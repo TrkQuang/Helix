@@ -32,6 +32,17 @@ The `helix-adblock` wrapper crate itself is dual-licensed under **MIT OR Apache-
 - **Upstream license:** **MIT License** (for StevenBlack/hosts).
 - **Helix note:** The bundled `HOSTS_CORE_RULES` constant is a compact hosts-format starter list parsed via `adblock::lists::FilterFormat::Hosts`.
 
+### ABPVN Vietnamese List (`abpvn-core`, Phase 16.3)
+- **Upstream reference:** <https://abpvn.com/filter/abpvn-Iad9I.txt> (community-maintained Vietnamese filter list)
+- **Upstream license:** **MIT / CC BY-SA 3.0** (attribution required when redistributing upstream rules).
+- **Helix note:** Bundled `ABPVN_CORE_RULES` is a compact starter Vietnamese ad/annoyance ruleset; optional live HTTPS updates download from upstream only when explicitly refreshed by the user.
+
+## 3. Additional Shell Third-Party Notices
+
+- **`clipboard-win` (`5.5.1`)**: **BSL-1.0** (Boost Software License 1.0) — Windows clipboard synchronization for Address Bar, Chrome inputs, and Servo `ClipboardDelegate`.
+- **`error-code` (`3.x`)**: **BSL-1.0** (Boost Software License 1.0) — transitive dependency of `clipboard-win`.
+- **`tiny-skia` (`0.12.x`) / `skrifa` (`0.49.x`) / `png` (`0.17.x`)**: **BSD-3-Clause / Apache-2.0 / MIT**.
+
 ## 3. Live HTTPS Filter List Updates
 
 To avoid introducing duplicate or conflicting TLS/HTTP stacks alongside Servo (`aws-lc-rs`) and `helix-network` (`ring`), `helix-adblock` does not link an HTTP client crate directly. Instead, `HelixShieldsService::trigger_background_update()` validates `https://` URLs, enforces a `15s` timeout and `32 MiB` payload limit, and invokes an optional caller-supplied `ListFetcher` registered via `HelixShieldsService::set_fetcher(...)`. When no fetcher is attached, the service honestly reports `"Update fetcher not configured (bundled/local rules active)"` and never fabricates a successful remote download.
