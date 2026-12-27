@@ -655,6 +655,7 @@ impl BrowserChromeState {
                         SearchEngine::Bing => "Bing",
                         SearchEngine::DuckDuckGo => "DuckDuckGo",
                         SearchEngine::Google => "Google",
+                        SearchEngine::Brave => "Brave Search",
                         SearchEngine::Startpage => "Startpage",
                     },
                 )

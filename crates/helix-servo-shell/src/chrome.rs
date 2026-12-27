@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use helix_core::Color;
+pub mod bookmarks_html;
 pub mod context_menu;
 mod design;
 pub mod devtools;
@@ -330,6 +331,12 @@ pub struct TabUiInfo {
     pub is_loading: bool,
     /// True if displaying internal New Tab Page.
     pub is_new_tab: bool,
+    /// True when the user muted this tab.
+    pub muted: bool,
+    /// Optional tab group ID.
+    pub group_id: Option<u64>,
+    /// Optional RGB accent color of this tab's group.
+    pub group_color: Option<(u8, u8, u8)>,
     /// Site icon provided by the engine, if available.
     pub favicon: Option<TabIcon>,
 }
@@ -622,6 +629,8 @@ pub struct BrowserChromeState {
     pub color_picker: context_menu::ColorPickerState,
     /// Active HTML `title="..."` tooltip.
     pub web_tooltip: context_menu::WebTooltipState,
+    /// Bottom-left link URL preview emitted on pointer hover.
+    pub hover_url: Option<String>,
 }
 
 impl Default for BrowserChromeState {
@@ -679,6 +688,7 @@ impl BrowserChromeState {
             simple_dialog: context_menu::SimpleDialogState::default(),
             color_picker: context_menu::ColorPickerState::default(),
             web_tooltip: context_menu::WebTooltipState::default(),
+            hover_url: None,
         }
     }
 

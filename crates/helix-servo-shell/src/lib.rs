@@ -22,6 +22,7 @@ pub mod security;
 pub mod tabs;
 pub mod types;
 pub mod user_data;
+pub mod user_data_extra;
 pub mod window;
 
 pub use chrome::devtools::{
@@ -60,6 +61,10 @@ pub use user_data::{
     default_profile_dir, resolve_profile_dir, resolve_startup_tabs, BookmarkEntry, BookmarksStore,
     BrowserSettings, DownloadItem, DownloadState, DownloadsStore, HistoryEntry, HistoryStore,
     SearchEngine, SessionSnapshot, UserProfileStore,
+};
+pub use user_data_extra::{
+    normalize_domain_key, PermissionDecision, PermissionKind, ReadingListItem, ReadingListStore,
+    ShieldsLifetimeStats, SitePermissionsStore, SiteZoomStore, TopSiteItem, TopSitesStore,
 };
 pub use window::{is_servo_engine_compiled, run_servo_browser_window, run_servo_headless};
 

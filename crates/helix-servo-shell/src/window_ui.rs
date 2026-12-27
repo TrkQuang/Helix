@@ -209,6 +209,54 @@ impl HelixServoWindowApp {
                     self.chrome.status_message = Some(format!("Reveal failed: {err}"));
                 }
             }
+            ImportBookmarksHtml => {
+                let filters = vec![
+                    (String::from("HTML Bookmarks"), String::from("*.html;*.htm")),
+                    (String::from("All files"), String::from("*.*")),
+                ];
+                if let Some(paths) =
+                    helix_sandbox::open_file_picker_dialog("Import Bookmarks HTML", &filters, false)
+                {
+                    if let Some(path) = paths.first() {
+                        match std::fs::read_to_string(path) {
+                            Ok(html) => {
+                                let rep = crate::chrome::bookmarks_html::import_bookmarks_html(
+                                    &mut self.profile.bookmarks,
+                                    &html,
+                                );
+                                let _ = self.profile.save_bookmarks();
+                                self.appearance();
+                                self.chrome.bookmarks_count = self.profile.bookmarks.len();
+                                self.chrome.status_message = Some(format!(
+                                    "Imported {} bookmark(s) ({} skipped, {} rejected)",
+                                    rep.imported, rep.duplicates_skipped, rep.rejected
+                                ));
+                            }
+                            Err(err) => {
+                                self.chrome.status_message = Some(format!("Import failed: {err}"));
+                            }
+                        }
+                    }
+                }
+            }
+            ExportBookmarksHtml => {
+                let html =
+                    crate::chrome::bookmarks_html::export_bookmarks_html(&self.profile.bookmarks);
+                let out_path = self
+                    .profile
+                    .settings
+                    .download_dir
+                    .join("helix-bookmarks-export.html");
+                match crate::user_data::atomic_write_text(&out_path, &html) {
+                    Ok(()) => {
+                        self.chrome.status_message =
+                            Some(format!("Exported to {}", out_path.display()));
+                    }
+                    Err(err) => {
+                        self.chrome.status_message = Some(format!("Export failed: {err}"));
+                    }
+                }
+            }
             Reclaim => sh.reclaim_memory(),
             _ => {
                 let settings = &mut self.profile.settings;
@@ -256,6 +304,14 @@ impl HelixServoWindowApp {
                     "j" => self.show_page(Page::Downloads),
                     "o" if mods.shift => self.show_page(Page::Bookmarks),
                     "n" => self.command(ev, Command::Window(mods.shift)),
+                    "u" => self.dispatch_context_menu_cmd(
+                        ev,
+                        crate::chrome::context_menu::ContextMenuCmd::ViewSource,
+                    ),
+                    "s" => self.dispatch_context_menu_cmd(
+                        ev,
+                        crate::chrome::context_menu::ContextMenuCmd::SavePage,
+                    ),
                     "," => self.show_page(Page::Settings),
                     _ => return false,
                 }

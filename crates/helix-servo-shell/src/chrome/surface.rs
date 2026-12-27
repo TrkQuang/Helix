@@ -293,7 +293,7 @@ impl BrowserChromeState {
         if self.color_picker.open {
             return Some(self.color_picker.bounds(w, h));
         }
-        if self.web_tooltip.text.is_some() {
+        if self.web_tooltip.text.is_some() || self.hover_url.is_some() {
             return Some(UiRect::new(0., 0., w, h));
         }
         match self.overlay {
@@ -435,6 +435,26 @@ impl BrowserChromeState {
             let box_rect = UiRect::new(r.x + 1., r.y + 1., r.w - 2., r.h - 2.);
             c.rect(box_rect, p.elevated);
             c.center(name, box_rect, TOOLTIP_TEXT, MEDIUM, p.text);
+        }
+        if let Some(ref url) = self.hover_url {
+            if !url.is_empty() && !self.is_new_tab {
+                let display: String = url.chars().take(96).collect();
+                let pw = (measure(&display, TOOLTIP_TEXT, REGULAR) + 18.).min((w - 16.).max(80.));
+                let pill = UiRect::new(6., (h - 28.).max(self.height), pw, 22.);
+                c.round(pill, RADIUS_SM, p.border);
+                c.round(
+                    UiRect::new(pill.x + 1., pill.y + 1., pill.w - 2., pill.h - 2.),
+                    RADIUS_SM,
+                    p.elevated,
+                );
+                c.text(
+                    &display,
+                    UiRect::new(pill.x + 8., pill.y, pill.w - 16., pill.h),
+                    TOOLTIP_TEXT,
+                    REGULAR,
+                    p.secondary,
+                );
+            }
         }
         self.web_tooltip.paint(&mut c, w, h);
         self.color_picker.paint(&mut c, w, h);

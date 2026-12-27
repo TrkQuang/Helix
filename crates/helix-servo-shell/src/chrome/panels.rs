@@ -51,6 +51,8 @@ pub enum Command {
     DownloadRetry(u64),
     DownloadOpen(u64),
     DownloadReveal(u64),
+    ImportBookmarksHtml,
+    ExportBookmarksHtml,
 }
 
 #[derive(Clone, Debug)]
@@ -228,6 +230,18 @@ impl Panel {
                     enabled(settings.bookmarks_bar),
                     crate::BrowserShortcut::ToggleBookmarksBar,
                 );
+                self.add(
+                    Icon::Download,
+                    "Import bookmarks HTML...",
+                    "Brave/Chrome/Firefox",
+                    Some(ImportBookmarksHtml),
+                );
+                self.add(
+                    Icon::Copy,
+                    "Export bookmarks HTML",
+                    "Downloads",
+                    Some(ExportBookmarksHtml),
+                );
                 self.group();
                 for t in profile.bookmarks.list().iter().rev() {
                     self.add(
@@ -346,6 +360,7 @@ impl Panel {
             }
             General => {
                 for (engine, name) in crate::SearchEngine::all().iter().zip([
+                    "Brave Search",
                     "DuckDuckGo",
                     "Google",
                     "Bing",

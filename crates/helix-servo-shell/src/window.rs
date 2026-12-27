@@ -1631,8 +1631,13 @@ mod imp {
                         &mut self.shell,
                         self.chrome.tabs.get(i).map(|t| crate::ServoTabId(t.id)),
                     ) {
-                        if let Some(t) = shell.tabs.get_mut(tab_id) {
-                            t.group_id = if t.group_id.is_some() { None } else { Some(1) };
+                        let currently_grouped =
+                            shell.tabs.get(tab_id).is_some_and(|t| t.group_id.is_some());
+                        if currently_grouped {
+                            shell.tabs.assign_tab_group(tab_id, None);
+                        } else {
+                            let gid = shell.tabs.create_group("Group", None);
+                            shell.tabs.assign_tab_group(tab_id, Some(gid));
                         }
                         shell.tabs.sync_chrome(&mut self.chrome);
                     }
@@ -1801,8 +1806,18 @@ mod imp {
                             self.scrollbar_dirty = true;
                         }
                         ServoTabEvent::ShieldsBlocked { .. } => {
+                            if !self.profile.private_mode {
+                                self.profile.shields_stats.record_blocked(1);
+                            }
                             self.shields_dirty = true;
                             needs_redraw = true;
+                        }
+                        ServoTabEvent::HoverUrlChanged { url, .. } => {
+                            let next = url.filter(|s| !s.is_empty());
+                            if self.chrome.hover_url != next {
+                                self.chrome.hover_url = next;
+                                needs_redraw = true;
+                            }
                         }
                         ServoTabEvent::LoadStatusChanged {
                             tab_id,
@@ -2185,6 +2200,11 @@ mod imp {
                         }
                     }
                     ChromeAction::ResetZoom => {
+                        let url = self.chrome.active_url.clone();
+                        if !url.is_empty() && !url.eq_ignore_ascii_case(NEW_TAB_URL) {
+                            self.profile.site_zoom.reset(&url);
+                            let _ = self.profile.save_site_zoom();
+                        }
                         self.profile.settings.reset_zoom();
                         self.chrome.zoom_pct = self.profile.settings.zoom_pct;
                         shell.set_active_zoom(self.profile.settings.zoom_factor());
@@ -2279,7 +2299,12 @@ mod imp {
             }
             if apply_zoom {
                 if let Some(sh) = &self.shell {
-                    sh.set_active_zoom(self.profile.settings.zoom_factor());
+                    let pct = self
+                        .profile
+                        .site_zoom
+                        .get(&self.chrome.active_url, self.profile.settings.zoom_pct);
+                    self.chrome.zoom_pct = pct;
+                    sh.set_active_zoom(f32::from(pct) / 100.0);
                 }
             }
             if let Some(cmd) = pending_window_cmd {
@@ -2393,6 +2418,11 @@ mod imp {
                 }
                 BrowserShortcut::ZoomIn => {
                     let pct = self.profile.settings.zoom_in();
+                    let url = self.chrome.active_url.clone();
+                    if !url.is_empty() && !url.eq_ignore_ascii_case(NEW_TAB_URL) {
+                        self.profile.site_zoom.set(&url, pct);
+                        let _ = self.profile.save_site_zoom();
+                    }
                     self.chrome.zoom_pct = pct;
                     if let Some(ref shell) = self.shell {
                         shell.set_active_zoom(self.profile.settings.zoom_factor());
@@ -2402,6 +2432,11 @@ mod imp {
                 }
                 BrowserShortcut::ZoomOut => {
                     let pct = self.profile.settings.zoom_out();
+                    let url = self.chrome.active_url.clone();
+                    if !url.is_empty() && !url.eq_ignore_ascii_case(NEW_TAB_URL) {
+                        self.profile.site_zoom.set(&url, pct);
+                        let _ = self.profile.save_site_zoom();
+                    }
                     self.chrome.zoom_pct = pct;
                     if let Some(ref shell) = self.shell {
                         shell.set_active_zoom(self.profile.settings.zoom_factor());
@@ -3421,6 +3456,22 @@ mod imp {
                         }
                         PointerRoute::WebContent { local_x, local_y } => {
                             if state == ElementState::Pressed {
+                                let open_bg = button == winit::event::MouseButton::Middle
+                                    || (button == winit::event::MouseButton::Left
+                                        && self.modifiers.control_key());
+                                if open_bg {
+                                    if let Some(url) = self.chrome.hover_url.clone() {
+                                        if url.starts_with("http://") || url.starts_with("https://")
+                                        {
+                                            if let Some(ref mut shell) = self.shell {
+                                                let _ = shell.open_tab(&url, false);
+                                                shell.tabs.sync_chrome(&mut self.chrome);
+                                            }
+                                            self.redraw();
+                                            return;
+                                        }
+                                    }
+                                }
                                 self.focus = FocusTarget::WebContent;
                                 self.chrome.address_focused = false;
                                 if let Some(ref shell) = self.shell {
@@ -3438,6 +3489,17 @@ mod imp {
                         winit::event::MouseScrollDelta::LineDelta(_, y) => y < 0.,
                         winit::event::MouseScrollDelta::PixelDelta(p) => p.y < 0.,
                     };
+                    if self.modifiers.control_key() && !self.chrome.is_new_tab {
+                        self.apply_shortcut(
+                            event_loop,
+                            if down {
+                                BrowserShortcut::ZoomOut
+                            } else {
+                                BrowserShortcut::ZoomIn
+                            },
+                        );
+                        return;
+                    }
                     if self.chrome.overlay == ActiveOverlay::MainMenu {
                         let (w, h) = self.dimensions();
                         self.chrome.panel.scroll(down, w, h);
@@ -4071,8 +4133,11 @@ mod imp {
         let elapsed_ms = launch_start.elapsed().as_secs_f64() * 1000.0;
         let (metrics, tabs, shields_stats_json) = if let Some(ref mut sh) = app.shell {
             if !app.profile.private_mode {
-                app.profile.session =
-                    SessionSnapshot::from_tabs(sh.tabs.tabs(), sh.tabs.active_index());
+                app.profile.session = SessionSnapshot::from_tabs_with_pinned(
+                    sh.tabs.tabs(),
+                    sh.tabs.active_index(),
+                    sh.tabs.pinned_count(),
+                );
                 let _ = app.profile.save_all();
             }
             let m = sh.snapshot_metrics();
@@ -4354,8 +4419,11 @@ mod imp {
         let elapsed_ms = launch_start.elapsed().as_secs_f64() * 1000.0;
         if let Some(ref mut prof) = profile {
             if !prof.private_mode {
-                prof.session =
-                    SessionSnapshot::from_tabs(shell.tabs.tabs(), shell.tabs.active_index());
+                prof.session = SessionSnapshot::from_tabs_with_pinned(
+                    shell.tabs.tabs(),
+                    shell.tabs.active_index(),
+                    shell.tabs.pinned_count(),
+                );
                 let _ = prof.save_all();
             }
         }

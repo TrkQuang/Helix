@@ -162,7 +162,23 @@ fn paint_tab(c: &mut Canvas<'_>, s: &BrowserChromeState, lay: &ChromeLayout, i: 
         r.x + r.w - 8.0
     };
     let start = icon.x + icon.w + 7.0;
-    if end > start {
+    if let Some((gr, gg, gb)) = tab.group_color {
+        let gcol = helix_core::Color::rgb(gr, gg, gb);
+        c.round(
+            UiRect::new(r.x + 6.0, r.y + r.h - 3.0, (r.w - 12.0).max(0.0), 2.5),
+            1.0,
+            gcol,
+        );
+    }
+    let mute_w = if tab.muted && end - start > 34.0 {
+        let mr = UiRect::new(end - 18.0, r.y + (r.h - 14.0) / 2.0, 14.0, 14.0);
+        c.round(mr, RADIUS_SM, p.selected);
+        c.center("M", mr, 9.0, SEMIBOLD, p.error);
+        20.0
+    } else {
+        0.0
+    };
+    if end - mute_w > start {
         let tone = if active || hovered(s, i) {
             p.text
         } else {
@@ -171,7 +187,7 @@ fn paint_tab(c: &mut Canvas<'_>, s: &BrowserChromeState, lay: &ChromeLayout, i: 
         let weight = if active { SEMIBOLD } else { REGULAR };
         c.text(
             &tab.title,
-            UiRect::new(start, r.y, end - start, r.h),
+            UiRect::new(start, r.y, end - mute_w - start, r.h),
             TAB_TEXT,
             weight,
             tone,

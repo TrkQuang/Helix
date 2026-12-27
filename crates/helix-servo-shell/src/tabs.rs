@@ -24,11 +24,35 @@ pub struct ClosedTabEntry {
     pub index: usize,
 }
 
+/// Metadata for a user-created tab group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabGroupMeta {
+    /// Stable monotonic group identifier.
+    pub id: u64,
+    /// Display name.
+    pub name: String,
+    /// RGB accent color.
+    pub color_rgb: (u8, u8, u8),
+    /// True when the group is collapsed in the tab strip.
+    pub collapsed: bool,
+}
+
+/// Curated accent colors cycled when creating new tab groups.
+pub const TAB_GROUP_COLORS: &[(u8, u8, u8)] = &[
+    (0xB1, 0x94, 0xFF), // Helix Purple
+    (0x3B, 0x82, 0xF6), // Blue
+    (0x10, 0xB9, 0x81), // Emerald
+    (0xF5, 0x9E, 0x0B), // Amber
+    (0xEC, 0x48, 0x99), // Rose
+];
+
 /// Manages ordered browser tabs, active tab selection, and tombstones for destroyed tabs.
 #[derive(Clone, Debug)]
 pub struct TabRegistry {
     next_id: u64,
+    next_group_id: u64,
     tabs: Vec<ServoTab>,
+    groups: HashMap<u64, TabGroupMeta>,
     // All pinned tabs form a contiguous prefix. Identifiers survive reorders.
     pinned: usize,
     favicons: HashMap<ServoTabId, TabIcon>,
@@ -52,7 +76,9 @@ impl TabRegistry {
     pub fn new() -> Self {
         Self {
             next_id: 1,
+            next_group_id: 1,
             tabs: Vec::new(),
+            groups: HashMap::new(),
             pinned: 0,
             favicons: HashMap::new(),
             active_index: 0,
@@ -585,6 +611,88 @@ impl TabRegistry {
         }
     }
 
+    /// Creates a new tab group with the given name and optional color, returning its ID.
+    pub fn create_group(&mut self, name: &str, color_rgb: Option<(u8, u8, u8)>) -> u64 {
+        let id = self.next_group_id;
+        self.next_group_id = self.next_group_id.saturating_add(1);
+        let fallback = TAB_GROUP_COLORS[(id as usize - 1) % TAB_GROUP_COLORS.len()];
+        let safe_name: String = if name.trim().is_empty() {
+            format!("Group {id}")
+        } else {
+            name.trim().chars().take(32).collect()
+        };
+        self.groups.insert(
+            id,
+            TabGroupMeta {
+                id,
+                name: safe_name,
+                color_rgb: color_rgb.unwrap_or(fallback),
+                collapsed: false,
+            },
+        );
+        id
+    }
+
+    /// Renames an existing tab group.
+    pub fn rename_group(&mut self, group_id: u64, new_name: &str) -> bool {
+        let Some(g) = self.groups.get_mut(&group_id) else {
+            return false;
+        };
+        if !new_name.trim().is_empty() {
+            g.name = new_name.trim().chars().take(32).collect();
+        }
+        true
+    }
+
+    /// Updates a group's accent color.
+    pub fn set_group_color(&mut self, group_id: u64, rgb: (u8, u8, u8)) -> bool {
+        let Some(g) = self.groups.get_mut(&group_id) else {
+            return false;
+        };
+        g.color_rgb = rgb;
+        true
+    }
+
+    /// Toggles collapsed state of a group; returns the new collapsed boolean.
+    pub fn toggle_group_collapsed(&mut self, group_id: u64) -> Option<bool> {
+        let g = self.groups.get_mut(&group_id)?;
+        g.collapsed = !g.collapsed;
+        Some(g.collapsed)
+    }
+
+    /// Assigns tab `tab_id` to `group_id` (`None` removes it from any group).
+    pub fn assign_tab_group(&mut self, tab_id: ServoTabId, group_id: Option<u64>) -> bool {
+        if let Some(gid) = group_id {
+            if !self.groups.contains_key(&gid) {
+                return false;
+            }
+        }
+        let Some(tab) = self.get_mut(tab_id) else {
+            return false;
+        };
+        tab.group_id = group_id;
+        true
+    }
+
+    /// Returns metadata for a tab group.
+    pub fn group(&self, group_id: u64) -> Option<&TabGroupMeta> {
+        self.groups.get(&group_id)
+    }
+
+    /// Returns all defined tab groups sorted by ID.
+    pub fn groups(&self) -> Vec<&TabGroupMeta> {
+        let mut out: Vec<_> = self.groups.values().collect();
+        out.sort_by_key(|g| g.id);
+        out
+    }
+
+    /// Toggles the mute flag on tab `tab_id`, returning the new state.
+    pub fn toggle_mute(&mut self, tab_id: ServoTabId) -> Option<bool> {
+        let tab = self.get_mut(tab_id)?;
+        tab.muted = !tab.muted;
+        Some(tab.muted)
+    }
+
     /// Synchronizes all live tab metadata into Helix's [`BrowserChromeState`].
     pub fn sync_chrome(&self, chrome: &mut BrowserChromeState) {
         // Reuse title and URL storage across event-loop polls, especially during media playback.
@@ -609,6 +717,12 @@ impl TabRegistry {
             ui.pinned = index < self.pinned;
             ui.is_private = tab.is_private;
             ui.crashed = tab.frame_state == FrameLifecycleState::Crashed;
+            ui.muted = tab.muted;
+            ui.group_id = tab.group_id;
+            ui.group_color = tab
+                .group_id
+                .and_then(|gid| self.groups.get(&gid))
+                .map(|g| g.color_rgb);
             ui.favicon = self.favicons.get(&tab.id).cloned();
         }
 

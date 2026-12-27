@@ -135,6 +135,8 @@ fn read_bounded_text(path: &Path) -> Result<String, String> {
 /// Configurable omnibox search engines.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum SearchEngine {
+    /// Brave Search.
+    Brave,
     /// `DuckDuckGo` privacy-first search.
     #[default]
     DuckDuckGo,
@@ -149,12 +151,19 @@ pub enum SearchEngine {
 impl SearchEngine {
     /// All supported search engines in display order.
     pub const fn all() -> &'static [Self] {
-        &[Self::DuckDuckGo, Self::Google, Self::Bing, Self::Startpage]
+        &[
+            Self::Brave,
+            Self::DuckDuckGo,
+            Self::Google,
+            Self::Bing,
+            Self::Startpage,
+        ]
     }
 
     /// Stable human-readable label used in settings persistence and UI.
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Brave => "brave",
             Self::DuckDuckGo => "duckduckgo",
             Self::Google => "google",
             Self::Bing => "bing",
@@ -162,9 +171,21 @@ impl SearchEngine {
         }
     }
 
+    /// Display name shown in menus and settings.
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Brave => "Brave Search",
+            Self::DuckDuckGo => "DuckDuckGo",
+            Self::Google => "Google",
+            Self::Bing => "Bing",
+            Self::Startpage => "Startpage",
+        }
+    }
+
     /// Parses a persisted label (case-insensitive), falling back to [`Self::DuckDuckGo`].
     pub fn from_label(label: &str) -> Self {
         match label.trim().to_ascii_lowercase().as_str() {
+            "brave" => Self::Brave,
             "google" => Self::Google,
             "bing" => Self::Bing,
             "startpage" => Self::Startpage,
@@ -175,6 +196,7 @@ impl SearchEngine {
     /// Query URL prefix ending in `q=` (or `query=`).
     pub const fn url_prefix(self) -> &'static str {
         match self {
+            Self::Brave => "https://search.brave.com/search?q=",
             Self::DuckDuckGo => "https://duckduckgo.com/?q=",
             Self::Google => "https://www.google.com/search?q=",
             Self::Bing => "https://www.bing.com/search?q=",
@@ -195,11 +217,13 @@ pub struct BookmarkEntry {
     pub url: String,
     /// Display title.
     pub title: String,
+    /// Optional folder name (empty string = root bookmarks bar).
+    pub folder: String,
     /// Creation timestamp (Unix epoch ms).
     pub added_epoch_ms: u64,
 }
 
-/// Persistent bookmark collection.
+/// Persistent bookmark collection with V2 folder support and V1 migration.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BookmarksStore {
     entries: Vec<BookmarkEntry>,
@@ -213,8 +237,24 @@ impl BookmarksStore {
         }
     }
 
-    /// Adds a bookmark if not already present. Returns `true` if inserted.
+    /// Adds a bookmark to the root folder if not already present. Returns `true` if inserted.
     pub fn add(&mut self, url: &str, title: &str) -> bool {
+        self.add_in_folder(url, title, "")
+    }
+
+    /// Adds a bookmark inside `folder` if not already present.
+    pub fn add_in_folder(&mut self, url: &str, title: &str, folder: &str) -> bool {
+        self.add_with_meta(url, title, folder, now_epoch_ms())
+    }
+
+    /// Adds a bookmark with explicit folder and creation timestamp.
+    pub fn add_with_meta(
+        &mut self,
+        url: &str,
+        title: &str,
+        folder: &str,
+        added_epoch_ms: u64,
+    ) -> bool {
         let trimmed_url = url.trim();
         if trimmed_url.is_empty() || self.is_bookmarked(trimmed_url) {
             return false;
@@ -227,12 +267,53 @@ impl BookmarksStore {
         } else {
             title.trim().to_owned()
         };
+        let clean_folder: String = folder.trim().chars().take(64).collect();
         self.entries.push(BookmarkEntry {
             url: trimmed_url.to_owned(),
             title: clean_title,
-            added_epoch_ms: now_epoch_ms(),
+            folder: clean_folder,
+            added_epoch_ms,
         });
         true
+    }
+
+    /// Edits the title and folder of the bookmark matching `url`. Returns `true` if updated.
+    pub fn edit(&mut self, url: &str, new_title: &str, new_folder: &str) -> bool {
+        let trimmed = url.trim();
+        let Some(entry) = self.entries.iter_mut().find(|b| b.url == trimmed) else {
+            return false;
+        };
+        if !new_title.trim().is_empty() {
+            new_title.trim().clone_into(&mut entry.title);
+        }
+        entry.folder = new_folder.trim().chars().take(64).collect();
+        true
+    }
+
+    /// Moves a bookmark matching `url` into `folder`.
+    pub fn move_to_folder(&mut self, url: &str, folder: &str) -> bool {
+        let trimmed = url.trim();
+        let Some(entry) = self.entries.iter_mut().find(|b| b.url == trimmed) else {
+            return false;
+        };
+        entry.folder = folder.trim().chars().take(64).collect();
+        true
+    }
+
+    /// Returns unique folder names in encounter order (always includes `""` if root items exist).
+    pub fn folders(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for b in &self.entries {
+            if !out.contains(&b.folder) {
+                out.push(b.folder.clone());
+            }
+        }
+        out
+    }
+
+    /// Returns all bookmarks belonging to `folder`.
+    pub fn list_in_folder(&self, folder: &str) -> Vec<&BookmarkEntry> {
+        self.entries.iter().filter(|b| b.folder == folder).collect()
     }
 
     /// Removes the bookmark matching `url`. Returns `true` if removed.
@@ -279,43 +360,45 @@ impl BookmarksStore {
         self.entries.clear();
     }
 
-    /// Serializes bookmarks to bounded TSV text.
+    /// Serializes bookmarks to bounded V2 TSV text (with folder column).
     pub fn serialize(&self) -> String {
-        let mut out = String::from("HELIX_BOOKMARKS_V1\n");
+        let mut out = String::from("HELIX_BOOKMARKS_V2\n");
         for b in &self.entries {
             out.push_str(&escape_field(&b.url));
             out.push('\t');
             out.push_str(&escape_field(&b.title));
             out.push('\t');
             out.push_str(&b.added_epoch_ms.to_string());
+            out.push('\t');
+            out.push_str(&escape_field(&b.folder));
             out.push('\n');
         }
         out
     }
 
-    /// Parses bookmarks from TSV text.
+    /// Parses bookmarks from V2 or legacy V1 TSV text.
     pub fn deserialize(raw: &str) -> Self {
         let mut store = Self::new();
         for line in raw.lines() {
-            if line.is_empty() || line == "HELIX_BOOKMARKS_V1" {
+            if line.is_empty() || line == "HELIX_BOOKMARKS_V1" || line == "HELIX_BOOKMARKS_V2" {
                 continue;
             }
-            let mut parts = line.splitn(3, '\t');
-            let (Some(url_raw), Some(title_raw), Some(ts_raw)) =
-                (parts.next(), parts.next(), parts.next())
-            else {
+            let parts: Vec<&str> = line.splitn(4, '\t').collect();
+            if parts.len() < 3 {
                 continue;
-            };
-            let url = unescape_field(url_raw);
+            }
+            let url = unescape_field(parts[0]);
             if url.trim().is_empty() || store.is_bookmarked(&url) {
                 continue;
             }
-            let title = unescape_field(title_raw);
-            let added_epoch_ms = ts_raw.parse::<u64>().unwrap_or(0);
+            let title = unescape_field(parts[1]);
+            let added_epoch_ms = parts[2].parse::<u64>().unwrap_or(0);
+            let folder = parts.get(3).map_or_else(String::new, |f| unescape_field(f));
             if store.entries.len() < MAX_BOOKMARKS {
                 store.entries.push(BookmarkEntry {
                     url,
                     title,
+                    folder,
                     added_epoch_ms,
                 });
             }
@@ -409,6 +492,63 @@ impl HistoryStore {
                     || e.title.to_ascii_lowercase().contains(&needle)
             })
             .collect()
+    }
+
+    /// Deletes a single history entry by its slice index. Returns `true` if removed.
+    pub fn remove_at(&mut self, index: usize) -> bool {
+        if index < self.entries.len() {
+            let _ = self.entries.remove(index);
+            return true;
+        }
+        false
+    }
+
+    /// Purges all entries visited at or after `cutoff_epoch_ms` (`0` clears everything).
+    pub fn purge_since(&mut self, cutoff_epoch_ms: u64) -> usize {
+        let before = self.entries.len();
+        if cutoff_epoch_ms == 0 {
+            self.entries.clear();
+        } else {
+            self.entries
+                .retain(|e| e.visited_epoch_ms < cutoff_epoch_ms);
+        }
+        before.saturating_sub(self.entries.len())
+    }
+
+    /// Returns history entries grouped by coarse age bucket (newest first):
+    /// `("Today", ...)`, `("Yesterday", ...)`, `("Last 7 days", ...)`, `("Older", ...)`.
+    pub fn group_by_day(&self, now_ms: u64) -> Vec<(&'static str, Vec<(usize, &HistoryEntry)>)> {
+        const DAY_MS: u64 = 86_400_000;
+        let mut today = Vec::new();
+        let mut yesterday = Vec::new();
+        let mut week = Vec::new();
+        let mut older = Vec::new();
+        for (idx, e) in self.entries.iter().enumerate().rev() {
+            let age = now_ms.saturating_sub(e.visited_epoch_ms);
+            if age < DAY_MS {
+                today.push((idx, e));
+            } else if age < DAY_MS * 2 {
+                yesterday.push((idx, e));
+            } else if age < DAY_MS * 7 {
+                week.push((idx, e));
+            } else {
+                older.push((idx, e));
+            }
+        }
+        let mut out = Vec::new();
+        if !today.is_empty() {
+            out.push(("Today", today));
+        }
+        if !yesterday.is_empty() {
+            out.push(("Yesterday", yesterday));
+        }
+        if !week.is_empty() {
+            out.push(("Last 7 days", week));
+        }
+        if !older.is_empty() {
+            out.push(("Older", older));
+        }
+        out
     }
 
     /// Clears all recorded history entries.
@@ -964,6 +1104,10 @@ impl BrowserSettings {
 pub struct SessionSnapshot {
     /// Open tab URLs (private tabs excluded).
     pub urls: Vec<String>,
+    /// Optional pinned flag aligned with `urls`.
+    pub pinned: Vec<bool>,
+    /// Optional tab group id aligned with `urls`.
+    pub group_ids: Vec<Option<u64>>,
     /// Active tab index within `urls`.
     pub active_index: usize,
 }
@@ -972,6 +1116,8 @@ impl SessionSnapshot {
     /// Builds a snapshot from live tabs while strictly excluding private tabs.
     pub fn from_tabs(tabs: &[ServoTab], active_index: usize) -> Self {
         let mut urls = Vec::new();
+        let mut pinned = Vec::new();
+        let mut group_ids = Vec::new();
         let mut mapped_active = 0_usize;
         let mut found_active = false;
         for (i, tab) in tabs.iter().enumerate() {
@@ -986,38 +1132,93 @@ impl SessionSnapshot {
                 found_active = true;
             }
             urls.push(tab.nav.url.clone());
+            pinned.push(false);
+            group_ids.push(tab.group_id);
         }
         if !found_active {
             mapped_active = urls.len().saturating_sub(1);
         }
         Self {
             urls,
+            pinned,
+            group_ids,
             active_index: mapped_active,
         }
     }
 
+    /// Builds a snapshot preserving the leading `pinned_count` pinned tabs and group IDs.
+    pub fn from_tabs_with_pinned(
+        tabs: &[ServoTab],
+        active_index: usize,
+        pinned_count: usize,
+    ) -> Self {
+        let mut snap = Self::from_tabs(tabs, active_index);
+        let mut out_idx = 0_usize;
+        for (i, tab) in tabs.iter().enumerate() {
+            if tab.is_private || tab.destroyed {
+                continue;
+            }
+            if out_idx < snap.pinned.len() {
+                snap.pinned[out_idx] = i < pinned_count;
+            }
+            out_idx += 1;
+        }
+        snap
+    }
+
     /// Serializes session snapshot to bounded line format.
     pub fn serialize(&self) -> String {
-        let mut out = format!("HELIX_SESSION_V1\nactive={}\n", self.active_index);
-        for url in self.urls.iter().take(MAX_SESSION_TABS) {
-            out.push_str("tab=");
+        let mut out = format!("HELIX_SESSION_V2\nactive={}\n", self.active_index);
+        for (i, url) in self.urls.iter().take(MAX_SESSION_TABS).enumerate() {
+            let p = if self.pinned.get(i).copied().unwrap_or(false) {
+                "1"
+            } else {
+                "0"
+            };
+            let g = self
+                .group_ids
+                .get(i)
+                .copied()
+                .flatten()
+                .map_or_else(String::new, |id| id.to_string());
+            out.push_str("tab2=");
+            out.push_str(p);
+            out.push('\t');
+            out.push_str(&g);
+            out.push('\t');
             out.push_str(&escape_field(url));
             out.push('\n');
         }
         out
     }
 
-    /// Parses a session snapshot from line format.
+    /// Parses a session snapshot from V2 or legacy V1 line format.
     pub fn deserialize(raw: &str) -> Self {
         let mut urls = Vec::new();
+        let mut pinned = Vec::new();
+        let mut group_ids = Vec::new();
         let mut active_index = 0_usize;
         for line in raw.lines() {
             if let Some(val) = line.strip_prefix("active=") {
                 active_index = val.trim().parse::<usize>().unwrap_or(0);
+            } else if let Some(val) = line.strip_prefix("tab2=") {
+                let mut parts = val.splitn(3, '\t');
+                let (Some(p_s), Some(g_s), Some(u_s)) = (parts.next(), parts.next(), parts.next())
+                else {
+                    continue;
+                };
+                let url = unescape_field(u_s);
+                if !url.trim().is_empty() && urls.len() < MAX_SESSION_TABS {
+                    urls.push(url);
+                    pinned.push(p_s == "1");
+                    group_ids.push(g_s.trim().parse::<u64>().ok());
+                }
             } else if let Some(val) = line.strip_prefix("tab=") {
                 let url = unescape_field(val);
                 if !url.trim().is_empty() && urls.len() < MAX_SESSION_TABS {
                     urls.push(url);
+                    pinned.push(false);
+                    group_ids.push(None);
                 }
             }
         }
@@ -1026,7 +1227,12 @@ impl SessionSnapshot {
         } else {
             active_index = active_index.min(urls.len() - 1);
         }
-        Self { urls, active_index }
+        Self {
+            urls,
+            pinned,
+            group_ids,
+            active_index,
+        }
     }
 
     /// Persists the session snapshot atomically unless `private_mode` is `true`.
@@ -1068,6 +1274,16 @@ pub struct UserProfileStore {
     pub settings: BrowserSettings,
     /// Last saved or loaded session snapshot.
     pub session: SessionSnapshot,
+    /// Saved Reading List items.
+    pub reading_list: crate::user_data_extra::ReadingListStore,
+    /// Customizable New Tab Page Speed Dial tiles.
+    pub top_sites: crate::user_data_extra::TopSitesStore,
+    /// Per-domain zoom overrides.
+    pub site_zoom: crate::user_data_extra::SiteZoomStore,
+    /// Per-domain permission overrides.
+    pub site_permissions: crate::user_data_extra::SitePermissionsStore,
+    /// Lifetime Shields stats shown on the New Tab Page.
+    pub shields_stats: crate::user_data_extra::ShieldsLifetimeStats,
 }
 
 impl UserProfileStore {
@@ -1085,6 +1301,11 @@ impl UserProfileStore {
                 downloads: DownloadsStore::new(),
                 settings: BrowserSettings::default(),
                 session: SessionSnapshot::default(),
+                reading_list: crate::user_data_extra::ReadingListStore::new(),
+                top_sites: crate::user_data_extra::TopSitesStore::with_defaults(),
+                site_zoom: crate::user_data_extra::SiteZoomStore::new(),
+                site_permissions: crate::user_data_extra::SitePermissionsStore::new(),
+                shields_stats: crate::user_data_extra::ShieldsLifetimeStats::default(),
             };
         }
         let bookmarks =
@@ -1097,6 +1318,26 @@ impl UserProfileStore {
             BrowserSettings::load_from_file(&profile_dir.join("settings.cfg")).unwrap_or_default();
         let session =
             SessionSnapshot::load_from_file(&profile_dir.join("session.cfg")).unwrap_or_default();
+        let reading_list = crate::user_data_extra::ReadingListStore::load_from_file(
+            &profile_dir.join("reading_list.tsv"),
+        )
+        .unwrap_or_default();
+        let top_sites = crate::user_data_extra::TopSitesStore::load_from_file(
+            &profile_dir.join("top_sites.tsv"),
+        )
+        .unwrap_or_default();
+        let site_zoom = crate::user_data_extra::SiteZoomStore::load_from_file(
+            &profile_dir.join("site_zoom.tsv"),
+        )
+        .unwrap_or_default();
+        let site_permissions = crate::user_data_extra::SitePermissionsStore::load_from_file(
+            &profile_dir.join("site_permissions.tsv"),
+        )
+        .unwrap_or_default();
+        let shields_stats = crate::user_data_extra::ShieldsLifetimeStats::load_from_file(
+            &profile_dir.join("shields_stats.cfg"),
+        )
+        .unwrap_or_default();
         Self {
             profile_dir,
             private_mode: false,
@@ -1105,6 +1346,11 @@ impl UserProfileStore {
             downloads,
             settings,
             session,
+            reading_list,
+            top_sites,
+            site_zoom,
+            site_permissions,
+            shields_stats,
         }
     }
 
@@ -1126,7 +1372,53 @@ impl UserProfileStore {
             .save_to_file(&self.profile_dir.join("settings.cfg"), false)?;
         self.session
             .save_to_file(&self.profile_dir.join("session.cfg"), false)?;
+        self.reading_list
+            .save_to_file(&self.profile_dir.join("reading_list.tsv"), false)?;
+        self.top_sites
+            .save_to_file(&self.profile_dir.join("top_sites.tsv"), false)?;
+        self.site_zoom
+            .save_to_file(&self.profile_dir.join("site_zoom.tsv"), false)?;
+        self.site_permissions
+            .save_to_file(&self.profile_dir.join("site_permissions.tsv"), false)?;
+        self.shields_stats
+            .save_to_file(&self.profile_dir.join("shields_stats.cfg"), false)?;
         Ok(true)
+    }
+
+    /// Saves the Reading List store immediately (skipped in private mode).
+    pub fn save_reading_list(&self) -> Result<bool, String> {
+        self.reading_list.save_to_file(
+            &self.profile_dir.join("reading_list.tsv"),
+            self.private_mode,
+        )
+    }
+
+    /// Saves the Top Sites store immediately (skipped in private mode).
+    pub fn save_top_sites(&self) -> Result<bool, String> {
+        self.top_sites
+            .save_to_file(&self.profile_dir.join("top_sites.tsv"), self.private_mode)
+    }
+
+    /// Saves per-domain zoom overrides immediately (skipped in private mode).
+    pub fn save_site_zoom(&self) -> Result<bool, String> {
+        self.site_zoom
+            .save_to_file(&self.profile_dir.join("site_zoom.tsv"), self.private_mode)
+    }
+
+    /// Saves per-domain permission overrides immediately (skipped in private mode).
+    pub fn save_site_permissions(&self) -> Result<bool, String> {
+        self.site_permissions.save_to_file(
+            &self.profile_dir.join("site_permissions.tsv"),
+            self.private_mode,
+        )
+    }
+
+    /// Saves cumulative Shields statistics immediately (skipped in private mode).
+    pub fn save_shields_stats(&self) -> Result<bool, String> {
+        self.shields_stats.save_to_file(
+            &self.profile_dir.join("shields_stats.cfg"),
+            self.private_mode,
+        )
     }
 
     /// Saves only bookmarks immediately (skipped in private mode).

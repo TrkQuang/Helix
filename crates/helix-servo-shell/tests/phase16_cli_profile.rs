@@ -254,6 +254,7 @@ fn user_data_dir_profiles_are_strictly_isolated() {
     prof_a.session = SessionSnapshot {
         urls: vec![String::from("https://alpha.example/")],
         active_index: 0,
+        ..SessionSnapshot::default()
     };
     assert!(prof_a.save_all().expect("save profile A"));
 
@@ -267,6 +268,7 @@ fn user_data_dir_profiles_are_strictly_isolated() {
     prof_b.session = SessionSnapshot {
         urls: vec![String::from("https://beta.example/")],
         active_index: 0,
+        ..SessionSnapshot::default()
     };
     assert!(prof_b.save_all().expect("save profile B"));
 
@@ -325,6 +327,7 @@ fn private_mode_performs_zero_disk_writes_and_skips_dir_creation() {
     prof.session = SessionSnapshot {
         urls: vec![String::from("https://private.example/")],
         active_index: 0,
+        ..SessionSnapshot::default()
     };
 
     assert!(prof.history.is_empty());
