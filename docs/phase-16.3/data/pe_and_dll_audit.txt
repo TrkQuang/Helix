@@ -1,0 +1,76 @@
+EXE_PATH=crates\helix-servo-shell\target\release\helix-servo.exe
+EXE_BYTES=122377728
+FORBIDDEN_DLL_HITS=0
+--- HEADERS ---
+FILE HEADER VALUES
+            8664 machine (x64)
+        6B315FAD time date stamp Mon Dec 28 01:57:49 2026
+            6.00 subsystem version
+               2 subsystem (Windows GUI)
+--- DEPENDENTS ---
+Microsoft (R) COFF/PE Dumper Version 14.44.35230.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file crates\helix-servo-shell\target\release\helix-servo.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    kernel32.dll
+    ntdll.dll
+    oleaut32.dll
+    bcryptprimitives.dll
+    api-ms-win-core-synch-l1-2-0.dll
+    advapi32.dll
+    bcrypt.dll
+    ole32.dll
+    mfplat.dll
+    combase.dll
+    dxgi.dll
+    d3d11.dll
+    mfreadwrite.dll
+    propsys.dll
+    psapi.dll
+    crypt32.dll
+    api-ms-win-core-winrt-error-l1-1-0.dll
+    ws2_32.dll
+    userenv.dll
+    comdlg32.dll
+    user32.dll
+    gdi32.dll
+    shell32.dll
+    uxtheme.dll
+    KERNEL32.dll
+    USER32.dll
+    GDI32.dll
+    ADVAPI32.dll
+    OPENGL32.dll
+    imm32.dll
+    dwmapi.dll
+    dbghelp.dll
+    MSVCP140.dll
+    VCRUNTIME140.dll
+    VCRUNTIME140_1.dll
+    api-ms-win-crt-string-l1-1-0.dll
+    api-ms-win-crt-math-l1-1-0.dll
+    api-ms-win-crt-runtime-l1-1-0.dll
+    api-ms-win-crt-heap-l1-1-0.dll
+    api-ms-win-crt-utility-l1-1-0.dll
+    api-ms-win-crt-time-l1-1-0.dll
+    api-ms-win-crt-stdio-l1-1-0.dll
+    api-ms-win-crt-convert-l1-1-0.dll
+    api-ms-win-crt-environment-l1-1-0.dll
+    api-ms-win-crt-filesystem-l1-1-0.dll
+    api-ms-win-crt-locale-l1-1-0.dll
+
+  Summary
+
+       39000 .data
+      30D000 .pdata
+     1B0F000 .rdata
+       63000 .reloc
+      C49000 .rodata
+        8000 .rsrc
+     49BA000 .text

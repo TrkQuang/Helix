@@ -2255,6 +2255,7 @@ dependencies = [
  "servo-media-thread",
  "servo-media-traits",
  "servo-media-webrtc",
+ "servo-net",
  "servo-paint",
  "servo-paint-api",
  "skrifa 0.49.0",

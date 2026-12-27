@@ -617,7 +617,7 @@ try {
         )
 
         $sbA = New-Object System.Text.StringBuilder
-        [void]$sbA.AppendLine("=== PHASE 16.2 — 12-SITE REAL-WORLD COMPATIBILITY MATRIX ===")
+        [void]$sbA.AppendLine("=== PHASE 16.2 - 12-SITE REAL-WORLD COMPATIBILITY MATRIX ===")
         [void]$sbA.AppendLine("TIMESTAMP_UTC=$timestampUtc")
         [void]$sbA.AppendLine("EXE=$ExePath")
         [void]$sbA.AppendLine("MODE=-M --headless --private --user-data-dir <temp> --width 1280 --height 800 --timeout-ms $TimeoutMs --auto-close-ms $AutoCloseMs")
@@ -677,7 +677,7 @@ try {
         $imePath = Join-Path $fixtureDir "ime_vi.html"
 
         [System.IO.File]::WriteAllText($jsHeavyPath, "<!doctype html><html><body><div id='out'></div><script>var a=[];for(var i=0;i<2000;i++){a.push({i:i,s:'item_'+i});}document.getElementById('out').textContent='nodes='+a.length;</script></body></html>", [System.Text.Encoding]::UTF8)
-        [System.IO.File]::WriteAllText($longScrollPath, "<!doctype html><html><body style='margin:0;font-family:sans-serif'><script>for(var i=0;i<500;i++){var d=document.createElement('div');d.style.height='40px';d.textContent='Line '+i+' — Long scroll benchmark';document.body.appendChild(d);}</script></body></html>", [System.Text.Encoding]::UTF8)
+        [System.IO.File]::WriteAllText($longScrollPath, "<!doctype html><html><body style='margin:0;font-family:sans-serif'><script>for(var i=0;i<500;i++){var d=document.createElement('div');d.style.height='40px';d.textContent='Line '+i+' Long scroll benchmark';document.body.appendChild(d);}</script></body></html>", [System.Text.Encoding]::UTF8)
         [System.IO.File]::WriteAllText($imePath, "<!doctype html><html><body><textarea id='vi' rows='6' cols='50' placeholder='Go tieng Viet Telex/VNI...'></textarea></body></html>", [System.Text.Encoding]::UTF8)
 
         $jsHeavyUrl = "file:///" + ($jsHeavyPath -replace '\\', '/')

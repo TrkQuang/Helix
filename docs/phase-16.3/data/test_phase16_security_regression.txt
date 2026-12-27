@@ -1,0 +1,140 @@
+﻿cargo : warning: constant `TOOLTIP_DELAY_MS` is never used
+At line:18 char:1
++ cargo test --manifest-path crates/helix-servo-shell/Cargo.toml --test ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: consta...` is never used:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> src\chrome\design.rs:37:18
+   |
+37 | pub(crate) const TOOLTIP_DELAY_MS: u64 = 550;
+   |                  ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: multiple variants are never constructed
+   --> src\chrome\design.rs:781:5
+    |
+762 | pub(crate) enum Icon {
+    |                 ---- variants in this enum
+...
+781 |     ZoomOut,
+    |     ^^^^^^^
+782 |     Download,
+    |     ^^^^^^^^
+783 |     History,
+784 |     Settings,
+    |     ^^^^^^^^
+...
+789 |     Check,
+    |     ^^^^^
+...
+792 |     Copy,
+    |     ^^^^
+793 |     Trash,
+794 |     Folder,
+    |     ^^^^^^
+795 |     Tab,
+    |     ^^^
+796 |     More,
+    |     ^^^^
+797 |     Alert,
+798 |     Helix,
+    |     ^^^^^
+    |
+    = note: `Icon` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during 
+dead code analysis
+
+warning: variants `Typed`, `Search`, `History`, and `Bookmark` are never constructed
+  --> src\chrome\nav.rs:28:5
+   |
+27 | enum Kind {
+   |      ---- variants in this enum
+28 |     Typed,
+   |     ^^^^^
+29 |     Search,
+   |     ^^^^^^
+30 |     History,
+   |     ^^^^^^^
+31 |     Bookmark,
+   |     ^^^^^^^^
+   |
+   = note: `Kind` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during 
+dead code analysis
+
+warning: methods `drag_address` and `update_suggestions` are never used
+   --> src\chrome\nav.rs:442:19
+    |
+399 | impl BrowserChromeState {
+    | ----------------------- methods in this implementation
+...
+442 |     pub(crate) fn drag_address(&mut self, win_w: f32, x: f32) {
+    |                   ^^^^^^^^^^^^
+...
+619 |     pub(crate) fn update_suggestions(&mut self, profile: &UserProfileStore, win_h: f32) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `is_web_url` is never used
+   --> src\chrome\nav.rs:771:4
+    |
+771 | fn is_web_url(raw: &str) -> bool {
+    |    ^^^^^^^^^^
+
+warning: multiple methods are never used
+   --> src\chrome\panels.rs:87:8
+    |
+ 86 | impl Panel {
+    | ---------- methods in this implementation
+ 87 |     fn add(
+    |        ^^^
+...
+102 |     fn group(&mut self) {
+    |        ^^^^^
+...
+107 |     fn link(&mut self, icon: Icon, label: &str, hint: &str, page: Page) {
+    |        ^^^^
+...
+110 |     fn key(&mut self, icon: Icon, label: &str, hint: &str, key: Shortcut) {
+    |        ^^^
+...
+113 |     pub fn build(
+    |            ^^^^^
+...
+656 |     pub fn selected(&self) -> Option<ChromeAction> {
+    |            ^^^^^^^^
+...
+659 |     pub fn scroll(&mut self, down: bool, w: f32, h: f32) {
+    |            ^^^^^^
+...
+673 |     pub fn step_focus(&mut self, down: bool, w: f32, h: f32) {
+    |            ^^^^^^^^^^
+
+warning: methods `move_focus`, `activate_focus`, and `popup` are never used
+   --> src\chrome\surface.rs:210:19
+    |
+  5 | impl BrowserChromeState {
+    | ----------------------- methods in this implementation
+...
+210 |     pub(crate) fn move_focus(&mut self, forward: bool, w: f32, h: f32) {
+    |                   ^^^^^^^^^^
+...
+234 |     pub(crate) fn activate_focus(&mut self, w: f32, h: f32) -> Option<ChromeAction> {
+    |                   ^^^^^^^^^^^^^^
+...
+317 |     pub(crate) fn popup(&self, w: f32, h: f32) -> Option<UiRect> {
+    |                   ^^^^^
+
+warning: `helix-servo-shell` (lib) generated 7 warnings
+   Compiling helix-servo-shell v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.38s
+     Running tests\phase16_security_regression.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shell/fb959a
+9c1a5fb495\out\phase16_security_regression-fb959a9c1a5fb495.exe)
+
+running 4 tests
+test download_sanitization_blocks_ads_reserved_names_traversal_and_spoofing ... ok
+test tab_crash_recovery_and_bounded_tracking_invariants ... ok
+test scheme_gate_blocks_dangerous_obfuscated_and_data_schemes ... ok
+test file_url_blocks_unc_shares_device_paths_nul_and_traversal ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

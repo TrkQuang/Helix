@@ -82,7 +82,7 @@ impl BrowserChromeState {
             if sr.y + sr.h <= y - 6. {
                 c.round(sr, RADIUS_MD, p.surface);
                 let txt = format!(
-                    "Shields blocked: {}   ·   Session: {}   ·   Rules: {}",
+                    "Session blocked: {}   ·   This site: {}   ·   Rules: {}",
                     self.shields_panel.session_blocked_count,
                     self.shields_panel.site_blocked_count,
                     self.shields_panel.active_rules
