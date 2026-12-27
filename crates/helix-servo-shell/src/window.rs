@@ -62,7 +62,7 @@ mod imp {
 
     use crate::chrome::devtools::{
         DevToolsAction, DevToolsInputFocus, DevToolsNetworkEntry, DevToolsNetworkStatus,
-        DevToolsState,
+        DevToolsState, DevToolsTab,
     };
     use crate::chrome::scrollbar::{
         ScrollbarAxis, ScrollbarMetrics, ScrollbarState, STRIP_RESERVE_CSS,
@@ -832,6 +832,11 @@ mod imp {
         devtools_strip_buf: Vec<u8>,
         overlay_crop_buf: Vec<u8>,
         last_memory_saver_check: Instant,
+        active_context_menu_key: Option<u64>,
+        active_select_key: Option<u64>,
+        active_dialog_key: Option<u64>,
+        active_color_key: Option<u64>,
+        file_picker_rx: Option<std::sync::mpsc::Receiver<(u64, Vec<std::path::PathBuf>)>>,
     }
 
     impl HelixServoWindowApp {
@@ -1239,11 +1244,449 @@ mod imp {
             self.shields_dirty = false;
         }
 
+        fn dismiss_all_embedder_controls(&mut self) {
+            self.chrome.context_menu.close();
+            self.chrome.select_dropdown.close();
+            self.chrome.simple_dialog.close();
+            self.chrome.color_picker.close();
+            if let Some(ref shell) = self.shell {
+                if let Some(k) = self.active_context_menu_key.take() {
+                    shell.dismiss_context_menu(k);
+                }
+                if let Some(k) = self.active_select_key.take() {
+                    shell.dismiss_select(k);
+                }
+                if let Some(k) = self.active_dialog_key.take() {
+                    shell.respond_simple_dialog(k, false, None);
+                }
+                if let Some(k) = self.active_color_key.take() {
+                    shell.respond_color_picker(k, None);
+                }
+            } else {
+                self.active_context_menu_key = None;
+                self.active_select_key = None;
+                self.active_dialog_key = None;
+                self.active_color_key = None;
+            }
+        }
+
+        fn handle_chrome_clipboard_shortcut(
+            &mut self,
+            event_loop: &ActiveEventLoop,
+            key: &KeyCode,
+            mods: Modifiers,
+        ) -> bool {
+            if !mods.ctrl || mods.alt || mods.logo {
+                return false;
+            }
+            let KeyCode::Character(ch) = key else {
+                return false;
+            };
+            let lower = ch.to_ascii_lowercase();
+            // 1. DevTools Console / Style editor clipboard
+            if self.devtools.open && self.devtools.focused_input != DevToolsInputFocus::None {
+                let input = match self.devtools.focused_input {
+                    DevToolsInputFocus::Console => &mut self.devtools.console_input,
+                    DevToolsInputFocus::Style => &mut self.devtools.style_input,
+                    DevToolsInputFocus::None => return false,
+                };
+                match lower.as_str() {
+                    "c" => {
+                        let _ = crate::engine::write_clipboard_text(input.copy_text());
+                        return true;
+                    }
+                    "x" => {
+                        let cut = input.cut_text();
+                        let _ = crate::engine::write_clipboard_text(&cut);
+                        self.redraw();
+                        return true;
+                    }
+                    "v" => {
+                        if let Some(txt) = crate::engine::read_clipboard_text() {
+                            let clean: String = txt
+                                .chars()
+                                .filter(|c| *c != '\r' && *c != '\n' && !c.is_control())
+                                .collect();
+                            let _ = input.insert_text(&clean);
+                            self.redraw();
+                        }
+                        return true;
+                    }
+                    _ => return false,
+                }
+            }
+            // 2. Find-in-Page bar clipboard
+            if self.chrome.find_bar_open && !self.chrome.address_focused {
+                match lower.as_str() {
+                    "c" => {
+                        if !self.chrome.find_query.is_empty() {
+                            let _ = crate::engine::write_clipboard_text(&self.chrome.find_query);
+                        }
+                        return true;
+                    }
+                    "x" => {
+                        if !self.chrome.find_query.is_empty() {
+                            let _ = crate::engine::write_clipboard_text(&self.chrome.find_query);
+                            self.chrome.find_query.clear();
+                            self.find_index = 0;
+                            self.start_find();
+                        }
+                        return true;
+                    }
+                    "v" => {
+                        if let Some(txt) = crate::engine::read_clipboard_text() {
+                            let clean: String = txt
+                                .chars()
+                                .filter(|c| *c != '\r' && *c != '\n' && !c.is_control())
+                                .collect();
+                            if self.chrome.find_query.len() + clean.len() <= 256 {
+                                self.chrome.find_query.push_str(&clean);
+                                self.find_index = 0;
+                                self.start_find();
+                            }
+                        }
+                        return true;
+                    }
+                    _ => return false,
+                }
+            }
+            // 3. Address Bar clipboard (handled when Address Bar is focused)
+            if self.chrome.address_focused {
+                match lower.as_str() {
+                    "c" => {
+                        if !self.chrome.address_text.is_empty() {
+                            let _ = crate::engine::write_clipboard_text(&self.chrome.address_text);
+                        }
+                        return true;
+                    }
+                    "x" => {
+                        if !self.chrome.address_text.is_empty() {
+                            let _ = crate::engine::write_clipboard_text(&self.chrome.address_text);
+                            self.chrome.address_text.clear();
+                            self.chrome.address_selected_all = false;
+                            self.redraw();
+                        }
+                        return true;
+                    }
+                    "v" => {
+                        if let Some(txt) = crate::engine::read_clipboard_text() {
+                            let clean: String = txt
+                                .chars()
+                                .filter(|c| *c != '\r' && *c != '\n' && !c.is_control())
+                                .collect();
+                            if self.chrome.address_selected_all {
+                                self.chrome.address_text = clean;
+                                self.chrome.address_selected_all = false;
+                            } else {
+                                self.chrome.address_text.push_str(&clean);
+                            }
+                            if mods.shift {
+                                self.chrome.address_focused = false;
+                                let target = self.chrome.address_text.clone();
+                                self.apply_chrome_action(
+                                    event_loop,
+                                    ChromeAction::NavigateInput(target),
+                                );
+                            } else {
+                                self.redraw();
+                            }
+                        }
+                        return true;
+                    }
+                    _ => return false,
+                }
+            }
+            false
+        }
+
+        fn dispatch_context_menu_cmd(
+            &mut self,
+            event_loop: &ActiveEventLoop,
+            cmd: crate::chrome::context_menu::ContextMenuCmd,
+        ) {
+            use crate::chrome::context_menu::ContextMenuCmd;
+            let web_key = self.active_context_menu_key.take();
+            match cmd {
+                ContextMenuCmd::Back => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.respond_context_menu_action(k, servo::ContextMenuAction::GoBack);
+                    } else {
+                        self.apply_chrome_action(event_loop, ChromeAction::Back);
+                    }
+                }
+                ContextMenuCmd::Forward => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.respond_context_menu_action(k, servo::ContextMenuAction::GoForward);
+                    } else {
+                        self.apply_chrome_action(event_loop, ChromeAction::Forward);
+                    }
+                }
+                ContextMenuCmd::Reload => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.respond_context_menu_action(k, servo::ContextMenuAction::Reload);
+                    } else {
+                        self.apply_chrome_action(event_loop, ChromeAction::Reload);
+                    }
+                }
+                ContextMenuCmd::SavePage => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.dismiss_context_menu(k);
+                    }
+                    let url = self.chrome.active_url.clone();
+                    if url.starts_with("http://") || url.starts_with("https://") {
+                        match self.downloads.start(&url) {
+                            Ok(id) => {
+                                self.chrome.status_message = Some(format!("Saving page (#{id})"));
+                            }
+                            Err(err) => {
+                                self.chrome.status_message = Some(format!("Save failed: {err}"));
+                            }
+                        }
+                        self.downloads.sync_to_store(&mut self.profile.downloads);
+                    }
+                }
+                ContextMenuCmd::ViewSource => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.dismiss_context_menu(k);
+                    }
+                    let cur = self.chrome.active_url.clone();
+                    if cur.starts_with("http://") || cur.starts_with("https://") {
+                        if let Some(ref mut shell) = self.shell {
+                            let src_url = format!("view-source:{cur}");
+                            let _ = shell.open_tab(&src_url, true);
+                        }
+                    }
+                }
+                ContextMenuCmd::InspectElement => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.dismiss_context_menu(k);
+                    }
+                    if !self.devtools.open {
+                        self.devtools.toggle();
+                        self.devtools.active_tab = DevToolsTab::Elements;
+                        if let Some(ref shell) = self.shell {
+                            shell.set_devtools_network_capture(true);
+                        }
+                        self.sync_resize();
+                    } else {
+                        self.devtools.active_tab = DevToolsTab::Elements;
+                    }
+                    if let (Some(ref shell), Some(tab_id)) = (
+                        &self.shell,
+                        self.shell.as_ref().and_then(|s| s.tabs.active_tab_id()),
+                    ) {
+                        let js = DevToolsState::build_snapshot_js();
+                        self.devtools_rx = shell
+                            .evaluate_js_async(js)
+                            .map(|rx| (tab_id.0, "snapshot", rx));
+                    }
+                }
+                ContextMenuCmd::OpenLinkNewTab(url) | ContextMenuCmd::OpenImageNewTab(url) => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.dismiss_context_menu(k);
+                    }
+                    if let Some(ref mut shell) = self.shell {
+                        let _ = shell.open_tab(&url, false);
+                        shell.tabs.sync_chrome(&mut self.chrome);
+                    }
+                }
+                ContextMenuCmd::OpenLinkPrivate(url) => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.dismiss_context_menu(k);
+                    }
+                    if let Ok(exe) = std::env::current_exe() {
+                        let _ = std::process::Command::new(exe)
+                            .arg("--private")
+                            .arg(&url)
+                            .spawn();
+                    }
+                }
+                ContextMenuCmd::CopyLink(url) | ContextMenuCmd::CopyImageAddress(url) => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.dismiss_context_menu(k);
+                    }
+                    let _ = crate::engine::write_clipboard_text(&url);
+                }
+                ContextMenuCmd::SaveImageAs(url) => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.dismiss_context_menu(k);
+                    }
+                    match self.downloads.start(&url) {
+                        Ok(id) => {
+                            self.chrome.status_message = Some(format!("Saving image (#{id})"));
+                        }
+                        Err(err) => {
+                            self.chrome.status_message = Some(format!("Save image failed: {err}"));
+                        }
+                    }
+                    self.downloads.sync_to_store(&mut self.profile.downloads);
+                }
+                ContextMenuCmd::Cut => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.respond_context_menu_action(k, servo::ContextMenuAction::Cut);
+                    } else if self.chrome.address_focused && !self.chrome.address_text.is_empty() {
+                        let _ = crate::engine::write_clipboard_text(&self.chrome.address_text);
+                        self.chrome.address_text.clear();
+                        self.chrome.address_selected_all = false;
+                    }
+                }
+                ContextMenuCmd::Copy => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.respond_context_menu_action(k, servo::ContextMenuAction::Copy);
+                    } else if self.chrome.address_focused && !self.chrome.address_text.is_empty() {
+                        let _ = crate::engine::write_clipboard_text(&self.chrome.address_text);
+                    }
+                }
+                ContextMenuCmd::Paste => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.respond_context_menu_action(k, servo::ContextMenuAction::Paste);
+                    } else if let Some(txt) = crate::engine::read_clipboard_text() {
+                        let clean: String =
+                            txt.chars().filter(|c| *c != '\r' && *c != '\n').collect();
+                        if self.chrome.address_selected_all {
+                            self.chrome.address_text = clean;
+                            self.chrome.address_selected_all = false;
+                        } else {
+                            self.chrome.address_text.push_str(&clean);
+                        }
+                    }
+                }
+                ContextMenuCmd::PasteAndGo => {
+                    if let Some(txt) = crate::engine::read_clipboard_text() {
+                        let clean: String =
+                            txt.chars().filter(|c| *c != '\r' && *c != '\n').collect();
+                        if !clean.trim().is_empty() {
+                            self.chrome.address_text = clean;
+                            self.chrome.address_focused = false;
+                            self.apply_chrome_action(
+                                event_loop,
+                                ChromeAction::NavigateInput(self.chrome.address_text.clone()),
+                            );
+                        }
+                    }
+                }
+                ContextMenuCmd::SelectAll => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.respond_context_menu_action(k, servo::ContextMenuAction::SelectAll);
+                    } else if self.chrome.address_focused {
+                        self.chrome.address_selected_all = true;
+                    }
+                }
+                ContextMenuCmd::SearchSelection(q) => {
+                    if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
+                        shell.dismiss_context_menu(k);
+                    }
+                    let base = self.profile.settings.search_engine.url_prefix();
+                    let url = crate::chrome::resolve_omnibox_with_search_base(&q, base);
+                    if let Some(ref mut shell) = self.shell {
+                        let _ = shell.open_tab(&url, true);
+                        shell.tabs.sync_chrome(&mut self.chrome);
+                    }
+                }
+                ContextMenuCmd::TabReload(i) => {
+                    if let (Some(ref mut shell), Some(tab_id)) = (
+                        &mut self.shell,
+                        self.chrome.tabs.get(i).map(|t| crate::ServoTabId(t.id)),
+                    ) {
+                        shell.reload(tab_id);
+                    }
+                }
+                ContextMenuCmd::TabDuplicate(i) => {
+                    if let (Some(ref mut shell), Some(url)) = (
+                        &mut self.shell,
+                        self.chrome.tabs.get(i).map(|t| t.url.clone()),
+                    ) {
+                        let _ = shell.open_tab(&url, true);
+                        shell.tabs.sync_chrome(&mut self.chrome);
+                    }
+                }
+                ContextMenuCmd::TabTogglePin(i) => {
+                    if let (Some(ref mut shell), Some(tab_id)) = (
+                        &mut self.shell,
+                        self.chrome.tabs.get(i).map(|t| crate::ServoTabId(t.id)),
+                    ) {
+                        shell.tabs.toggle_pin(tab_id);
+                        shell.tabs.sync_chrome(&mut self.chrome);
+                    }
+                }
+                ContextMenuCmd::TabToggleMute(i) => {
+                    if let (Some(ref mut shell), Some(tab_id)) = (
+                        &mut self.shell,
+                        self.chrome.tabs.get(i).map(|t| crate::ServoTabId(t.id)),
+                    ) {
+                        if let Some(t) = shell.tabs.get_mut(tab_id) {
+                            t.muted = !t.muted;
+                            let muted = t.muted;
+                            self.chrome.status_message = Some(String::from(if muted {
+                                "Tab muted (WebAudio per-tab mute blocked by upstream Servo 0.9.0)"
+                            } else {
+                                "Tab unmuted"
+                            }));
+                        }
+                        shell.tabs.sync_chrome(&mut self.chrome);
+                    }
+                }
+                ContextMenuCmd::TabToggleGroup(i) => {
+                    if let (Some(ref mut shell), Some(tab_id)) = (
+                        &mut self.shell,
+                        self.chrome.tabs.get(i).map(|t| crate::ServoTabId(t.id)),
+                    ) {
+                        if let Some(t) = shell.tabs.get_mut(tab_id) {
+                            t.group_id = if t.group_id.is_some() { None } else { Some(1) };
+                        }
+                        shell.tabs.sync_chrome(&mut self.chrome);
+                    }
+                }
+                ContextMenuCmd::TabClose(i) => {
+                    self.apply_chrome_action(event_loop, ChromeAction::CloseTab(i));
+                }
+                ContextMenuCmd::TabCloseOthers(i) => {
+                    if let (Some(ref mut shell), Some(keep_id)) = (
+                        &mut self.shell,
+                        self.chrome.tabs.get(i).map(|t| crate::ServoTabId(t.id)),
+                    ) {
+                        let to_close: Vec<_> = shell
+                            .tabs
+                            .tabs()
+                            .iter()
+                            .filter(|t| t.id != keep_id)
+                            .map(|t| t.id)
+                            .collect();
+                        for cid in to_close {
+                            let _ = shell.close_tab(cid);
+                        }
+                        shell.tabs.sync_chrome(&mut self.chrome);
+                    }
+                }
+                ContextMenuCmd::TabCloseRight(i) => {
+                    if let Some(ref mut shell) = self.shell {
+                        let to_close: Vec<_> = shell
+                            .tabs
+                            .tabs()
+                            .iter()
+                            .enumerate()
+                            .filter(|(idx, _)| *idx > i)
+                            .map(|(_, t)| t.id)
+                            .collect();
+                        for cid in to_close {
+                            let _ = shell.close_tab(cid);
+                        }
+                        shell.tabs.sync_chrome(&mut self.chrome);
+                    }
+                }
+                ContextMenuCmd::TabReopenClosed => {
+                    self.apply_shortcut(event_loop, BrowserShortcut::RestoreClosedTab);
+                }
+            }
+            self.redraw();
+        }
+
         fn process_shell_events(&mut self) -> bool {
             let mut needs_redraw = false;
             let mut want_shields_sync = false;
             let mut pending_fullscreen: Option<bool> = None;
             let chrome_top_px = f64::from(self.chrome_height_phys());
+            let scale_f32 = self.scale() as f32;
             {
                 let Some(ref mut shell) = self.shell else {
                     return false;
@@ -1395,6 +1838,194 @@ mod imp {
                             }
                             self.downloads.sync_to_store(&mut self.profile.downloads);
                         }
+                        ServoTabEvent::ContextMenuRequested {
+                            control_key,
+                            pos_phys,
+                            is_link,
+                            link_url,
+                            is_image,
+                            image_url,
+                            is_editable,
+                            has_selection,
+                            ..
+                        } => {
+                            let scale = scale_f32;
+                            let x_css = (pos_phys.0 as f32) / scale;
+                            let y_css = ((f64::from(pos_phys.1) + chrome_top_px) as f32) / scale;
+                            if let Some(old_k) = self.active_context_menu_key.replace(control_key) {
+                                shell.dismiss_context_menu(old_k);
+                            }
+                            let kind = crate::chrome::context_menu::ContextMenuKind::Web {
+                                is_link,
+                                link_url,
+                                is_image,
+                                image_url,
+                                has_selection,
+                                selection_preview: None,
+                                is_editable,
+                                can_go_back: self.chrome.can_go_back,
+                                can_go_forward: self.chrome.can_go_forward,
+                            };
+                            let eng = self.profile.settings.search_engine.label();
+                            self.chrome.context_menu.open_menu(kind, x_css, y_css, eng);
+                            needs_redraw = true;
+                        }
+                        ServoTabEvent::SelectRequested {
+                            control_key,
+                            rect_phys,
+                            rows,
+                            ..
+                        } => {
+                            let scale = scale_f32;
+                            let anchor = crate::chrome::UiRect::new(
+                                rect_phys.0 as f32 / scale,
+                                (f64::from(rect_phys.1) + chrome_top_px) as f32 / scale,
+                                rect_phys.2 as f32 / scale,
+                                rect_phys.3 as f32 / scale,
+                            );
+                            if let Some(old_k) = self.active_select_key.replace(control_key) {
+                                shell.dismiss_select(old_k);
+                            }
+                            let mapped = rows
+                                .into_iter()
+                                .map(|(option_id, label, is_disabled, indented, selected)| {
+                                    crate::chrome::context_menu::SelectRow {
+                                        option_id,
+                                        label,
+                                        is_disabled,
+                                        indented,
+                                        selected,
+                                    }
+                                })
+                                .collect();
+                            self.chrome.select_dropdown.open_select(anchor, mapped);
+                            needs_redraw = true;
+                        }
+                        ServoTabEvent::SimpleDialogRequested {
+                            control_key,
+                            kind,
+                            origin,
+                            message,
+                            default_value,
+                            ..
+                        } => {
+                            if let Some(old_k) = self.active_dialog_key.replace(control_key) {
+                                shell.respond_simple_dialog(old_k, false, None);
+                            }
+                            let sk = match kind {
+                                0 => crate::chrome::context_menu::SimpleDialogKind::Alert,
+                                1 => crate::chrome::context_menu::SimpleDialogKind::Confirm,
+                                _ => crate::chrome::context_menu::SimpleDialogKind::Prompt,
+                            };
+                            self.chrome
+                                .simple_dialog
+                                .show(sk, &origin, &message, &default_value);
+                            needs_redraw = true;
+                        }
+                        ServoTabEvent::FilePickerRequested {
+                            control_key,
+                            multiple,
+                            select_directory,
+                            extensions,
+                            ..
+                        } => {
+                            if let Some(fp) = shell.take_file_picker(control_key) {
+                                let (tx, rx) = std::sync::mpsc::channel();
+                                self.file_picker_rx = Some(rx);
+                                let wake = Arc::clone(&self.wake_cb);
+                                let _ = std::thread::Builder::new()
+                                    .name(String::from("helix-file-picker"))
+                                    .spawn(move || {
+                                        let picked = if select_directory {
+                                            None
+                                        } else {
+                                            let mut filters = Vec::new();
+                                            if !extensions.is_empty() {
+                                                let pat = extensions
+                                                    .iter()
+                                                    .map(|e| {
+                                                        format!("*.{}", e.trim_start_matches('.'))
+                                                    })
+                                                    .collect::<Vec<_>>()
+                                                    .join(";");
+                                                filters.push((String::from("Accepted files"), pat));
+                                            }
+                                            filters.push((
+                                                String::from("All files"),
+                                                String::from("*.*"),
+                                            ));
+                                            helix_sandbox::open_file_picker_dialog(
+                                                "Select file",
+                                                &filters,
+                                                multiple,
+                                            )
+                                        };
+                                        if let Some(paths) = picked {
+                                            if !paths.is_empty() {
+                                                let mut fp = fp;
+                                                fp.select(&paths);
+                                                fp.submit();
+                                                let _ = tx.send((control_key, paths));
+                                                wake();
+                                                return;
+                                            }
+                                        }
+                                        fp.dismiss();
+                                        let _ = tx.send((control_key, Vec::new()));
+                                        wake();
+                                    });
+                            }
+                        }
+                        ServoTabEvent::ColorPickerRequested {
+                            control_key,
+                            rect_phys,
+                            rgb,
+                            ..
+                        } => {
+                            let scale = scale_f32;
+                            let anchor = crate::chrome::UiRect::new(
+                                rect_phys.0 as f32 / scale,
+                                (f64::from(rect_phys.1) + chrome_top_px) as f32 / scale,
+                                rect_phys.2 as f32 / scale,
+                                rect_phys.3 as f32 / scale,
+                            );
+                            if let Some(old_k) = self.active_color_key.replace(control_key) {
+                                shell.respond_color_picker(old_k, None);
+                            }
+                            self.chrome.color_picker.open_picker(anchor, rgb);
+                            needs_redraw = true;
+                        }
+                        ServoTabEvent::TooltipChanged { text, .. } => {
+                            let scale = scale_f32;
+                            self.chrome.web_tooltip.text = text;
+                            self.chrome.web_tooltip.anchor = (
+                                self.cursor_phys.0 as f32 / scale,
+                                self.cursor_phys.1 as f32 / scale,
+                            );
+                            needs_redraw = true;
+                        }
+                        ServoTabEvent::EmbedderControlHidden { control_key, .. } => {
+                            if self.active_context_menu_key == Some(control_key) {
+                                self.active_context_menu_key = None;
+                                self.chrome.context_menu.close();
+                                needs_redraw = true;
+                            }
+                            if self.active_select_key == Some(control_key) {
+                                self.active_select_key = None;
+                                self.chrome.select_dropdown.close();
+                                needs_redraw = true;
+                            }
+                            if self.active_dialog_key == Some(control_key) {
+                                self.active_dialog_key = None;
+                                self.chrome.simple_dialog.close();
+                                needs_redraw = true;
+                            }
+                            if self.active_color_key == Some(control_key) {
+                                self.active_color_key = None;
+                                self.chrome.color_picker.close();
+                                needs_redraw = true;
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -1435,6 +2066,12 @@ mod imp {
         fn apply_chrome_action(&mut self, event_loop: &ActiveEventLoop, action: ChromeAction) {
             if self.shell.is_none() {
                 return;
+            }
+            if matches!(
+                action,
+                ChromeAction::SelectTab(_) | ChromeAction::CloseTab(_)
+            ) {
+                self.dismiss_all_embedder_controls();
             }
             let apply_zoom = matches!(
                 action,
@@ -1889,6 +2526,7 @@ mod imp {
                     | BrowserShortcut::SelectTabNumber(_)
                     | BrowserShortcut::RestoreClosedTab
             ) {
+                self.dismiss_all_embedder_controls();
                 let next = self.current_ime_focus();
                 let acts = self.ime.on_tab_switch(next);
                 self.apply_ime_actions_no_loop(acts);
@@ -2480,6 +3118,15 @@ mod imp {
                     } else {
                         self.chrome.height
                     };
+                    if self.chrome.context_menu.open
+                        && self
+                            .chrome
+                            .context_menu
+                            .on_pointer_move(win_w_css, win_h_css, px_css, py_css)
+                    {
+                        self.redraw();
+                        return;
+                    }
                     if self.devtools.open
                         && self
                             .devtools
@@ -2596,21 +3243,123 @@ mod imp {
                     } else {
                         self.chrome.height
                     };
-                    if state == ElementState::Pressed
-                        && button == winit::event::MouseButton::Left
-                        && self.devtools.open
-                    {
-                        if let Some(act) = self
-                            .devtools
-                            .handle_click(win_w_css, win_h_css, chrome_css, px_css, py_css)
+                    // Intercept clicks on active modal dialogs, context menus, <select>, color picker first.
+                    if state == ElementState::Pressed {
+                        if button == winit::event::MouseButton::Back {
+                            self.apply_chrome_action(event_loop, ChromeAction::Back);
+                            return;
+                        }
+                        if button == winit::event::MouseButton::Forward {
+                            self.apply_chrome_action(event_loop, ChromeAction::Forward);
+                            return;
+                        }
+                        if self.chrome.simple_dialog.open
+                            && button == winit::event::MouseButton::Left
                         {
-                            self.focus = FocusTarget::BrowserChrome;
-                            self.chrome.address_focused = false;
-                            if let Some(ref shell) = self.shell {
-                                shell.set_content_focused(false);
+                            if let Some(accepted) = self
+                                .chrome
+                                .simple_dialog
+                                .on_click(win_w_css, win_h_css, px_css, py_css)
+                            {
+                                let prompt_val = self.chrome.simple_dialog.input.clone();
+                                self.chrome.simple_dialog.close();
+                                if let (Some(k), Some(ref shell)) =
+                                    (self.active_dialog_key.take(), &self.shell)
+                                {
+                                    shell.respond_simple_dialog(k, accepted, Some(&prompt_val));
+                                }
+                                self.redraw();
                             }
-                            self.dispatch_devtools_action(event_loop, act);
-                            self.sync_ime_focus();
+                            return;
+                        }
+                        if self.chrome.context_menu.open {
+                            if button == winit::event::MouseButton::Left {
+                                let (inside, cmd) = self
+                                    .chrome
+                                    .context_menu
+                                    .on_click(win_w_css, win_h_css, px_css, py_css);
+                                if let Some(cmd) = cmd {
+                                    self.dispatch_context_menu_cmd(event_loop, cmd);
+                                    return;
+                                }
+                                if inside {
+                                    return;
+                                }
+                                if let (Some(k), Some(ref shell)) =
+                                    (self.active_context_menu_key.take(), &self.shell)
+                                {
+                                    shell.dismiss_context_menu(k);
+                                }
+                                self.redraw();
+                            } else {
+                                self.chrome.context_menu.close();
+                                if let (Some(k), Some(ref shell)) =
+                                    (self.active_context_menu_key.take(), &self.shell)
+                                {
+                                    shell.dismiss_context_menu(k);
+                                }
+                                self.redraw();
+                            }
+                        }
+                        if self.chrome.select_dropdown.open
+                            && button == winit::event::MouseButton::Left
+                        {
+                            let (_consumed, opt) = self
+                                .chrome
+                                .select_dropdown
+                                .on_click(win_w_css, win_h_css, px_css, py_css);
+                            if let (Some(k), Some(ref shell)) =
+                                (self.active_select_key.take(), &self.shell)
+                            {
+                                if let Some(opt_id) = opt {
+                                    shell.respond_select(k, opt_id);
+                                } else {
+                                    shell.dismiss_select(k);
+                                }
+                            }
+                            self.redraw();
+                            return;
+                        }
+                        if self.chrome.color_picker.open
+                            && button == winit::event::MouseButton::Left
+                        {
+                            if let Some(choice) = self
+                                .chrome
+                                .color_picker
+                                .on_click(win_w_css, win_h_css, px_css, py_css)
+                            {
+                                if let (Some(k), Some(ref shell)) =
+                                    (self.active_color_key.take(), &self.shell)
+                                {
+                                    shell.respond_color_picker(k, choice);
+                                }
+                                self.redraw();
+                                return;
+                            }
+                        }
+                    }
+                    // Contain ALL mouse buttons (incl. right/middle) inside open DevTools drawer
+                    // so they never leak into the web page underneath.
+                    if self.devtools.open {
+                        let dt_top =
+                            win_h_css - self.devtools.effective_height(win_h_css, chrome_css);
+                        if py_css >= dt_top {
+                            if state == ElementState::Pressed
+                                && button == winit::event::MouseButton::Left
+                            {
+                                if let Some(act) = self
+                                    .devtools
+                                    .handle_click(win_w_css, win_h_css, chrome_css, px_css, py_css)
+                                {
+                                    self.focus = FocusTarget::BrowserChrome;
+                                    self.chrome.address_focused = false;
+                                    if let Some(ref shell) = self.shell {
+                                        shell.set_content_focused(false);
+                                    }
+                                    self.dispatch_devtools_action(event_loop, act);
+                                    self.sync_ime_focus();
+                                }
+                            }
                             return;
                         }
                     }
@@ -2756,9 +3505,142 @@ mod imp {
                     };
                     if event.state == ElementState::Pressed {
                         self.ime.clear_commit_guard();
+                        if self.chrome.context_menu.open {
+                            match key {
+                                KeyCode::ArrowDown => {
+                                    self.chrome.context_menu.move_selection(1);
+                                    self.redraw();
+                                    return;
+                                }
+                                KeyCode::ArrowUp => {
+                                    self.chrome.context_menu.move_selection(-1);
+                                    self.redraw();
+                                    return;
+                                }
+                                KeyCode::Enter => {
+                                    if let Some(cmd) = self.chrome.context_menu.activate_selected()
+                                    {
+                                        self.dispatch_context_menu_cmd(event_loop, cmd);
+                                    }
+                                    return;
+                                }
+                                KeyCode::Escape => {
+                                    self.chrome.context_menu.close();
+                                    if let (Some(k), Some(ref shell)) =
+                                        (self.active_context_menu_key.take(), &self.shell)
+                                    {
+                                        shell.dismiss_context_menu(k);
+                                    }
+                                    self.redraw();
+                                    return;
+                                }
+                                _ => {}
+                            }
+                        }
+                        if self.chrome.select_dropdown.open {
+                            match key {
+                                KeyCode::ArrowDown => {
+                                    self.chrome.select_dropdown.move_selection(1);
+                                    self.redraw();
+                                    return;
+                                }
+                                KeyCode::ArrowUp => {
+                                    self.chrome.select_dropdown.move_selection(-1);
+                                    self.redraw();
+                                    return;
+                                }
+                                KeyCode::Enter => {
+                                    let opt_id = self
+                                        .chrome
+                                        .select_dropdown
+                                        .highlighted
+                                        .and_then(|i| self.chrome.select_dropdown.rows.get(i))
+                                        .and_then(|r| r.option_id);
+                                    self.chrome.select_dropdown.close();
+                                    if let (Some(k), Some(ref shell)) =
+                                        (self.active_select_key.take(), &self.shell)
+                                    {
+                                        if let Some(id) = opt_id {
+                                            shell.respond_select(k, id);
+                                        } else {
+                                            shell.dismiss_select(k);
+                                        }
+                                    }
+                                    self.redraw();
+                                    return;
+                                }
+                                KeyCode::Escape => {
+                                    self.chrome.select_dropdown.close();
+                                    if let (Some(k), Some(ref shell)) =
+                                        (self.active_select_key.take(), &self.shell)
+                                    {
+                                        shell.dismiss_select(k);
+                                    }
+                                    self.redraw();
+                                    return;
+                                }
+                                _ => {}
+                            }
+                        }
+                        if self.chrome.simple_dialog.open {
+                            match key {
+                                KeyCode::Enter => {
+                                    let val = self.chrome.simple_dialog.input.clone();
+                                    self.chrome.simple_dialog.close();
+                                    if let (Some(k), Some(ref shell)) =
+                                        (self.active_dialog_key.take(), &self.shell)
+                                    {
+                                        shell.respond_simple_dialog(k, true, Some(&val));
+                                    }
+                                    self.redraw();
+                                    return;
+                                }
+                                KeyCode::Escape => {
+                                    self.chrome.simple_dialog.close();
+                                    if let (Some(k), Some(ref shell)) =
+                                        (self.active_dialog_key.take(), &self.shell)
+                                    {
+                                        shell.respond_simple_dialog(k, false, None);
+                                    }
+                                    self.redraw();
+                                    return;
+                                }
+                                KeyCode::Backspace
+                                    if self.chrome.simple_dialog.kind
+                                        == Some(
+                                            crate::chrome::context_menu::SimpleDialogKind::Prompt,
+                                        ) =>
+                                {
+                                    self.chrome.simple_dialog.input.pop();
+                                    self.redraw();
+                                    return;
+                                }
+                                KeyCode::Character(_)
+                                    if self.chrome.simple_dialog.kind
+                                        == Some(
+                                            crate::chrome::context_menu::SimpleDialogKind::Prompt,
+                                        )
+                                        && !mods.ctrl
+                                        && !mods.alt =>
+                                {
+                                    if let Some(txt) = event.text.as_deref() {
+                                        if self.chrome.simple_dialog.input.len() + txt.len() <= 500
+                                        {
+                                            self.chrome.simple_dialog.input.push_str(txt);
+                                        }
+                                        self.redraw();
+                                    }
+                                    return;
+                                }
+                                _ => return,
+                            }
+                        }
                         if self.ime.is_composing() && key == KeyCode::Escape {
                             let acts = self.ime.on_escape_key();
                             self.apply_ime_actions_no_loop(acts);
+                            return;
+                        }
+                        if self.handle_chrome_clipboard_shortcut(event_loop, &key, mods) {
                             return;
                         }
                         if self.devtools.open
@@ -2876,8 +3758,9 @@ mod imp {
                                         ) {
                                             self.scrollbar_dirty = true;
                                         }
-                                        shell.forward_key(
+                                        shell.forward_key_with_code(
                                             &event.logical_key,
+                                            event.physical_key,
                                             event.state,
                                             self.modifiers,
                                             event.repeat,
@@ -2894,8 +3777,9 @@ mod imp {
                         && crate::match_browser_shortcut(&key, mods).is_none()
                     {
                         if let Some(ref shell) = self.shell {
-                            shell.forward_key(
+                            shell.forward_key_with_code(
                                 &event.logical_key,
+                                event.physical_key,
                                 event.state,
                                 self.modifiers,
                                 event.repeat,
@@ -2975,6 +3859,17 @@ mod imp {
             if let Some(status) = self.find_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
                 self.chrome.find_status = status;
                 self.find_rx = None;
+                want_redraw = true;
+            }
+            if let Some((_key, paths)) = self
+                .file_picker_rx
+                .as_ref()
+                .and_then(|rx| rx.try_recv().ok())
+            {
+                self.file_picker_rx = None;
+                if !paths.is_empty() {
+                    self.chrome.status_message = Some(format!("Selected {} file(s)", paths.len()));
+                }
                 want_redraw = true;
             }
             let mut next_deadline: Option<Duration> = None;
@@ -3154,6 +4049,11 @@ mod imp {
             devtools_strip_buf: Vec::new(),
             overlay_crop_buf: Vec::new(),
             last_memory_saver_check: Instant::now(),
+            active_context_menu_key: None,
+            active_select_key: None,
+            active_dialog_key: None,
+            active_color_key: None,
+            file_picker_rx: None,
         };
 
         event_loop

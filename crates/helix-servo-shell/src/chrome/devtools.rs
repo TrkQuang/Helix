@@ -448,6 +448,33 @@ impl DevToolsInputState {
         self.caret = self.text.len();
     }
 
+    /// Returns the currently selected text slice (or all text if selection is empty).
+    pub fn copy_text(&self) -> &str {
+        let sel = self.selection();
+        if sel.is_empty() {
+            &self.text
+        } else {
+            &self.text[sel]
+        }
+    }
+
+    /// Cuts the selected text (or clears all text when no selection exists) and returns it.
+    pub fn cut_text(&mut self) -> String {
+        let sel = self.selection();
+        if sel.is_empty() {
+            let all = std::mem::take(&mut self.text);
+            self.caret = 0;
+            self.anchor = 0;
+            return all;
+        }
+        let cut = self.text[sel.clone()].to_owned();
+        let start = sel.start;
+        self.text.replace_range(sel, "");
+        self.caret = start;
+        self.anchor = start;
+        cut
+    }
+
     /// Moves caret left/right/home/end with optional shift selection extension.
     pub fn move_caret(&mut self, key: &KeyCode, shift: bool) -> bool {
         let cur = floor_boundary(&self.text, self.caret);

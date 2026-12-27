@@ -21,17 +21,22 @@ use helix_sandbox::{
 };
 use helix_security::RendererCapabilities;
 use servo::{
-    AllowOrDenyRequest, Code, CompositionEvent, CompositionState, ConsoleLogLevel, Cursor,
+    AllowOrDenyRequest, ClipboardDelegate, Code, ColorPicker, CompositionEvent, CompositionState,
+    ConsoleLogLevel, ContextMenu, ContextMenuAction, ContextMenuElementInformationFlags, Cursor,
     DeviceIntPoint, DeviceIntRect, DeviceIntSize, DevicePoint, EmbedderControl, EmbedderControlId,
-    EventLoopWaker, InputEvent, Key, KeyState, LoadStatus, Location, Modifiers, MouseButton,
-    MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, NamedKey,
-    NavigationRequest, RenderingContext, Servo, ServoBuilder, ServoDelegate,
-    SoftwareRenderingContext, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder,
-    WebViewDelegate, WebViewId, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
+    EventLoopWaker, FilePicker, InputEvent, Key, KeyState, LoadStatus, Location, Modifiers,
+    MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent,
+    NamedKey, NavigationRequest, RenderingContext, RgbColor, SelectElement,
+    SelectElementOptionOrOptgroup, Servo, ServoBuilder, ServoDelegate, SimpleDialog,
+    SoftwareRenderingContext, StringRequest, WebResourceLoad, WebResourceResponse, WebView,
+    WebViewBuilder, WebViewDelegate, WebViewId, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
 };
 use url::Url;
 use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta};
-use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey as WinitNamedKey};
+use winit::keyboard::{
+    Key as WinitKey, KeyCode as WinitKeyCode, ModifiersState, NamedKey as WinitNamedKey,
+    PhysicalKey,
+};
 
 use crate::metrics::ShellMetricsSnapshot;
 use crate::security::HelixNavigationGate;
@@ -79,6 +84,55 @@ impl EventLoopWaker for SignalWaker {
 const MAX_PENDING_EVENTS: usize = 4096;
 const MAX_DESTROYED_TRACKED: usize = 512;
 
+/// Reads plain Unicode text from the OS clipboard (`clipboard-win` on Windows).
+pub fn read_clipboard_text() -> Option<String> {
+    #[cfg(windows)]
+    {
+        clipboard_win::get_clipboard_string().ok()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Writes plain Unicode text to the OS clipboard (`clipboard-win` on Windows).
+pub fn write_clipboard_text(text: &str) -> bool {
+    #[cfg(windows)]
+    {
+        clipboard_win::set_clipboard_string(text).is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = text;
+        false
+    }
+}
+
+/// Clears the OS clipboard (`clipboard-win` on Windows).
+pub fn clear_clipboard_text() {
+    #[cfg(windows)]
+    {
+        let _ = clipboard_win::set_clipboard_string("");
+    }
+}
+
+struct HelixClipboardDelegate;
+
+impl ClipboardDelegate for HelixClipboardDelegate {
+    fn clear(&self, _webview: WebView) {
+        clear_clipboard_text();
+    }
+
+    fn get_text(&self, _webview: WebView, request: StringRequest) {
+        request.success(read_clipboard_text().unwrap_or_default());
+    }
+
+    fn set_text(&self, _webview: WebView, new_contents: String) {
+        let _ = write_clipboard_text(&new_contents);
+    }
+}
+
 /// Shared interior state accessible from [`HelixWebViewDelegate`] callbacks.
 struct DelegateState {
     webview_to_tab: HashMap<WebViewId, ServoTabId>,
@@ -97,6 +151,8 @@ struct DelegateState {
     first_render_at: HashMap<ServoTabId, Instant>,
     /// Shared rendering context reused when handling `window.open` auxiliary tabs.
     shared_rc: Rc<dyn RenderingContext>,
+    /// Shared Windows clipboard delegate attached to every WebView (tabs + popups).
+    clipboard_delegate: Rc<HelixClipboardDelegate>,
     /// Reference to this delegate populated immediately after creation.
     self_delegate: Option<Rc<HelixWebViewDelegate>>,
     /// Next synthetic ID counter for auxiliary tabs pending registration.
@@ -120,6 +176,42 @@ struct DelegateState {
     tab_blocked_counts: HashMap<ServoTabId, u64>,
     /// Last document URL that received cosmetic CSS injection per live tab.
     tab_cosmetic_applied: HashMap<ServoTabId, String>,
+    /// Currently active IME control ID so hiding a non-IME control never clobbers IME state.
+    active_ime_control_id: Option<EmbedderControlId>,
+    /// Monotonic correlation counter for active non-IME embedder controls.
+    next_control_key: u64,
+    /// Maps `(EmbedderControlId, control_key)` for `hide_embedder_control` lookups.
+    active_control_keys: Vec<(EmbedderControlId, u64)>,
+    /// Pending web context menu handles keyed by `control_key`.
+    context_menus: HashMap<u64, ContextMenu>,
+    /// Pending `<select>` dropdown handles keyed by `control_key`.
+    select_controls: HashMap<u64, SelectElement>,
+    /// Pending JS `alert`/`confirm`/`prompt` handles keyed by `control_key`.
+    simple_dialogs: HashMap<u64, SimpleDialog>,
+    /// Pending `<input type="file">` handles keyed by `control_key`.
+    file_pickers: HashMap<u64, FilePicker>,
+    /// Pending `<input type="color">` handles keyed by `control_key`.
+    color_pickers: HashMap<u64, ColorPicker>,
+}
+
+impl DelegateState {
+    fn register_control_key(&mut self, id: EmbedderControlId) -> u64 {
+        self.next_control_key = self.next_control_key.wrapping_add(1).max(1);
+        let key = self.next_control_key;
+        if self.active_control_keys.len() >= 128 {
+            self.active_control_keys.remove(0);
+        }
+        self.active_control_keys.push((id, key));
+        key
+    }
+
+    fn take_control_key(&mut self, id: EmbedderControlId) -> Option<u64> {
+        let pos = self
+            .active_control_keys
+            .iter()
+            .position(|(cid, _)| *cid == id)?;
+        Some(self.active_control_keys.swap_remove(pos).1)
+    }
 }
 
 impl DelegateState {
@@ -354,20 +446,30 @@ impl WebViewDelegate for HelixWebViewDelegate {
     }
 
     fn request_create_new(&self, parent_webview: WebView, request: servo::CreateNewWebViewRequest) {
-        let (parent_id, rc, delegate_opt) = {
+        let (parent_id, rc, delegate_opt, clip_del) = {
             let st = self.state.borrow();
             let Some(pid) = st.resolve_live_tab(parent_webview.id()) else {
                 return;
             };
-            (pid, Rc::clone(&st.shared_rc), st.self_delegate.clone())
+            (
+                pid,
+                Rc::clone(&st.shared_rc),
+                st.self_delegate.clone(),
+                Rc::clone(&st.clipboard_delegate),
+            )
         };
         let Some(delegate) = delegate_opt else {
             return;
         };
-        // Attach the new auxiliary WebView to the SAME shared SoftwareRenderingContext.
+        // Attach the new auxiliary WebView to the SAME shared RenderingContext + clipboard delegate.
         let rc_dyn: Rc<dyn RenderingContext> = rc;
         let del_dyn: Rc<dyn WebViewDelegate> = delegate;
-        let new_wv = request.builder(rc_dyn).delegate(del_dyn).build();
+        let clip_dyn: Rc<dyn ClipboardDelegate> = clip_del;
+        let new_wv = request
+            .builder(rc_dyn)
+            .delegate(del_dyn)
+            .clipboard_delegate(clip_dyn)
+            .build();
         let initial_url = new_wv.url().map(|u| u.to_string());
         let mut st = self.state.borrow_mut();
         st.pending_tab_counter += 1;
@@ -558,23 +660,169 @@ impl WebViewDelegate for HelixWebViewDelegate {
     }
 
     fn show_embedder_control(&self, webview: WebView, embedder_control: EmbedderControl) {
-        if let EmbedderControl::InputMethod(im) = embedder_control {
-            let pos = im.position();
-            let rect = (pos.min.x, pos.min.y, pos.width(), pos.height());
-            let mut st = self.state.borrow_mut();
-            if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+        let mut st = self.state.borrow_mut();
+        let Some(tab_id) = st.resolve_live_tab(webview.id()) else {
+            return;
+        };
+        match embedder_control {
+            EmbedderControl::InputMethod(im) => {
+                let pos = im.position();
+                let rect = (pos.min.x, pos.min.y, pos.width(), pos.height());
+                st.active_ime_control_id = Some(im.id());
                 st.push_event(ServoTabEvent::ImeControlChanged {
                     tab_id,
                     rect: Some(rect),
                 });
             }
+            EmbedderControl::ContextMenu(menu) => {
+                let id = menu.id();
+                let pos = menu.position();
+                let info = menu.element_info();
+                let flags = info.flags;
+                let is_link = flags.contains(ContextMenuElementInformationFlags::Link);
+                let is_image = flags.contains(ContextMenuElementInformationFlags::Image);
+                let is_editable = flags.contains(ContextMenuElementInformationFlags::EditableText);
+                let has_selection = flags.contains(ContextMenuElementInformationFlags::Selection);
+                let link_url = info.link_url.as_ref().map(Url::to_string);
+                let image_url = info.image_url.as_ref().map(Url::to_string);
+                let control_key = st.register_control_key(id);
+                st.context_menus.insert(control_key, menu);
+                st.push_event(ServoTabEvent::ContextMenuRequested {
+                    tab_id,
+                    control_key,
+                    pos_phys: (pos.min.x, pos.min.y),
+                    is_link,
+                    link_url,
+                    is_image,
+                    image_url,
+                    is_editable,
+                    has_selection,
+                });
+            }
+            EmbedderControl::SelectElement(sel) => {
+                let id = sel.id();
+                let pos = sel.position();
+                let selected = sel.selected_options();
+                let mut rows = Vec::new();
+                for entry in sel.options() {
+                    match entry {
+                        SelectElementOptionOrOptgroup::Option(opt) => {
+                            rows.push((
+                                Some(opt.id),
+                                opt.label.clone(),
+                                opt.is_disabled,
+                                false,
+                                selected.contains(&opt.id),
+                            ));
+                        }
+                        SelectElementOptionOrOptgroup::Optgroup { label, options } => {
+                            rows.push((None, label.clone(), true, false, false));
+                            for opt in options {
+                                rows.push((
+                                    Some(opt.id),
+                                    opt.label.clone(),
+                                    opt.is_disabled,
+                                    true,
+                                    selected.contains(&opt.id),
+                                ));
+                            }
+                        }
+                    }
+                }
+                let control_key = st.register_control_key(id);
+                st.select_controls.insert(control_key, sel);
+                st.push_event(ServoTabEvent::SelectRequested {
+                    tab_id,
+                    control_key,
+                    rect_phys: (pos.min.x, pos.min.y, pos.width(), pos.height()),
+                    rows,
+                });
+            }
+            EmbedderControl::SimpleDialog(dialog) => {
+                let (kind, message, default_value) = match &dialog {
+                    SimpleDialog::Alert(a) => (0_u8, a.message().to_owned(), String::new()),
+                    SimpleDialog::Confirm(c) => (1_u8, c.message().to_owned(), String::new()),
+                    SimpleDialog::Prompt(p) => {
+                        (2_u8, p.message().to_owned(), p.current_value().to_owned())
+                    }
+                };
+                let origin = st
+                    .tab_urls
+                    .get(&tab_id)
+                    .and_then(|u| Url::parse(u).ok())
+                    .map(|u| u.origin().ascii_serialization())
+                    .unwrap_or_else(|| String::from("this page"));
+                st.next_control_key = st.next_control_key.wrapping_add(1).max(1);
+                let control_key = st.next_control_key;
+                st.simple_dialogs.insert(control_key, dialog);
+                st.push_event(ServoTabEvent::SimpleDialogRequested {
+                    tab_id,
+                    control_key,
+                    kind,
+                    origin,
+                    message,
+                    default_value,
+                });
+            }
+            EmbedderControl::FilePicker(fp) => {
+                let id = fp.id();
+                let multiple = fp.allow_select_multiple();
+                let select_directory = fp.select_directory();
+                let extensions = fp.filter_patterns().iter().map(|p| p.0.clone()).collect();
+                let control_key = st.register_control_key(id);
+                st.file_pickers.insert(control_key, fp);
+                st.push_event(ServoTabEvent::FilePickerRequested {
+                    tab_id,
+                    control_key,
+                    multiple,
+                    select_directory,
+                    extensions,
+                });
+            }
+            EmbedderControl::ColorPicker(cp) => {
+                let id = cp.id();
+                let pos = cp.position();
+                let rgb = cp
+                    .current_color()
+                    .map_or((0x7C, 0x3A, 0xED), |c| (c.red, c.green, c.blue));
+                let control_key = st.register_control_key(id);
+                st.color_pickers.insert(control_key, cp);
+                st.push_event(ServoTabEvent::ColorPickerRequested {
+                    tab_id,
+                    control_key,
+                    rect_phys: (pos.min.x, pos.min.y, pos.width(), pos.height()),
+                    rgb,
+                });
+            }
+            EmbedderControl::Tooltip(tip) => {
+                let text = (!tip.text.trim().is_empty()).then_some(tip.text);
+                st.push_event(ServoTabEvent::TooltipChanged { tab_id, text });
+            }
         }
     }
 
-    fn hide_embedder_control(&self, webview: WebView, _control_id: EmbedderControlId) {
+    fn hide_embedder_control(&self, webview: WebView, control_id: EmbedderControlId) {
         let mut st = self.state.borrow_mut();
-        if let Some(tab_id) = st.resolve_live_tab(webview.id()) {
+        let Some(tab_id) = st.resolve_live_tab(webview.id()) else {
+            return;
+        };
+        // CRITICAL: Only clear IME state when Servo hides the active IME control itself!
+        // Hiding a tooltip, context menu, or <select> must NEVER clobber IME cursor state.
+        if st.active_ime_control_id == Some(control_id) {
+            st.active_ime_control_id = None;
             st.push_event(ServoTabEvent::ImeControlChanged { tab_id, rect: None });
+            return;
+        }
+        if let Some(key) = st.take_control_key(control_id) {
+            st.context_menus.remove(&key);
+            st.select_controls.remove(&key);
+            st.simple_dialogs.remove(&key);
+            st.file_pickers.remove(&key);
+            st.color_pickers.remove(&key);
+            st.push_event(ServoTabEvent::EmbedderControlHidden {
+                tab_id,
+                control_key: key,
+            });
         }
     }
 
@@ -1229,6 +1477,7 @@ impl ServoShell {
             frame_ready_tabs: HashSet::new(),
             first_render_at: HashMap::new(),
             shared_rc: Rc::clone(&rendering_context),
+            clipboard_delegate: Rc::new(HelixClipboardDelegate),
             self_delegate: None,
             pending_tab_counter: 0,
             launch_start,
@@ -1240,6 +1489,14 @@ impl ServoShell {
             tab_urls: HashMap::new(),
             tab_blocked_counts: HashMap::new(),
             tab_cosmetic_applied: HashMap::new(),
+            active_ime_control_id: None,
+            next_control_key: 0,
+            active_control_keys: Vec::new(),
+            context_menus: HashMap::new(),
+            select_controls: HashMap::new(),
+            simple_dialogs: HashMap::new(),
+            file_pickers: HashMap::new(),
+            color_pickers: HashMap::new(),
         }));
 
         let delegate = Rc::new(HelixWebViewDelegate {
@@ -1376,8 +1633,11 @@ impl ServoShell {
         let scale = euclid_scale(self.hidpi_scale);
         let rc_dyn: Rc<dyn RenderingContext> = rc.clone();
         let del_dyn: Rc<dyn WebViewDelegate> = self.delegate.clone();
+        let clip_rc = Rc::clone(&self.delegate_state.borrow().clipboard_delegate);
+        let clip_dyn: Rc<dyn ClipboardDelegate> = clip_rc;
         let wv = WebViewBuilder::new(servo, rc_dyn)
             .delegate(del_dyn)
+            .clipboard_delegate(clip_dyn)
             .hidpi_scale_factor(scale)
             .url(parsed)
             .build();
@@ -2271,10 +2531,120 @@ impl ServoShell {
         }
     }
 
-    /// Forwards a keyboard event to the active `WebView`.
-    pub fn forward_key(
+    /// Resolves a pending web context menu with a Servo [`ContextMenuAction`].
+    pub fn respond_context_menu_action(&self, control_key: u64, action: ContextMenuAction) {
+        if let Some(menu) = self
+            .delegate_state
+            .borrow_mut()
+            .context_menus
+            .remove(&control_key)
+        {
+            menu.select(action);
+        }
+    }
+
+    /// Dismisses a pending web context menu without selecting an action.
+    pub fn dismiss_context_menu(&self, control_key: u64) {
+        if let Some(menu) = self
+            .delegate_state
+            .borrow_mut()
+            .context_menus
+            .remove(&control_key)
+        {
+            menu.dismiss();
+        }
+    }
+
+    /// Submits the chosen `<option>` ID for a pending `<select>` dropdown.
+    pub fn respond_select(&self, control_key: u64, option_id: usize) {
+        if let Some(mut sel) = self
+            .delegate_state
+            .borrow_mut()
+            .select_controls
+            .remove(&control_key)
+        {
+            sel.select(vec![option_id]);
+            sel.submit();
+        }
+    }
+
+    /// Dismisses a pending `<select>` dropdown keeping its prior selection.
+    pub fn dismiss_select(&self, control_key: u64) {
+        if let Some(sel) = self
+            .delegate_state
+            .borrow_mut()
+            .select_controls
+            .remove(&control_key)
+        {
+            sel.submit();
+        }
+    }
+
+    /// Resolves a pending JS `alert`/`confirm`/`prompt` dialog.
+    pub fn respond_simple_dialog(
+        &self,
+        control_key: u64,
+        accepted: bool,
+        prompt_value: Option<&str>,
+    ) {
+        if let Some(dialog) = self
+            .delegate_state
+            .borrow_mut()
+            .simple_dialogs
+            .remove(&control_key)
+        {
+            match dialog {
+                SimpleDialog::Alert(a) => a.confirm(),
+                SimpleDialog::Confirm(c) => {
+                    if accepted {
+                        c.confirm();
+                    } else {
+                        c.dismiss();
+                    }
+                }
+                SimpleDialog::Prompt(mut p) => {
+                    if accepted {
+                        if let Some(v) = prompt_value {
+                            p.set_current_value(v);
+                        }
+                        p.confirm();
+                    } else {
+                        p.dismiss();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Takes ownership of a pending [`FilePicker`] handle so a worker thread can run the OS dialog
+    /// without blocking the UI event loop.
+    pub fn take_file_picker(&self, control_key: u64) -> Option<FilePicker> {
+        self.delegate_state
+            .borrow_mut()
+            .file_pickers
+            .remove(&control_key)
+    }
+
+    /// Resolves a pending `<input type="color">` swatch picker.
+    pub fn respond_color_picker(&self, control_key: u64, rgb: Option<(u8, u8, u8)>) {
+        if let Some(mut cp) = self
+            .delegate_state
+            .borrow_mut()
+            .color_pickers
+            .remove(&control_key)
+        {
+            if let Some((red, green, blue)) = rgb {
+                cp.select(Some(RgbColor { red, green, blue }));
+            }
+            cp.submit();
+        }
+    }
+
+    /// Forwards a keyboard event with physical key code mapping to the active `WebView`.
+    pub fn forward_key_with_code(
         &self,
         logical_key: &WinitKey,
+        physical_key: PhysicalKey,
         state: ElementState,
         mods: ModifiersState,
         repeat: bool,
@@ -2285,10 +2655,11 @@ impl ServoShell {
                 ElementState::Released => KeyState::Up,
             };
             let key = map_winit_key(logical_key);
+            let code = map_winit_code(physical_key);
             let ev = servo::KeyboardEvent::new_without_event(
                 key_state,
                 key,
-                Code::Unidentified,
+                code,
                 Location::Standard,
                 map_winit_modifiers(mods),
                 repeat,
@@ -2296,6 +2667,23 @@ impl ServoShell {
             );
             wv.notify_input_event(InputEvent::Keyboard(ev));
         }
+    }
+
+    /// Forwards a keyboard event to the active `WebView`.
+    pub fn forward_key(
+        &self,
+        logical_key: &WinitKey,
+        state: ElementState,
+        mods: ModifiersState,
+        repeat: bool,
+    ) {
+        self.forward_key_with_code(
+            logical_key,
+            PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Unidentified),
+            state,
+            mods,
+            repeat,
+        );
     }
 
     /// Forwards an IME composition lifecycle transition (`Start`, `Update`, `End`).
@@ -2652,6 +3040,97 @@ fn map_winit_modifiers(mods: ModifiersState) -> Modifiers {
         out |= Modifiers::META;
     }
     out
+}
+
+fn map_winit_code(physical_key: PhysicalKey) -> Code {
+    let PhysicalKey::Code(c) = physical_key else {
+        return Code::Unidentified;
+    };
+    match c {
+        WinitKeyCode::KeyA => Code::KeyA,
+        WinitKeyCode::KeyB => Code::KeyB,
+        WinitKeyCode::KeyC => Code::KeyC,
+        WinitKeyCode::KeyD => Code::KeyD,
+        WinitKeyCode::KeyE => Code::KeyE,
+        WinitKeyCode::KeyF => Code::KeyF,
+        WinitKeyCode::KeyG => Code::KeyG,
+        WinitKeyCode::KeyH => Code::KeyH,
+        WinitKeyCode::KeyI => Code::KeyI,
+        WinitKeyCode::KeyJ => Code::KeyJ,
+        WinitKeyCode::KeyK => Code::KeyK,
+        WinitKeyCode::KeyL => Code::KeyL,
+        WinitKeyCode::KeyM => Code::KeyM,
+        WinitKeyCode::KeyN => Code::KeyN,
+        WinitKeyCode::KeyO => Code::KeyO,
+        WinitKeyCode::KeyP => Code::KeyP,
+        WinitKeyCode::KeyQ => Code::KeyQ,
+        WinitKeyCode::KeyR => Code::KeyR,
+        WinitKeyCode::KeyS => Code::KeyS,
+        WinitKeyCode::KeyT => Code::KeyT,
+        WinitKeyCode::KeyU => Code::KeyU,
+        WinitKeyCode::KeyV => Code::KeyV,
+        WinitKeyCode::KeyW => Code::KeyW,
+        WinitKeyCode::KeyX => Code::KeyX,
+        WinitKeyCode::KeyY => Code::KeyY,
+        WinitKeyCode::KeyZ => Code::KeyZ,
+        WinitKeyCode::Digit0 => Code::Digit0,
+        WinitKeyCode::Digit1 => Code::Digit1,
+        WinitKeyCode::Digit2 => Code::Digit2,
+        WinitKeyCode::Digit3 => Code::Digit3,
+        WinitKeyCode::Digit4 => Code::Digit4,
+        WinitKeyCode::Digit5 => Code::Digit5,
+        WinitKeyCode::Digit6 => Code::Digit6,
+        WinitKeyCode::Digit7 => Code::Digit7,
+        WinitKeyCode::Digit8 => Code::Digit8,
+        WinitKeyCode::Digit9 => Code::Digit9,
+        WinitKeyCode::Enter => Code::Enter,
+        WinitKeyCode::Escape => Code::Escape,
+        WinitKeyCode::Backspace => Code::Backspace,
+        WinitKeyCode::Tab => Code::Tab,
+        WinitKeyCode::Space => Code::Space,
+        WinitKeyCode::Minus => Code::Minus,
+        WinitKeyCode::Equal => Code::Equal,
+        WinitKeyCode::BracketLeft => Code::BracketLeft,
+        WinitKeyCode::BracketRight => Code::BracketRight,
+        WinitKeyCode::Backslash => Code::Backslash,
+        WinitKeyCode::Semicolon => Code::Semicolon,
+        WinitKeyCode::Quote => Code::Quote,
+        WinitKeyCode::Backquote => Code::Backquote,
+        WinitKeyCode::Comma => Code::Comma,
+        WinitKeyCode::Period => Code::Period,
+        WinitKeyCode::Slash => Code::Slash,
+        WinitKeyCode::ArrowUp => Code::ArrowUp,
+        WinitKeyCode::ArrowDown => Code::ArrowDown,
+        WinitKeyCode::ArrowLeft => Code::ArrowLeft,
+        WinitKeyCode::ArrowRight => Code::ArrowRight,
+        WinitKeyCode::Home => Code::Home,
+        WinitKeyCode::End => Code::End,
+        WinitKeyCode::PageUp => Code::PageUp,
+        WinitKeyCode::PageDown => Code::PageDown,
+        WinitKeyCode::Delete => Code::Delete,
+        WinitKeyCode::Insert => Code::Insert,
+        WinitKeyCode::ShiftLeft => Code::ShiftLeft,
+        WinitKeyCode::ShiftRight => Code::ShiftRight,
+        WinitKeyCode::ControlLeft => Code::ControlLeft,
+        WinitKeyCode::ControlRight => Code::ControlRight,
+        WinitKeyCode::AltLeft => Code::AltLeft,
+        WinitKeyCode::AltRight => Code::AltRight,
+        WinitKeyCode::SuperLeft => Code::MetaLeft,
+        WinitKeyCode::SuperRight => Code::MetaRight,
+        WinitKeyCode::F1 => Code::F1,
+        WinitKeyCode::F2 => Code::F2,
+        WinitKeyCode::F3 => Code::F3,
+        WinitKeyCode::F4 => Code::F4,
+        WinitKeyCode::F5 => Code::F5,
+        WinitKeyCode::F6 => Code::F6,
+        WinitKeyCode::F7 => Code::F7,
+        WinitKeyCode::F8 => Code::F8,
+        WinitKeyCode::F9 => Code::F9,
+        WinitKeyCode::F10 => Code::F10,
+        WinitKeyCode::F11 => Code::F11,
+        WinitKeyCode::F12 => Code::F12,
+        _ => Code::Unidentified,
+    }
 }
 
 fn map_winit_key(key: &WinitKey) -> Key {

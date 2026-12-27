@@ -8,12 +8,14 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use helix_core::Color;
+pub mod context_menu;
 mod design;
 pub mod devtools;
+#[cfg(feature = "servo-engine")]
 pub(crate) use design::TOOLTIP_DELAY_MS;
 pub use design::{
-    blend_srgb_gamma, is_combining_mark, linear_to_srgb, render_text_sample_rgba,
-    snap_baseline_px, srgb_to_linear,
+    blend_srgb_gamma, is_combining_mark, linear_to_srgb, render_text_sample_rgba, snap_baseline_px,
+    srgb_to_linear,
 };
 mod nav;
 pub(crate) mod panels;
@@ -610,6 +612,16 @@ pub struct BrowserChromeState {
     pub status_message: Option<String>,
     /// Native Helix Shields toolbar badge and popover panel state.
     pub shields_panel: ShieldsPanelState,
+    /// Active context menu popup (Web, Address Bar, or Tab).
+    pub context_menu: context_menu::ContextMenuState,
+    /// Active native `<select>` dropdown popup.
+    pub select_dropdown: context_menu::SelectDropdownState,
+    /// Active origin-pinned JS `alert`/`confirm`/`prompt` dialog.
+    pub simple_dialog: context_menu::SimpleDialogState,
+    /// Active `<input type="color">` swatch picker.
+    pub color_picker: context_menu::ColorPickerState,
+    /// Active HTML `title="..."` tooltip.
+    pub web_tooltip: context_menu::WebTooltipState,
 }
 
 impl Default for BrowserChromeState {
@@ -662,6 +674,11 @@ impl BrowserChromeState {
             is_fullscreen: false,
             status_message: None,
             shields_panel: ShieldsPanelState::default(),
+            context_menu: context_menu::ContextMenuState::default(),
+            select_dropdown: context_menu::SelectDropdownState::default(),
+            simple_dialog: context_menu::SimpleDialogState::default(),
+            color_picker: context_menu::ColorPickerState::default(),
+            web_tooltip: context_menu::WebTooltipState::default(),
         }
     }
 

@@ -281,6 +281,21 @@ impl BrowserChromeState {
         ))
     }
     pub(crate) fn popup(&self, w: f32, h: f32) -> Option<UiRect> {
+        if self.simple_dialog.open {
+            return Some(UiRect::new(0., 0., w, h));
+        }
+        if self.context_menu.open {
+            return Some(self.context_menu.bounds(w, h));
+        }
+        if self.select_dropdown.open {
+            return Some(self.select_dropdown.bounds(w, h));
+        }
+        if self.color_picker.open {
+            return Some(self.color_picker.bounds(w, h));
+        }
+        if self.web_tooltip.text.is_some() {
+            return Some(UiRect::new(0., 0., w, h));
+        }
         match self.overlay {
             ActiveOverlay::MainMenu => Some(self.panel.rect(w, h)),
             ActiveOverlay::Suggestions => Some(self.suggestion_rect(w, h)),
@@ -421,5 +436,10 @@ impl BrowserChromeState {
             c.rect(box_rect, p.elevated);
             c.center(name, box_rect, TOOLTIP_TEXT, MEDIUM, p.text);
         }
+        self.web_tooltip.paint(&mut c, w, h);
+        self.color_picker.paint(&mut c, w, h);
+        self.select_dropdown.paint(&mut c, w, h);
+        self.context_menu.paint(&mut c, w, h);
+        self.simple_dialog.paint(&mut c, w, h);
     }
 }

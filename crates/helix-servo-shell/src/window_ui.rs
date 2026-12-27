@@ -367,14 +367,49 @@ impl HelixServoWindowApp {
         self.hover_start = Instant::now();
         if let Some(Hit::Tab(i) | Hit::TabClose(i)) = hit {
             if button == MouseButton::Right {
-                self.chrome.panel.anchor = x;
-                self.show_page(Page::Context(self.chrome.tabs[i].id));
+                let tab_info = &self.chrome.tabs[i];
+                let can_reopen = self
+                    .shell
+                    .as_ref()
+                    .is_some_and(|s| s.tabs.closed_tab_count() > 0);
+                let kind = crate::chrome::context_menu::ContextMenuKind::Tab {
+                    tab_index: i,
+                    pinned: tab_info.pinned,
+                    muted: false,
+                    has_other_tabs: self.chrome.tabs.len() > 1,
+                    has_right_tabs: i + 1 < self.chrome.tabs.len(),
+                    can_reopen_closed: can_reopen,
+                    in_group: false,
+                };
+                self.chrome.context_menu.open_menu(
+                    kind,
+                    x,
+                    y,
+                    self.profile.settings.search_engine.label(),
+                );
+                self.redraw();
                 return;
             }
             if button == MouseButton::Middle {
                 self.apply_chrome_action(ev, ChromeAction::CloseTab(i));
                 return;
             }
+        }
+        if hit == Some(Hit::AddressBar) && button == MouseButton::Right {
+            self.chrome.focus_address_bar();
+            let has_clip = crate::engine::read_clipboard_text().is_some_and(|s| !s.is_empty());
+            let kind = crate::chrome::context_menu::ContextMenuKind::AddressBar {
+                has_text: !self.chrome.address_text.is_empty(),
+                has_clipboard: has_clip,
+            };
+            self.chrome.context_menu.open_menu(
+                kind,
+                x,
+                y,
+                self.profile.settings.search_engine.label(),
+            );
+            self.redraw();
+            return;
         }
         if button != MouseButton::Left {
             return;

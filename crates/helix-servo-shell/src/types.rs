@@ -509,6 +509,91 @@ pub enum ServoTabEvent {
         /// Loopback listening port (`127.0.0.1:<port>`).
         port: u16,
     },
+    /// Servo requested showing a web content context menu.
+    ContextMenuRequested {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key for `hide_embedder_control` / response.
+        control_key: u64,
+        /// Anchor `(x, y)` in device pixels relative to web content.
+        pos_phys: (i32, i32),
+        /// True when target is inside an `<a>` link.
+        is_link: bool,
+        /// Link URL when `is_link` is true.
+        link_url: Option<String>,
+        /// True when target is an `<img>`.
+        is_image: bool,
+        /// Image URL when `is_image` is true.
+        image_url: Option<String>,
+        /// True when target is editable text.
+        is_editable: bool,
+        /// True when target has active text selection.
+        has_selection: bool,
+    },
+    /// Servo requested showing a `<select>` dropdown popup.
+    SelectRequested {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key for response.
+        control_key: u64,
+        /// Element rect `(x, y, w, h)` in device pixels relative to web content.
+        rect_phys: (i32, i32, i32, i32),
+        /// Flattened `<optgroup>` / `<option>` rows `(option_id, label, is_disabled, indented, selected)`.
+        rows: Vec<(Option<usize>, String, bool, bool, bool)>,
+    },
+    /// Servo requested showing a JS `alert()`, `confirm()`, or `prompt()` dialog.
+    SimpleDialogRequested {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key for response.
+        control_key: u64,
+        /// Dialog kind: `0=alert`, `1=confirm`, `2=prompt`.
+        kind: u8,
+        /// Requesting page origin (displayed prominently for anti-spoofing).
+        origin: String,
+        /// Message text from web script.
+        message: String,
+        /// Default value for `prompt()`.
+        default_value: String,
+    },
+    /// Servo requested opening a native OS file picker (`<input type="file">`).
+    FilePickerRequested {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key for response.
+        control_key: u64,
+        /// Whether multiple files may be picked.
+        multiple: bool,
+        /// Whether directory selection was requested.
+        select_directory: bool,
+        /// Allowed file extensions (without leading dot).
+        extensions: Vec<String>,
+    },
+    /// Servo requested showing a `<input type="color">` picker.
+    ColorPickerRequested {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key for response.
+        control_key: u64,
+        /// Element rect `(x, y, w, h)` in device pixels relative to web content.
+        rect_phys: (i32, i32, i32, i32),
+        /// Initial RGB color.
+        rgb: (u8, u8, u8),
+    },
+    /// Servo requested showing an HTML `title` tooltip.
+    TooltipChanged {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Tooltip text (`None` when dismissed).
+        text: Option<String>,
+    },
+    /// Servo dismissed a previously opened non-IME embedder control.
+    EmbedderControlHidden {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key matching the control that was closed.
+        control_key: u64,
+    },
 }
 
 /// Error returned by `helix-servo-shell` APIs.

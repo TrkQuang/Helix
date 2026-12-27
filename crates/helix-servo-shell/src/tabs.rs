@@ -448,7 +448,14 @@ impl TabRegistry {
             | ServoTabEvent::FullscreenChanged { tab_id, .. }
             | ServoTabEvent::ImeControlChanged { tab_id, .. }
             | ServoTabEvent::HoverUrlChanged { tab_id, .. }
-            | ServoTabEvent::AnimatingChanged { tab_id, .. } => *tab_id,
+            | ServoTabEvent::AnimatingChanged { tab_id, .. }
+            | ServoTabEvent::ContextMenuRequested { tab_id, .. }
+            | ServoTabEvent::SelectRequested { tab_id, .. }
+            | ServoTabEvent::SimpleDialogRequested { tab_id, .. }
+            | ServoTabEvent::FilePickerRequested { tab_id, .. }
+            | ServoTabEvent::ColorPickerRequested { tab_id, .. }
+            | ServoTabEvent::TooltipChanged { tab_id, .. }
+            | ServoTabEvent::EmbedderControlHidden { tab_id, .. } => *tab_id,
             ServoTabEvent::NewTabRequested { parent_tab_id, .. } => *parent_tab_id,
             ServoTabEvent::DevToolsServerStarted { .. } => return true,
         };
@@ -549,6 +556,13 @@ impl TabRegistry {
                 | ServoTabEvent::ImeControlChanged { .. }
                 | ServoTabEvent::HoverUrlChanged { .. }
                 | ServoTabEvent::AnimatingChanged { .. }
+                | ServoTabEvent::ContextMenuRequested { .. }
+                | ServoTabEvent::SelectRequested { .. }
+                | ServoTabEvent::SimpleDialogRequested { .. }
+                | ServoTabEvent::FilePickerRequested { .. }
+                | ServoTabEvent::ColorPickerRequested { .. }
+                | ServoTabEvent::TooltipChanged { .. }
+                | ServoTabEvent::EmbedderControlHidden { .. }
                 | ServoTabEvent::DevToolsServerStarted { .. } => {}
             }
         }
