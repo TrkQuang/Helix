@@ -54,7 +54,7 @@ mod imp {
         WindowRenderingContext,
     };
     use winit::application::ApplicationHandler;
-    use winit::dpi::{LogicalPosition, LogicalSize};
+    use winit::dpi::LogicalSize;
     use winit::event::{ElementState, Ime, WindowEvent};
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
     use winit::keyboard::{Key, ModifiersState, NamedKey, NativeKey};
@@ -78,6 +78,14 @@ mod imp {
     };
     use crate::user_data::{
         resolve_profile_dir, resolve_startup_tabs, SessionSnapshot, UserProfileStore,
+    };
+    use crate::profiles::{
+        validate_profile_id, GuestProfileSession, ProfileAccent, ProfileRegistry,
+    };
+    use crate::vault::{PasswordPromptState, PasswordVault, CSV_EXPORT_SECURITY_WARNING};
+    use helix_sandbox::uia::{
+        notify_win_a11y_event, HelixA11yNode, HelixA11yRole, HelixA11yTree, EVENT_OBJECT_FOCUS,
+        EVENT_OBJECT_STATECHANGE,
     };
 
     fn load_window_icon() -> Option<Icon> {
@@ -112,6 +120,10 @@ mod imp {
             gl.tex_parameter_i(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE as i32);
             gl.bind_texture(gl::TEXTURE_2D, 0);
             Self { id, size: (0, 0) }
+        }
+
+        fn invalidate(&mut self) {
+            self.size = (0, 0);
         }
 
         fn upload(&mut self, gl: &Rc<dyn Gl>, rgba: &[u8], tex_w: u32, tex_h: u32) -> bool {
@@ -502,6 +514,14 @@ mod imp {
             }
         }
 
+        fn invalidate_chrome_textures(&mut self) {
+            self.strip_tex.invalidate();
+            self.overlay_tex.invalidate();
+            self.devtools_tex.invalidate();
+            self.vscroll_tex.invalidate();
+            self.hscroll_tex.invalidate();
+        }
+
         fn resize(&self, win_w: u32, win_h: u32) {
             if win_w > 0 && win_h > 0 {
                 let _ = self.window_rc.make_current();
@@ -839,9 +859,224 @@ mod imp {
         active_dialog_key: Option<u64>,
         active_color_key: Option<u64>,
         file_picker_rx: Option<std::sync::mpsc::Receiver<(u64, Vec<std::path::PathBuf>)>>,
+        profile_registry: Option<ProfileRegistry>,
+        guest_session: Option<GuestProfileSession>,
+        vault: PasswordVault,
+        a11y_tree: HelixA11yTree,
+        vault_revealed_id: Option<u64>,
+        vault_export_warning_pending: bool,
+        vault_search_query: String,
     }
 
     impl HelixServoWindowApp {
+        fn window_hwnd(&self) -> isize {
+            #[cfg(windows)]
+            {
+                if let Some(ref w) = self.window {
+                    if let Ok(wh) = w.window_handle() {
+                        if let raw_window_handle::RawWindowHandle::Win32(h) = wh.as_raw() {
+                            return h.hwnd.get();
+                        }
+                    }
+                }
+            }
+            0
+        }
+
+        fn sync_a11y_tree_and_notify(&mut self, event_id: u32, child_id: i32) {
+            self.a11y_tree.upsert_node(HelixA11yNode {
+                id: 1,
+                role: HelixA11yRole::Window,
+                name: self.chrome.window_title.clone(),
+                value: String::new(),
+                focused: false,
+                expanded: None,
+            });
+            self.a11y_tree.upsert_node(HelixA11yNode {
+                id: 2,
+                role: HelixA11yRole::TabList,
+                name: String::from("Tab Strip"),
+                value: format!("{} tabs", self.chrome.tabs.len()),
+                focused: self.chrome.focus_zone == crate::chrome::FocusZone::TabStrip,
+                expanded: None,
+            });
+            self.a11y_tree.upsert_node(HelixA11yNode {
+                id: 3,
+                role: HelixA11yRole::Edit,
+                name: String::from("Address Bar"),
+                value: self.chrome.address_text.clone(),
+                focused: self.chrome.address_focused
+                    || self.chrome.focus_zone == crate::chrome::FocusZone::AddressBar,
+                expanded: Some(self.chrome.overlay == ActiveOverlay::Suggestions),
+            });
+            self.a11y_tree.upsert_node(HelixA11yNode {
+                id: 4,
+                role: HelixA11yRole::ToolBar,
+                name: String::from("Bookmarks Bar"),
+                value: format!("{} bookmarks", self.chrome.bookmarks_count),
+                focused: self.chrome.focus_zone == crate::chrome::FocusZone::BookmarksBar,
+                expanded: Some(self.chrome.show_bookmarks_bar),
+            });
+            self.a11y_tree.upsert_node(HelixA11yNode {
+                id: 5,
+                role: HelixA11yRole::Panel,
+                name: String::from("Sidebar"),
+                value: self.chrome.sidebar.active_tab.title().to_owned(),
+                focused: self.chrome.focus_zone == crate::chrome::FocusZone::Sidebar,
+                expanded: Some(self.chrome.sidebar.open),
+            });
+            self.a11y_tree.upsert_node(HelixA11yNode {
+                id: 6,
+                role: HelixA11yRole::Document,
+                name: self.chrome.active_title.clone(),
+                value: self.chrome.active_url.clone(),
+                focused: self.chrome.focus_zone == crate::chrome::FocusZone::WebContent,
+                expanded: None,
+            });
+            self.a11y_tree.upsert_node(HelixA11yNode {
+                id: 7,
+                role: HelixA11yRole::Panel,
+                name: String::from("Developer Tools"),
+                value: String::new(),
+                focused: self.chrome.focus_zone == crate::chrome::FocusZone::DevTools,
+                expanded: Some(self.devtools.open),
+            });
+            let focus_node = match self.chrome.focus_zone {
+                crate::chrome::FocusZone::TabStrip => 2,
+                crate::chrome::FocusZone::AddressBar => 3,
+                crate::chrome::FocusZone::BookmarksBar => 4,
+                crate::chrome::FocusZone::Sidebar => 5,
+                crate::chrome::FocusZone::WebContent => 6,
+                crate::chrome::FocusZone::DevTools => 7,
+            };
+            let _ = self.a11y_tree.set_focus(focus_node);
+            let hwnd = self.window_hwnd();
+            if hwnd != 0 {
+                notify_win_a11y_event(hwnd, event_id, child_id);
+            }
+        }
+
+        fn sync_profiles_and_vault_views(&mut self) {
+            use crate::chrome::settings_panel::{
+                PasswordRowView, PasswordVaultPanelView, PendingPasswordPromptView, ProfileRowView,
+                ProfilesPanelView,
+            };
+
+            let profiles_view = if let Some(ref guest) = self.guest_session {
+                let entry = guest.profile_entry();
+                ProfilesPanelView {
+                    is_guest: true,
+                    active_id: entry.id.clone(),
+                    profiles: vec![ProfileRowView {
+                        id: entry.id,
+                        name: entry.name,
+                        accent_name: entry.accent.display_name().to_owned(),
+                        avatar: entry.avatar,
+                        is_active: true,
+                        is_guest: true,
+                    }],
+                }
+            } else if let Some(ref reg) = self.profile_registry {
+                let active_id = reg.active_id().to_owned();
+                let profiles = reg
+                    .list()
+                    .iter()
+                    .map(|p| ProfileRowView {
+                        id: p.id.clone(),
+                        name: p.name.clone(),
+                        accent_name: p.accent.display_name().to_owned(),
+                        avatar: p.avatar.clone(),
+                        is_active: p.id == active_id,
+                        is_guest: p.is_guest,
+                    })
+                    .collect();
+                ProfilesPanelView {
+                    is_guest: false,
+                    active_id,
+                    profiles,
+                }
+            } else {
+                ProfilesPanelView::default()
+            };
+            self.chrome.profiles_view = profiles_view;
+
+            let q = self.vault_search_query.trim().to_ascii_lowercase();
+            let all = self.vault.list_summaries();
+            let total_entries = all.len();
+            let entries = all
+                .into_iter()
+                .filter(|s| {
+                    q.is_empty()
+                        || s.origin.to_ascii_lowercase().contains(&q)
+                        || s.username.to_ascii_lowercase().contains(&q)
+                })
+                .map(|s| {
+                    let revealed_password = if self.vault_revealed_id == Some(s.id) {
+                        self.vault.reveal_password(s.id, true).ok()
+                    } else {
+                        None
+                    };
+                    PasswordRowView {
+                        id: s.id,
+                        origin: s.origin,
+                        username: s.username,
+                        revealed_password,
+                    }
+                })
+                .collect();
+            let pending_prompt = match self.vault.prompt_state() {
+                PasswordPromptState::Idle => None,
+                PasswordPromptState::PendingSave {
+                    origin, username, ..
+                } => Some(PendingPasswordPromptView {
+                    origin: origin.clone(),
+                    username: username.clone(),
+                    is_update: false,
+                }),
+                PasswordPromptState::PendingUpdate {
+                    origin, username, ..
+                } => Some(PendingPasswordPromptView {
+                    origin: origin.clone(),
+                    username: username.clone(),
+                    is_update: true,
+                }),
+            };
+            self.chrome.vault_view = PasswordVaultPanelView {
+                enabled: self.profile.settings.password_manager_enabled,
+                private_or_guest: self.vault.is_private_or_guest(),
+                search_query: self.vault_search_query.clone(),
+                entries,
+                total_entries,
+                never_origins: self.vault.never_origins().to_vec(),
+                pending_prompt,
+                export_warning_pending: self.vault_export_warning_pending,
+                revealed_id: self.vault_revealed_id,
+            };
+        }
+
+        fn rebuild_open_panel(&mut self) {
+            if self.chrome.overlay == ActiveOverlay::MainMenu {
+                let page = self.chrome.panel.page;
+                self.sync_profiles_and_vault_views();
+                let can_restore = self
+                    .shell
+                    .as_ref()
+                    .is_some_and(|sh| sh.tabs.closed_tab_count() > 0);
+                self.chrome.panel.build_with_views(
+                    page,
+                    &self.profile,
+                    &self.chrome.tabs,
+                    self.chrome.active_tab,
+                    can_restore,
+                    &self.chrome.profiles_view,
+                    &self.chrome.vault_view,
+                    &self.chrome.settings_input_target,
+                    &self.chrome.settings_input_text,
+                    self.chrome.settings_preedit.as_deref(),
+                );
+            }
+        }
+
         fn scale(&self) -> f64 {
             self.window
                 .as_ref()
@@ -874,7 +1109,9 @@ mod imp {
         }
 
         fn current_ime_focus(&self) -> ImeFocusKind {
-            if self.chrome.address_focused {
+            if self.chrome.settings_input_focused {
+                ImeFocusKind::SettingsInput
+            } else if self.chrome.address_focused {
                 ImeFocusKind::AddressBar
             } else if self.chrome.find_bar_open {
                 ImeFocusKind::FindBar
@@ -894,26 +1131,64 @@ mod imp {
             self.apply_ime_actions_no_loop(actions);
             if let Some(ref win) = self.window {
                 win.set_ime_allowed(self.ime.should_allow_os_ime());
-                if next == ImeFocusKind::WebContent {
-                    if let Some((rx, ry, rw, rh)) = self.ime.web_ime_rect() {
-                        let scale = self.scale();
-                        let top = f64::from(self.chrome_height_phys());
-                        win.set_ime_cursor_area(
-                            dpi::PhysicalPosition::new(f64::from(rx), f64::from(ry) + top),
-                            dpi::PhysicalSize::new(f64::from(rw.max(1)), f64::from(rh.max(16))),
-                        );
-                        let _ = scale;
+                let scale = self.scale();
+                let (w, h) = self.dimensions();
+                match next {
+                    ImeFocusKind::WebContent => {
+                        if let Some((rx, ry, rw, rh)) = self.ime.web_ime_rect() {
+                            let top = f64::from(self.chrome_height_phys());
+                            win.set_ime_cursor_area(
+                                dpi::PhysicalPosition::new(f64::from(rx), f64::from(ry) + top),
+                                dpi::PhysicalSize::new(
+                                    f64::from(rw.max(1)),
+                                    f64::from(rh.max(16)),
+                                ),
+                            );
+                        }
                     }
-                } else if next == ImeFocusKind::AddressBar {
-                    let (w, _) = self.dimensions();
-                    let lay = self.chrome.layout(w);
-                    win.set_ime_cursor_area(
-                        LogicalPosition::new(
-                            f64::from(lay.address_bar.x + 36.0),
-                            f64::from(lay.address_bar.y + lay.address_bar.h),
-                        ),
-                        LogicalSize::new(12.0, 20.0),
-                    );
+                    ImeFocusKind::AddressBar => {
+                        let lay = self.chrome.layout_for_viewport(w, h);
+                        win.set_ime_cursor_area(
+                            dpi::PhysicalPosition::new(
+                                (f64::from(lay.address_bar.x + 36.0) * scale).round(),
+                                (f64::from(lay.address_bar.y + lay.address_bar.h) * scale).round(),
+                            ),
+                            dpi::PhysicalSize::new((12.0 * scale).round(), (20.0 * scale).round()),
+                        );
+                    }
+                    ImeFocusKind::FindBar => {
+                        let y = self.chrome.height - crate::chrome::FIND_BAR_HEIGHT;
+                        win.set_ime_cursor_area(
+                            dpi::PhysicalPosition::new(
+                                (46.0 * scale).round(),
+                                (f64::from(y + crate::chrome::FIND_BAR_HEIGHT) * scale).round(),
+                            ),
+                            dpi::PhysicalSize::new((12.0 * scale).round(), (20.0 * scale).round()),
+                        );
+                    }
+                    ImeFocusKind::DevToolsConsole => {
+                        let dt_h = self.devtools.effective_height(h, self.chrome.height);
+                        let dt_bottom = (f64::from(h) * scale).round();
+                        let _ = dt_h;
+                        win.set_ime_cursor_area(
+                            dpi::PhysicalPosition::new(
+                                (24.0 * scale).round(),
+                                (dt_bottom - 28.0 * scale).max(0.0).round(),
+                            ),
+                            dpi::PhysicalSize::new((12.0 * scale).round(), (20.0 * scale).round()),
+                        );
+                    }
+                    ImeFocusKind::SettingsInput => {
+                        let pr = self.chrome.panel.rect(w, h);
+                        win.set_ime_cursor_area(
+                            dpi::PhysicalPosition::new(
+                                (f64::from(pr.x + 20.0) * scale).round(),
+                                (f64::from(pr.y + 84.0) * scale).round(),
+                            ),
+                            dpi::PhysicalSize::new((12.0 * scale).round(), (20.0 * scale).round()),
+                        );
+                    }
+                    ImeFocusKind::None => {}
                 }
             }
         }
@@ -938,6 +1213,11 @@ mod imp {
                             ImeFocusKind::DevToolsConsole => {
                                 let _ = self.devtools.set_preedit(Some(text), cursor);
                             }
+                            ImeFocusKind::SettingsInput => {
+                                self.chrome.settings_preedit = Some(text);
+                                self.chrome.settings_preedit_cursor = cursor;
+                                self.rebuild_open_panel();
+                            }
                             _ => {}
                         }
                         need_redraw = true;
@@ -953,6 +1233,11 @@ mod imp {
                             }
                             ImeFocusKind::DevToolsConsole => {
                                 let _ = self.devtools.set_preedit(None, None);
+                            }
+                            ImeFocusKind::SettingsInput => {
+                                self.chrome.settings_preedit = None;
+                                self.chrome.settings_preedit_cursor = None;
+                                self.rebuild_open_panel();
                             }
                             _ => {}
                         }
@@ -984,6 +1269,24 @@ mod imp {
                             }
                             ImeFocusKind::DevToolsConsole => {
                                 let _ = self.devtools.commit_ime(&text);
+                            }
+                            ImeFocusKind::SettingsInput => {
+                                self.chrome.settings_preedit = None;
+                                self.chrome.settings_preedit_cursor = None;
+                                if self.chrome.settings_input_text.chars().count()
+                                    + text.chars().count()
+                                    <= 128
+                                {
+                                    self.chrome.settings_input_text.push_str(&text);
+                                    if matches!(
+                                        self.chrome.settings_input_target,
+                                        crate::chrome::settings_panel::SettingsInputTarget::VaultSearch
+                                    ) {
+                                        self.vault_search_query
+                                            .clone_from(&self.chrome.settings_input_text);
+                                    }
+                                }
+                                self.rebuild_open_panel();
                             }
                             _ => {}
                         }
@@ -1507,9 +1810,13 @@ mod imp {
                     if let (Some(k), Some(ref shell)) = (web_key, &self.shell) {
                         shell.dismiss_context_menu(k);
                     }
-                    if let Ok(exe) = std::env::current_exe() {
+                    if !crate::chrome::context_menu::is_safe_context_menu_url(&url) {
+                        self.chrome.status_message =
+                            Some(String::from("Blocked unsafe URL scheme for private window"));
+                    } else if let Ok(exe) = std::env::current_exe() {
                         let _ = std::process::Command::new(exe)
                             .arg("--private")
+                            .arg("--")
                             .arg(&url)
                             .spawn();
                     }
@@ -3058,6 +3365,7 @@ mod imp {
 
             let sz = window.inner_size();
             let scale = window.scale_factor();
+            self.config.scale_factor = scale;
             self.system_light = window.theme() == Some(winit::window::Theme::Light);
             self.appearance();
             self.window = Some(Arc::clone(&window));
@@ -3215,10 +3523,21 @@ mod imp {
                     }
                 }
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                    let changed = (self.config.scale_factor - scale_factor).abs() > 1e-6;
+                    self.config.scale_factor = scale_factor;
                     if let Some(ref mut shell) = self.shell {
                         shell.set_hidpi_scale_factor(scale_factor);
                     }
+                    self.scrollbar_dirty = true;
+                    self.chrome.recompute_height();
+                    if changed {
+                        self.last_rgba = None;
+                        if let Some(ref mut gpu) = self.gpu_presenter {
+                            gpu.invalidate_chrome_textures();
+                        }
+                    }
                     self.sync_resize();
+                    self.sync_ime_focus();
                     if let Some(ref w) = self.window {
                         w.request_redraw();
                     }
@@ -3486,6 +3805,11 @@ mod imp {
                                 crate::chrome::sidebar::SidebarAction::Close
                                 | crate::chrome::sidebar::SidebarAction::RedrawOnly => {}
                             }
+                            if self.chrome.sidebar.open {
+                                self.chrome.focus_zone = crate::chrome::FocusZone::Sidebar;
+                            } else {
+                                self.chrome.focus_zone = crate::chrome::FocusZone::WebContent;
+                            }
                             self.redraw();
                             return;
                         }
@@ -3504,6 +3828,7 @@ mod imp {
                                     .handle_click(win_w_css, win_h_css, chrome_css, px_css, py_css)
                                 {
                                     self.focus = FocusTarget::BrowserChrome;
+                                    self.chrome.focus_zone = crate::chrome::FocusZone::DevTools;
                                     self.chrome.address_focused = false;
                                     if let Some(ref shell) = self.shell {
                                         shell.set_content_focused(false);
@@ -3590,6 +3915,7 @@ mod imp {
                                     }
                                 }
                                 self.focus = FocusTarget::WebContent;
+                                self.chrome.focus_zone = crate::chrome::FocusZone::WebContent;
                                 self.chrome.address_focused = false;
                                 if let Some(ref shell) = self.shell {
                                     shell.set_content_focused(true);
@@ -3804,9 +4130,13 @@ mod imp {
                                         && !mods.alt =>
                                 {
                                     if let Some(txt) = event.text.as_deref() {
-                                        if self.chrome.simple_dialog.input.len() + txt.len() <= 500
+                                        let sanitized = crate::ime::normalize_input_text(txt);
+                                        if !sanitized.is_empty()
+                                            && self.chrome.simple_dialog.input.chars().count()
+                                                + sanitized.chars().count()
+                                                <= 500
                                         {
-                                            self.chrome.simple_dialog.input.push_str(txt);
+                                            self.chrome.simple_dialog.input.push_str(&sanitized);
                                         }
                                         self.redraw();
                                     }
@@ -4170,13 +4500,63 @@ mod imp {
             let _ = wake_proxy.send_event(ShellWakeEvent::EngineReady);
         });
 
-        let profile_dir = resolve_profile_dir(config.user_data_dir.as_deref());
-        let profile = UserProfileStore::open(profile_dir.clone(), config.private_browsing);
+        let (profile_dir, profile, profile_registry, guest_session, vault) = if config.guest_mode {
+            let guest = GuestProfileSession::start().map_err(|e| {
+                ServoShellError::WindowInit(format!("guest profile init failed: {e}"))
+            })?;
+            let dir = guest.dir().to_path_buf();
+            let store = UserProfileStore::open(dir.clone(), true);
+            let vault = PasswordVault::new_ephemeral(guest.id());
+            (dir, store, None, Some(guest), vault)
+        } else if config.private_browsing {
+            let dir = resolve_profile_dir(config.user_data_dir.as_deref());
+            let store = UserProfileStore::open(dir.clone(), true);
+            let vault = PasswordVault::new_ephemeral("private");
+            (dir, store, None, None, vault)
+        } else {
+            let root_dir = resolve_profile_dir(config.user_data_dir.as_deref());
+            let mut reg = ProfileRegistry::load_or_init(root_dir.clone()).ok();
+            let active_id = if let Some(ref requested) = config.profile_id {
+                validate_profile_id(requested).map_err(|e| {
+                    ServoShellError::WindowInit(format!("invalid --profile '{requested}': {e}"))
+                })?;
+                if let Some(ref mut r) = reg {
+                    if r.get(requested).is_none() {
+                        let _ = r.create_profile(
+                            requested,
+                            requested,
+                            ProfileAccent::HelixPurple,
+                            "H",
+                        );
+                    }
+                    let _ = r.set_active(requested);
+                }
+                requested.clone()
+            } else {
+                reg.as_ref()
+                    .map_or_else(|| String::from("default"), |r| r.active_id().to_owned())
+            };
+            let (dir, vault_path) = if let Some(ref r) = reg {
+                match r.profile_paths(&active_id) {
+                    Ok(paths) => (paths.dir, paths.vault),
+                    Err(_) => (root_dir.clone(), root_dir.join("vault.enc")),
+                }
+            } else {
+                (root_dir.clone(), root_dir.join("vault.enc"))
+            };
+            let store = UserProfileStore::open(dir.clone(), false);
+            let vault = PasswordVault::open(&active_id, vault_path, false)
+                .unwrap_or_else(|_| PasswordVault::new_ephemeral(&active_id));
+            (dir, store, reg, None, vault)
+        };
         let default_dl_dir = std::env::var_os("USERPROFILE")
             .map(PathBuf::from)
             .map_or_else(std::env::temp_dir, |h| h.join("Downloads"));
-        let mut downloads =
-            DownloadManager::new(profile_dir, default_dl_dir, config.private_browsing);
+        let mut downloads = DownloadManager::new(
+            profile_dir,
+            default_dl_dir,
+            config.private_browsing || config.guest_mode,
+        );
         let _ = downloads.load_from_profile_dir();
         let mut app = HelixServoWindowApp {
             config: config.clone(),
@@ -4236,11 +4616,23 @@ mod imp {
             active_dialog_key: None,
             active_color_key: None,
             file_picker_rx: None,
+            profile_registry,
+            guest_session,
+            vault,
+            a11y_tree: HelixA11yTree::new(),
+            vault_revealed_id: None,
+            vault_export_warning_pending: false,
+            vault_search_query: String::new(),
         };
+        app.sync_profiles_and_vault_views();
 
         event_loop
             .run_app(&mut app)
             .map_err(|e| ServoShellError::WindowInit(format!("event loop exit: {e}")))?;
+
+        if let Some(ref mut guest) = app.guest_session {
+            let _ = guest.cleanup();
+        }
 
         if let Some(err) = app.init_error {
             if let Some(mut sh) = app.shell.take() {

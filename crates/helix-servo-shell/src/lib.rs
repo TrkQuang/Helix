@@ -18,11 +18,13 @@ pub mod input;
 pub mod media_backend;
 pub mod memory_profiler;
 pub mod metrics;
+pub mod profiles;
 pub mod security;
 pub mod tabs;
 pub mod types;
 pub mod user_data;
 pub mod user_data_extra;
+pub mod vault;
 pub mod window;
 
 pub use chrome::devtools::{

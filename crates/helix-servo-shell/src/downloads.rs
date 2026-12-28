@@ -918,6 +918,42 @@ pub fn validate_download_url(raw_url: &str) -> Result<Url, String> {
     Ok(parsed)
 }
 
+/// Validates a download HTTP redirect transition, rejecting `https://` -> `http://` downgrades
+/// and any non-`http`/`https` target scheme.
+///
+/// # Errors
+/// Returns an error string if the target URL is invalid or downgrades TLS to plaintext HTTP.
+pub fn validate_download_redirect(from: &Url, to: &Url) -> Result<(), String> {
+    let checked_to = validate_download_url(to.as_str())?;
+    if from.scheme() == "https" && checked_to.scheme() == "http" {
+        return Err(String::from(
+            "download redirect blocked: HTTPS to HTTP downgrade",
+        ));
+    }
+    Ok(())
+}
+
+/// Parses a strict RFC 9112 non-negative decimal integer (rejecting signs like `+10`).
+pub fn parse_strict_content_length(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    trimmed.parse::<u64>().ok()
+}
+
+/// Parses a strict RFC 9112 hexadecimal chunk size token (rejecting signs, empty tokens, overflow).
+///
+/// # Errors
+/// Returns an error string when the chunk size line prefix is malformed or overflows `usize`.
+pub fn parse_strict_chunk_size(size_line: &str) -> Result<usize, String> {
+    let size_token = size_line.split(';').next().unwrap_or("").trim();
+    if size_token.is_empty() || !size_token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("invalid chunk size '{size_token}'"));
+    }
+    usize::from_str_radix(size_token, 16).map_err(|_| format!("invalid chunk size '{size_token}'"))
+}
+
 /// Extracts a safe default filename from a validated URL's final path segment.
 pub fn filename_from_url(url: &Url) -> String {
     let raw = url
@@ -1036,16 +1072,42 @@ const fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
+/// Returns `true` if `path` contains an NTFS Alternate Data Stream colon outside the Windows
+/// drive-letter prefix (e.g. `C:\dir\file.txt:evil.exe`).
+pub fn has_ntfs_ads_colon(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    let bytes = text.as_bytes();
+    let scan = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        &text[2..]
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        let rb = rest.as_bytes();
+        if rb.len() >= 2 && rb[0].is_ascii_alphabetic() && rb[1] == b':' {
+            &rest[2..]
+        } else {
+            rest
+        }
+    } else {
+        text.as_ref()
+    };
+    scan.contains(':')
+}
+
 fn validate_safe_local_target(path: &Path) -> Result<(), String> {
     let text = path.to_string_lossy();
     if text.contains('\0') {
         return Err(String::from("path contains NUL byte"));
     }
+    if has_ntfs_ads_colon(path) {
+        return Err(String::from("refusing to open NTFS alternate data stream"));
+    }
     if text.ends_with(TEMP_DOWNLOAD_EXTENSION) {
         return Err(String::from("refusing to open incomplete download"));
     }
-    let meta = fs::metadata(path).map_err(|e| format!("file missing: {e}"))?;
-    if !meta.is_file() {
+    let sym_meta = fs::symlink_metadata(path).map_err(|e| format!("file missing: {e}"))?;
+    if sym_meta.file_type().is_symlink() {
+        return Err(String::from("refusing to open symlink target"));
+    }
+    if !sym_meta.is_file() {
         return Err(String::from("target is not a regular file"));
     }
     Ok(())
@@ -1194,6 +1256,7 @@ fn execute_download(job: &DownloadJob) -> Result<TransferOutcome, String> {
     let mut current_url = validate_download_url(&job.url)?;
     let mut redirect_count = 0_usize;
     let mut want_range = job.accept_ranges && job.resume_from > 0;
+    let mut send_if_range = want_range;
     let mut range_retried_full = false;
 
     loop {
@@ -1217,8 +1280,16 @@ fn execute_download(job: &DownloadJob) -> Result<TransferOutcome, String> {
         let hop_res = open_stream_and_read_head(
             &current_url,
             if want_range { job.resume_from } else { 0 },
-            job.etag.as_deref(),
-            job.last_modified.as_deref(),
+            if send_if_range {
+                job.etag.as_deref()
+            } else {
+                None
+            },
+            if send_if_range {
+                job.last_modified.as_deref()
+            } else {
+                None
+            },
             &job.flags,
         )?;
 
@@ -1243,11 +1314,15 @@ fn execute_download(job: &DownloadJob) -> Result<TransferOutcome, String> {
                     .join(loc.trim())
                     .map_err(|e| format!("invalid redirect Location '{loc}': {e}"))?;
                 let next_checked = validate_download_url(next_raw.as_str())?;
+                validate_download_redirect(&current_url, &next_checked)?;
                 let from_h = HelixUrl::parse(current_url.as_str())
                     .map_err(|e| format!("redirect origin invalid: {e}"))?;
                 let to_h = HelixUrl::parse(next_checked.as_str())
                     .map_err(|e| format!("redirect target invalid: {e}"))?;
                 validate_redirect(&from_h, &to_h, &policy).map_err(|e| e.to_string())?;
+                if next_checked.origin() != current_url.origin() {
+                    send_if_range = false;
+                }
                 current_url = next_checked;
                 continue;
             }
@@ -1267,12 +1342,15 @@ fn execute_download(job: &DownloadJob) -> Result<TransferOutcome, String> {
             .is_some_and(|v| v.to_ascii_lowercase().contains("bytes"));
         let etag = head.header("etag").map(ToOwned::to_owned);
         let last_modified = head.header("last-modified").map(ToOwned::to_owned);
-        let content_length = head
-            .header("content-length")
-            .and_then(|v| v.trim().parse::<u64>().ok());
         let is_chunked = head
             .header("transfer-encoding")
             .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"));
+        let content_length = head.strict_content_length()?;
+        if is_chunked && content_length.is_some() {
+            return Err(String::from(
+                "conflicting Content-Length and Transfer-Encoding: chunked",
+            ));
+        }
 
         let (append_mode, restarted, start_offset, total_bytes) =
             if head.status == 206 && want_range {
@@ -1462,6 +1540,11 @@ fn execute_https_via_helix_network(
     )
     .map_err(|e| e.to_string())?;
 
+    if resp.final_url.scheme() == "http" && url.scheme() == "https" {
+        return Err(String::from(
+            "download redirect blocked: HTTPS to HTTP downgrade",
+        ));
+    }
     if !matches!(resp.status, 200 | 206) {
         return Err(format!("HTTP {} {}", resp.status, resp.reason));
     }
@@ -1532,6 +1615,25 @@ impl ParsedHead {
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
             .map(|(_, v)| v.as_str())
+    }
+
+    fn strict_content_length(&self) -> Result<Option<u64>, String> {
+        let mut parsed_len: Option<u64> = None;
+        for (k, v) in &self.headers {
+            if !k.eq_ignore_ascii_case("content-length") {
+                continue;
+            }
+            let val = parse_strict_content_length(v)
+                .ok_or_else(|| format!("malformed Content-Length header '{v}'"))?;
+            if let Some(prev) = parsed_len {
+                if prev != val {
+                    return Err(String::from("conflicting duplicate Content-Length headers"));
+                }
+            } else {
+                parsed_len = Some(val);
+            }
+        }
+        Ok(parsed_len)
     }
 }
 
@@ -1644,9 +1746,9 @@ fn build_http_get_request(
     );
     if range_offset > 0 {
         let _ = write!(req, "Range: bytes={range_offset}-\r\n");
-        if let Some(tag) = etag.filter(|s| !s.contains('\r') && !s.contains('\n')) {
+        if let Some(tag) = etag.filter(|s| !s.chars().any(char::is_control)) {
             let _ = write!(req, "If-Range: {tag}\r\n");
-        } else if let Some(lm) = last_modified.filter(|s| !s.contains('\r') && !s.contains('\n')) {
+        } else if let Some(lm) = last_modified.filter(|s| !s.chars().any(char::is_control)) {
             let _ = write!(req, "If-Range: {lm}\r\n");
         }
     }
@@ -1734,7 +1836,7 @@ fn parse_content_range_start(value: &str) -> Option<u64> {
     let rest = value.trim().strip_prefix("bytes ")?;
     let (range_part, _) = rest.split_once('/')?;
     let (start_s, _) = range_part.split_once('-')?;
-    start_s.trim().parse::<u64>().ok()
+    parse_strict_content_length(start_s)
 }
 
 fn parse_content_range_total(value: &str) -> Option<u64> {
@@ -1744,7 +1846,7 @@ fn parse_content_range_total(value: &str) -> Option<u64> {
     if trimmed == "*" {
         None
     } else {
-        trimmed.parse::<u64>().ok()
+        parse_strict_content_length(trimmed)
     }
 }
 
@@ -1998,9 +2100,7 @@ fn stream_chunked_body(
                 StreamEnd::Paused(tracker.bytes)
             });
         };
-        let size_token = size_line.split(';').next().unwrap_or("").trim();
-        let mut remaining = usize::from_str_radix(size_token, 16)
-            .map_err(|_| format!("invalid chunk size '{size_token}'"))?;
+        let mut remaining = parse_strict_chunk_size(&size_line)?;
         if remaining == 0 {
             return Ok(StreamEnd::Done(tracker.bytes));
         }

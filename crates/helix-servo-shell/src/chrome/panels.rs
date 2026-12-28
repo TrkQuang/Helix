@@ -19,6 +19,7 @@ pub enum Page {
     Performance,
     About,
     Profile,
+    Passwords,
     ClearHistory,
     Bookmark,
     Shortcuts,
@@ -62,6 +63,27 @@ pub enum Command {
     ToggleMemorySaver,
     ClearAllData,
     ToggleSidebar,
+    // Phase 16.5: Multi-Profile & Guest session management.
+    ProfileCreate,
+    ProfileOpenWindow(String),
+    ProfileRenameStart(String),
+    ProfileCycleAccent(String),
+    ProfileDelete(String),
+    OpenGuestWindow,
+    // Phase 16.5: Opt-in DPAPI Password Vault.
+    TogglePasswordManager,
+    VaultSearchStart,
+    VaultSearchClear,
+    VaultReveal(u64),
+    VaultDelete(u64),
+    VaultExportCsvAsk,
+    VaultExportCsvConfirm,
+    VaultExportCsvCancel,
+    VaultImportCsv,
+    VaultPromptSave,
+    VaultPromptNever,
+    VaultPromptDismiss,
+    VaultRemoveNever(String),
 }
 
 #[derive(Clone, Debug)]
@@ -110,13 +132,19 @@ impl Panel {
     fn key(&mut self, icon: Icon, label: &str, hint: &str, key: Shortcut) {
         self.add(icon, label, hint, Some(Command::Shortcut(key)));
     }
-    pub fn build(
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    pub fn build_with_views(
         &mut self,
         page: Page,
         profile: &UserProfileStore,
         tabs: &[TabUiInfo],
         active: usize,
         can_restore: bool,
+        profiles_view: &crate::chrome::settings_panel::ProfilesPanelView,
+        vault_view: &crate::chrome::settings_panel::PasswordVaultPanelView,
+        settings_input_target: &crate::chrome::settings_panel::SettingsInputTarget,
+        settings_input_text: &str,
+        settings_preedit: Option<&str>,
     ) {
         use Command::*;
         use Page::*;
@@ -344,14 +372,28 @@ impl Panel {
                     Appearance,
                 );
                 self.link(Icon::Lock, "Privacy and security", "", Privacy);
+                self.link(
+                    Icon::Lock,
+                    "Passwords",
+                    if profile.private_mode || profiles_view.is_guest {
+                        "Disabled"
+                    } else {
+                        enabled(settings.password_manager_enabled)
+                    },
+                    Passwords,
+                );
                 self.link(Icon::Download, "Downloads", "", Downloads);
                 self.link(Icon::Tab, "Performance", "", Performance);
                 self.group();
                 self.link(
                     Icon::Folder,
                     "Profile",
-                    if profile.private_mode {
+                    if profiles_view.is_guest {
+                        "Guest"
+                    } else if profile.private_mode {
                         "Private"
+                    } else if let Some(p) = profiles_view.profiles.iter().find(|p| p.is_active) {
+                        &p.name
                     } else {
                         "Local"
                     },
@@ -503,25 +545,259 @@ impl Panel {
                 ("Keyboard shortcuts", "Built-in browser shortcuts")
             }
             Profile => {
-                self.add(
-                    Icon::Folder,
-                    if profile.private_mode {
-                        "Temporary storage".into()
-                    } else {
-                        profile.profile_dir.display().to_string()
-                    },
-                    "",
-                    None,
+                let is_rename_active = matches!(
+                    settings_input_target,
+                    crate::chrome::settings_panel::SettingsInputTarget::ProfileRename(_)
                 );
-                self.add(Icon::Private, "New private window", "", Some(Window(true)));
-                (
-                    "Profile",
-                    if profile.private_mode {
-                        "Browsing history stays off."
+                if is_rename_active {
+                    let pre = settings_preedit.unwrap_or("");
+                    let shown = if pre.is_empty() {
+                        settings_input_text.to_owned()
                     } else {
-                        "Local profile folder"
+                        format!("{settings_input_text}{pre}")
+                    };
+                    self.add(
+                        Icon::More,
+                        format!("Rename: {shown}"),
+                        "Enter to save",
+                        None,
+                    );
+                    self.group();
+                }
+                if !profiles_view.is_guest && !profile.private_mode {
+                    self.add(Icon::Plus, "Create new profile", "", Some(ProfileCreate));
+                }
+                self.add(
+                    Icon::Private,
+                    "New guest window",
+                    "Ephemeral",
+                    Some(OpenGuestWindow),
+                );
+                self.add(
+                    Icon::Private,
+                    "New private window",
+                    "Ctrl+Shift+N",
+                    Some(Window(true)),
+                );
+                self.group();
+                if profiles_view.profiles.is_empty() {
+                    self.add(
+                        Icon::Folder,
+                        if profile.private_mode {
+                            "Temporary storage".into()
+                        } else {
+                            profile.profile_dir.display().to_string()
+                        },
+                        "",
+                        None,
+                    );
+                } else {
+                    for p in &profiles_view.profiles {
+                        let status = if p.is_guest {
+                            "Guest"
+                        } else if p.is_active {
+                            "Active"
+                        } else {
+                            "Open"
+                        };
+                        self.add(
+                            if p.is_active {
+                                Icon::Check
+                            } else {
+                                Icon::Folder
+                            },
+                            format!("{} ({})", p.name, p.accent_name),
+                            status,
+                            if p.is_active || p.is_guest {
+                                None
+                            } else {
+                                Some(ProfileOpenWindow(p.id.clone()))
+                            },
+                        );
+                        if !p.is_guest && !profile.private_mode {
+                            self.add(
+                                Icon::More,
+                                format!("Rename: {}", p.name),
+                                "Edit",
+                                Some(ProfileRenameStart(p.id.clone())),
+                            );
+                            self.add(
+                                Icon::Window,
+                                format!("Accent: {}", p.accent_name),
+                                "Cycle",
+                                Some(ProfileCycleAccent(p.id.clone())),
+                            );
+                            if !p.is_active && profiles_view.profiles.len() > 1 {
+                                self.add(
+                                    Icon::Trash,
+                                    format!("Delete profile: {}", p.name),
+                                    "Remove",
+                                    Some(ProfileDelete(p.id.clone())),
+                                );
+                            }
+                        }
+                        self.group();
+                    }
+                }
+                (
+                    "Profiles",
+                    if profiles_view.is_guest {
+                        "Guest session wipes all data on exit."
+                    } else if profile.private_mode {
+                        "Private mode stores nothing on disk."
+                    } else {
+                        "Isolated bookmarks, history, settings & vault"
                     },
                 )
+            }
+            Passwords => {
+                if vault_view.private_or_guest {
+                    self.add(
+                        Icon::Private,
+                        "Disabled in Private / Guest mode",
+                        "0 writes",
+                        None,
+                    );
+                    (
+                        "Passwords",
+                        "Vault never reads, prompts, or writes in Private or Guest windows.",
+                    )
+                } else {
+                    self.add(
+                        if vault_view.enabled {
+                            Icon::Check
+                        } else {
+                            Icon::Lock
+                        },
+                        "Enable Password Vault (opt-in)",
+                        enabled(vault_view.enabled),
+                        Some(TogglePasswordManager),
+                    );
+                    if let Some(ref prompt) = vault_view.pending_prompt {
+                        self.group();
+                        let verb = if prompt.is_update { "Update" } else { "Save" };
+                        self.add(
+                            Icon::Lock,
+                            format!("{verb} password for {} ({})", prompt.origin, prompt.username),
+                            "",
+                            None,
+                        );
+                        self.add(Icon::Check, "Save credential", "", Some(VaultPromptSave));
+                        self.add(
+                            Icon::Close,
+                            "Never for this site",
+                            "",
+                            Some(VaultPromptNever),
+                        );
+                        self.add(Icon::Back, "Not now", "", Some(VaultPromptDismiss));
+                    }
+                    self.group();
+                    let is_search_active = matches!(
+                        settings_input_target,
+                        crate::chrome::settings_panel::SettingsInputTarget::VaultSearch
+                    );
+                    let search_label = if is_search_active {
+                        let pre = settings_preedit.unwrap_or("");
+                        format!("Search: {settings_input_text}{pre}")
+                    } else if vault_view.search_query.is_empty() {
+                        String::from("Search saved logins...")
+                    } else {
+                        format!("Search: {}", vault_view.search_query)
+                    };
+                    self.add(
+                        Icon::Search,
+                        search_label,
+                        if is_search_active { "Typing" } else { "Filter" },
+                        Some(VaultSearchStart),
+                    );
+                    if !vault_view.search_query.is_empty() || is_search_active {
+                        self.add(Icon::Close, "Clear search", "", Some(VaultSearchClear));
+                    }
+                    self.group();
+                    if vault_view.export_warning_pending {
+                        self.add(
+                            Icon::Alert,
+                            "CSV export writes PLAINTEXT passwords!",
+                            "Warning",
+                            None,
+                        );
+                        self.add(
+                            Icon::Copy,
+                            "Confirm export plaintext CSV",
+                            "Downloads",
+                            Some(VaultExportCsvConfirm),
+                        );
+                        self.add(
+                            Icon::Back,
+                            "Cancel CSV export",
+                            "",
+                            Some(VaultExportCsvCancel),
+                        );
+                    } else {
+                        self.add(
+                            Icon::Download,
+                            "Import passwords CSV...",
+                            "HTTPS only",
+                            Some(VaultImportCsv),
+                        );
+                        self.add(
+                            Icon::Copy,
+                            "Export passwords CSV...",
+                            "Warning",
+                            Some(VaultExportCsvAsk),
+                        );
+                    }
+                    self.group();
+                    if vault_view.entries.is_empty() {
+                        self.add(
+                            Icon::Info,
+                            if vault_view.total_entries == 0 {
+                                "No saved logins yet."
+                            } else {
+                                "No matching logins."
+                            },
+                            "",
+                            None,
+                        );
+                    } else {
+                        for row in &vault_view.entries {
+                            let is_revealed = vault_view.revealed_id == Some(row.id);
+                            let hint = if is_revealed { "Hide" } else { "Reveal" };
+                            let label = if let Some(ref pw) = row.revealed_password {
+                                format!("{} | {} | {pw}", row.origin, row.username)
+                            } else {
+                                format!("{} | {} | ********", row.origin, row.username)
+                            };
+                            self.add(
+                                Icon::Lock,
+                                label,
+                                hint,
+                                Some(VaultReveal(row.id)),
+                            );
+                            self.add(
+                                Icon::Trash,
+                                format!("Delete: {} ({})", row.origin, row.username),
+                                "Delete",
+                                Some(VaultDelete(row.id)),
+                            );
+                        }
+                    }
+                    if !vault_view.never_origins.is_empty() {
+                        self.group();
+                        for origin in &vault_view.never_origins {
+                            self.add(
+                                Icon::Close,
+                                format!("Never save: {origin}"),
+                                "Remove",
+                                Some(VaultRemoveNever(origin.clone())),
+                            );
+                        }
+                    }
+                    (
+                        "Passwords",
+                        "DPAPI-encrypted per profile · HTTPS exact-origin only",
+                    )
+                }
             }
             ClearHistory => {
                 self.add(Icon::Trash, "Delete history", "", Some(ForgetHistory));
@@ -580,7 +856,7 @@ impl Panel {
     pub fn back(&self) -> Option<Page> {
         use Page::*;
         match self.page {
-            General | Appearance | Privacy | Performance | Profile => Some(Settings),
+            General | Appearance | Privacy | Performance | Profile | Passwords => Some(Settings),
             ClearHistory => Some(History),
             Menu | Context(_) | Bookmark => None,
             _ => Some(Menu),
@@ -737,6 +1013,16 @@ impl Panel {
             let hot = hover == Some(ChromeHitTarget::Row(i));
             if hot || focus {
                 c.round(q, RADIUS_SM, if focus { p.selected } else { p.hover });
+            }
+            if focus {
+                for edge in [
+                    UiRect::new(q.x, q.y, q.w, 2.),
+                    UiRect::new(q.x, q.y + q.h - 2., q.w, 2.),
+                    UiRect::new(q.x, q.y, 2., q.h),
+                    UiRect::new(q.x + q.w - 2., q.y, 2., q.h),
+                ] {
+                    c.rect(edge, p.accent);
+                }
             }
             let color = if row.action.is_none() {
                 p.muted

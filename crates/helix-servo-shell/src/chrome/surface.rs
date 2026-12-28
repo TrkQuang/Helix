@@ -2,6 +2,99 @@
 use super::{design::*, *};
 use ChromeHitTarget as Hit;
 
+/// Top-level keyboard focus regions cycled with `F6` / `Shift+F6`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FocusZone {
+    /// Tab strip (`Tab`, `TabClose`, `NewTab`, overflow arrows).
+    TabStrip,
+    /// Navigation toolbar and Omnibox (`Back`, `Forward`, `Reload`, `AddressBar`, `ZoomBadge`, `Bookmark`, `Shields`, `Menu`).
+    AddressBar,
+    /// Optional bookmarks bar (`Ctrl+Shift+B`); skipped when closed.
+    BookmarksBar,
+    /// Optional collapsible sidebar (`Ctrl+Shift+E`); skipped when closed.
+    Sidebar,
+    /// Active web document content viewport.
+    #[default]
+    WebContent,
+    /// Optional docked Developer Tools drawer (`F12`); skipped when closed.
+    DevTools,
+}
+
+impl FocusZone {
+    /// All focus zones in canonical `F6` cycle order.
+    pub const ALL: [Self; 6] = [
+        Self::TabStrip,
+        Self::AddressBar,
+        Self::BookmarksBar,
+        Self::Sidebar,
+        Self::WebContent,
+        Self::DevTools,
+    ];
+
+    /// Human-readable name announced to screen readers / UIA.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::TabStrip => "Tab Strip",
+            Self::AddressBar => "Address Bar",
+            Self::BookmarksBar => "Bookmarks Bar",
+            Self::Sidebar => "Sidebar",
+            Self::WebContent => "Web Content",
+            Self::DevTools => "Developer Tools",
+        }
+    }
+
+    /// Returns whether this zone is currently open/visible and eligible for `F6` traversal.
+    pub const fn is_available(
+        self,
+        bookmarks_open: bool,
+        sidebar_open: bool,
+        devtools_open: bool,
+    ) -> bool {
+        match self {
+            Self::BookmarksBar => bookmarks_open,
+            Self::Sidebar => sidebar_open,
+            Self::DevTools => devtools_open,
+            Self::TabStrip | Self::AddressBar | Self::WebContent => true,
+        }
+    }
+
+    /// Advances to the next (or previous) available zone, wrapping cleanly and skipping closed zones.
+    #[must_use]
+    pub fn step(
+        self,
+        forward: bool,
+        bookmarks_open: bool,
+        sidebar_open: bool,
+        devtools_open: bool,
+    ) -> Self {
+        let len = Self::ALL.len();
+        let start = Self::ALL.iter().position(|&z| z == self).unwrap_or(0);
+        for offset in 1..=len {
+            let idx = if forward {
+                (start + offset) % len
+            } else {
+                (start + len - offset) % len
+            };
+            let cand = Self::ALL[idx];
+            if cand.is_available(bookmarks_open, sidebar_open, devtools_open) {
+                return cand;
+            }
+        }
+        Self::WebContent
+    }
+}
+
+/// Maps a Chrome hit target to its owning [`FocusZone`].
+fn zone_of_hit(hit: Hit) -> FocusZone {
+    match hit {
+        Hit::Tab(_) | Hit::TabClose(_) | Hit::NewTab | Hit::TabPrev | Hit::TabNext => {
+            FocusZone::TabStrip
+        }
+        Hit::Saved(_) => FocusZone::BookmarksBar,
+        _ => FocusZone::AddressBar,
+    }
+}
+
 impl BrowserChromeState {
     pub(super) fn shelf_rects(&self, w: f32) -> impl Iterator<Item = UiRect> + '_ {
         self.shelf
@@ -209,6 +302,9 @@ impl BrowserChromeState {
     }
     pub(crate) fn move_focus(&mut self, forward: bool, w: f32, h: f32) {
         let items = self.controls(w, h);
+        if items.is_empty() {
+            return;
+        }
         let n = items.len();
         let active = if self.address_focused {
             Some(Hit::AddressBar)
@@ -224,12 +320,102 @@ impl BrowserChromeState {
             (idx.unwrap_or(0) + n - 1) % n
         };
         self.keyboard_focus = Some(items[next].0);
+        self.focus_zone = zone_of_hit(items[next].0);
     }
+
+    /// Moves keyboard focus with `Tab` / `Shift+Tab` inside the active [`FocusZone`].
+    /// Falls back to full control list when the zone contains no discrete Chrome controls.
+    pub(crate) fn move_focus_in_zone(&mut self, forward: bool, w: f32, h: f32) {
+        let target_zone = self.focus_zone;
+        let zone_items: Vec<(Hit, UiRect)> = self
+            .controls(w, h)
+            .into_iter()
+            .filter(|(hit, _)| zone_of_hit(*hit) == target_zone)
+            .collect();
+        if zone_items.is_empty() {
+            self.move_focus(forward, w, h);
+            return;
+        }
+        let n = zone_items.len();
+        let active = if self.address_focused {
+            Some(Hit::AddressBar)
+        } else {
+            self.keyboard_focus
+        };
+        let idx = zone_items.iter().position(|(hit, _)| Some(*hit) == active);
+        let next = if forward {
+            idx.map_or(0, |i| (i + 1) % n)
+        } else {
+            (idx.unwrap_or(0) + n - 1) % n
+        };
+        let chosen = zone_items[next].0;
+        self.dismiss_suggestions();
+        if chosen == Hit::AddressBar {
+            self.focus_address_bar();
+        } else {
+            self.address_focused = false;
+            self.keyboard_focus = Some(chosen);
+        }
+    }
+
+    /// Cycles [`FocusZone`] with `F6` / `Shift+F6`, skipping closed zones, and sets initial focus.
+    pub fn cycle_focus_zone(&mut self, forward: bool, devtools_open: bool, w: f32, h: f32) -> FocusZone {
+        let next = self.focus_zone.step(
+            forward,
+            self.show_bookmarks_bar,
+            self.sidebar.open,
+            devtools_open,
+        );
+        self.focus_zone = next;
+        self.dismiss_suggestions();
+        self.settings_input_focused = false;
+        match next {
+            FocusZone::AddressBar => {
+                self.focus_address_bar();
+            }
+            FocusZone::TabStrip => {
+                self.address_focused = false;
+                let items = self.controls(w, h);
+                self.keyboard_focus = items
+                    .into_iter()
+                    .find(|(hit, _)| zone_of_hit(*hit) == FocusZone::TabStrip)
+                    .map(|(hit, _)| hit);
+            }
+            FocusZone::BookmarksBar => {
+                self.address_focused = false;
+                let items = self.controls(w, h);
+                self.keyboard_focus = items
+                    .into_iter()
+                    .find(|(hit, _)| zone_of_hit(*hit) == FocusZone::BookmarksBar)
+                    .map(|(hit, _)| hit);
+            }
+            FocusZone::Sidebar | FocusZone::WebContent | FocusZone::DevTools => {
+                self.address_focused = false;
+                self.keyboard_focus = None;
+            }
+        }
+        next
+    }
+
     fn focused_rect(&self, w: f32, h: f32) -> Option<UiRect> {
         let focus = self.keyboard_focus?;
         self.controls(w, h)
             .into_iter()
             .find_map(|(hit, r)| (hit == focus).then_some(r))
+    }
+
+    /// Public helper exposing the active 2px focus ring rectangle (if a Chrome control is focused).
+    pub fn focus_ring_rect(&self, w: f32, h: f32) -> Option<UiRect> {
+        if let Some(r) = self.focused_rect(w, h) {
+            return Some(r);
+        }
+        if self.address_focused {
+            return Some(self.layout_for_viewport(w, h).address_bar);
+        }
+        if self.focus_zone == FocusZone::Sidebar && self.sidebar.open && !self.is_fullscreen {
+            return Some(self.sidebar.bounds(w, h, self.height));
+        }
+        None
     }
     pub(crate) fn activate_focus(&mut self, w: f32, h: f32) -> Option<ChromeAction> {
         let r = self.focused_rect(w, h)?;
@@ -484,6 +670,17 @@ impl BrowserChromeState {
                 self.height,
                 self.shields_panel.session_blocked_count,
             );
+            if self.focus_zone == FocusZone::Sidebar {
+                let sb = self.sidebar.bounds(w, h, self.height);
+                for edge in [
+                    UiRect::new(sb.x, sb.y, sb.w, 2.),
+                    UiRect::new(sb.x, sb.y + sb.h - 2., sb.w, 2.),
+                    UiRect::new(sb.x, sb.y, 2., sb.h),
+                    UiRect::new(sb.x + sb.w - 2., sb.y, 2., sb.h),
+                ] {
+                    c.rect(edge, p.accent);
+                }
+            }
         }
         if let Some(ref url) = self.hover_url {
             if !url.is_empty() && !self.is_new_tab {

@@ -68,7 +68,9 @@ pub(crate) const DARK: Palette = Palette {
     border: rgb(0x413f50),
     text: rgb(0xf6f5fb),
     secondary: rgb(0xc1bfce),
-    muted: rgb(0x908da1),
+    // Tuned from 0x908da1 -> 0xa6a3b7 so muted text passes WCAG AA (>= 4.69:1)
+    // across every dark background including elevated, hover, and selected.
+    muted: rgb(0xa6a3b7),
     accent: rgb(0xb194ff),
     hover: rgb(0x383643),
     selected: rgb(0x40315f),
@@ -1055,6 +1057,194 @@ fn icon_mask(icon: Icon, n: u32) -> Option<Mask> {
     Some(alpha)
 }
 
+/// Relative luminance of an opaque sRGB color per WCAG 2.1 (`0.0..=1.0`).
+pub fn relative_luminance(c: Color) -> f32 {
+    0.2126_f32 * srgb_to_linear(c.r)
+        + 0.7152_f32 * srgb_to_linear(c.g)
+        + 0.0722_f32 * srgb_to_linear(c.b)
+}
+
+/// WCAG 2.1 contrast ratio between two opaque sRGB colors (`1.0..=21.0`).
+pub fn contrast_ratio(a: Color, b: Color) -> f32 {
+    let la = relative_luminance(a) + 0.05;
+    let lb = relative_luminance(b) + 0.05;
+    la.max(lb) / la.min(lb)
+}
+
+/// Named foreground/background pair evaluated for WCAG AA compliance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContrastPair {
+    /// Human-readable label (`"DARK text/bar"`, `"LIGHT focus_ring/selected"`, etc.).
+    pub name: &'static str,
+    /// Foreground or focus-ring color.
+    pub fg: Color,
+    /// Background color.
+    pub bg: Color,
+    /// `true` for normal text (`>= 4.5:1`), `false` for UI/focus indicator (`>= 3.0:1`).
+    pub is_text: bool,
+}
+
+/// Returns every Dark and Light theme text and focus-ring pair for exhaustive WCAG AA auditing.
+pub fn wcag_audit_pairs() -> Vec<ContrastPair> {
+    let mut pairs = Vec::with_capacity(112);
+    for (theme_name, p) in [("DARK", DARK), ("LIGHT", LIGHT)] {
+        let bgs = [
+            ("bg", p.bg),
+            ("surface", p.surface),
+            ("elevated", p.elevated),
+            ("bar", p.bar),
+            ("field", p.field),
+            ("hover", p.hover),
+            ("selected", p.selected),
+        ];
+        let fgs = [
+            ("text", p.text),
+            ("secondary", p.secondary),
+            ("muted", p.muted),
+            ("accent", p.accent),
+            ("error", p.error),
+            ("success", p.success),
+            ("warning", p.warning),
+        ];
+        for (fg_name, fg) in fgs {
+            for (bg_name, bg) in bgs {
+                let name = match (theme_name, fg_name, bg_name) {
+                    ("DARK", "text", "bg") => "DARK text/bg",
+                    ("DARK", "text", "surface") => "DARK text/surface",
+                    ("DARK", "text", "elevated") => "DARK text/elevated",
+                    ("DARK", "text", "bar") => "DARK text/bar",
+                    ("DARK", "text", "field") => "DARK text/field",
+                    ("DARK", "text", "hover") => "DARK text/hover",
+                    ("DARK", "text", "selected") => "DARK text/selected",
+                    ("DARK", "secondary", "bg") => "DARK secondary/bg",
+                    ("DARK", "secondary", "surface") => "DARK secondary/surface",
+                    ("DARK", "secondary", "elevated") => "DARK secondary/elevated",
+                    ("DARK", "secondary", "bar") => "DARK secondary/bar",
+                    ("DARK", "secondary", "field") => "DARK secondary/field",
+                    ("DARK", "secondary", "hover") => "DARK secondary/hover",
+                    ("DARK", "secondary", "selected") => "DARK secondary/selected",
+                    ("DARK", "muted", "bg") => "DARK muted/bg",
+                    ("DARK", "muted", "surface") => "DARK muted/surface",
+                    ("DARK", "muted", "elevated") => "DARK muted/elevated",
+                    ("DARK", "muted", "bar") => "DARK muted/bar",
+                    ("DARK", "muted", "field") => "DARK muted/field",
+                    ("DARK", "muted", "hover") => "DARK muted/hover",
+                    ("DARK", "muted", "selected") => "DARK muted/selected",
+                    ("DARK", "accent", "bg") => "DARK accent/bg",
+                    ("DARK", "accent", "surface") => "DARK accent/surface",
+                    ("DARK", "accent", "elevated") => "DARK accent/elevated",
+                    ("DARK", "accent", "bar") => "DARK accent/bar",
+                    ("DARK", "accent", "field") => "DARK accent/field",
+                    ("DARK", "accent", "hover") => "DARK accent/hover",
+                    ("DARK", "accent", "selected") => "DARK accent/selected",
+                    ("DARK", "error", "bg") => "DARK error/bg",
+                    ("DARK", "error", "surface") => "DARK error/surface",
+                    ("DARK", "error", "elevated") => "DARK error/elevated",
+                    ("DARK", "error", "bar") => "DARK error/bar",
+                    ("DARK", "error", "field") => "DARK error/field",
+                    ("DARK", "error", "hover") => "DARK error/hover",
+                    ("DARK", "error", "selected") => "DARK error/selected",
+                    ("DARK", "success", "bg") => "DARK success/bg",
+                    ("DARK", "success", "surface") => "DARK success/surface",
+                    ("DARK", "success", "elevated") => "DARK success/elevated",
+                    ("DARK", "success", "bar") => "DARK success/bar",
+                    ("DARK", "success", "field") => "DARK success/field",
+                    ("DARK", "success", "hover") => "DARK success/hover",
+                    ("DARK", "success", "selected") => "DARK success/selected",
+                    ("DARK", "warning", "bg") => "DARK warning/bg",
+                    ("DARK", "warning", "surface") => "DARK warning/surface",
+                    ("DARK", "warning", "elevated") => "DARK warning/elevated",
+                    ("DARK", "warning", "bar") => "DARK warning/bar",
+                    ("DARK", "warning", "field") => "DARK warning/field",
+                    ("DARK", "warning", "hover") => "DARK warning/hover",
+                    ("DARK", "warning", "selected") => "DARK warning/selected",
+                    ("LIGHT", "text", "bg") => "LIGHT text/bg",
+                    ("LIGHT", "text", "surface") => "LIGHT text/surface",
+                    ("LIGHT", "text", "elevated") => "LIGHT text/elevated",
+                    ("LIGHT", "text", "bar") => "LIGHT text/bar",
+                    ("LIGHT", "text", "field") => "LIGHT text/field",
+                    ("LIGHT", "text", "hover") => "LIGHT text/hover",
+                    ("LIGHT", "text", "selected") => "LIGHT text/selected",
+                    ("LIGHT", "secondary", "bg") => "LIGHT secondary/bg",
+                    ("LIGHT", "secondary", "surface") => "LIGHT secondary/surface",
+                    ("LIGHT", "secondary", "elevated") => "LIGHT secondary/elevated",
+                    ("LIGHT", "secondary", "bar") => "LIGHT secondary/bar",
+                    ("LIGHT", "secondary", "field") => "LIGHT secondary/field",
+                    ("LIGHT", "secondary", "hover") => "LIGHT secondary/hover",
+                    ("LIGHT", "secondary", "selected") => "LIGHT secondary/selected",
+                    ("LIGHT", "muted", "bg") => "LIGHT muted/bg",
+                    ("LIGHT", "muted", "surface") => "LIGHT muted/surface",
+                    ("LIGHT", "muted", "elevated") => "LIGHT muted/elevated",
+                    ("LIGHT", "muted", "bar") => "LIGHT muted/bar",
+                    ("LIGHT", "muted", "field") => "LIGHT muted/field",
+                    ("LIGHT", "muted", "hover") => "LIGHT muted/hover",
+                    ("LIGHT", "muted", "selected") => "LIGHT muted/selected",
+                    ("LIGHT", "accent", "bg") => "LIGHT accent/bg",
+                    ("LIGHT", "accent", "surface") => "LIGHT accent/surface",
+                    ("LIGHT", "accent", "elevated") => "LIGHT accent/elevated",
+                    ("LIGHT", "accent", "bar") => "LIGHT accent/bar",
+                    ("LIGHT", "accent", "field") => "LIGHT accent/field",
+                    ("LIGHT", "accent", "hover") => "LIGHT accent/hover",
+                    ("LIGHT", "accent", "selected") => "LIGHT accent/selected",
+                    ("LIGHT", "error", "bg") => "LIGHT error/bg",
+                    ("LIGHT", "error", "surface") => "LIGHT error/surface",
+                    ("LIGHT", "error", "elevated") => "LIGHT error/elevated",
+                    ("LIGHT", "error", "bar") => "LIGHT error/bar",
+                    ("LIGHT", "error", "field") => "LIGHT error/field",
+                    ("LIGHT", "error", "hover") => "LIGHT error/hover",
+                    ("LIGHT", "error", "selected") => "LIGHT error/selected",
+                    ("LIGHT", "success", "bg") => "LIGHT success/bg",
+                    ("LIGHT", "success", "surface") => "LIGHT success/surface",
+                    ("LIGHT", "success", "elevated") => "LIGHT success/elevated",
+                    ("LIGHT", "success", "bar") => "LIGHT success/bar",
+                    ("LIGHT", "success", "field") => "LIGHT success/field",
+                    ("LIGHT", "success", "hover") => "LIGHT success/hover",
+                    ("LIGHT", "success", "selected") => "LIGHT success/selected",
+                    ("LIGHT", "warning", "bg") => "LIGHT warning/bg",
+                    ("LIGHT", "warning", "surface") => "LIGHT warning/surface",
+                    ("LIGHT", "warning", "elevated") => "LIGHT warning/elevated",
+                    ("LIGHT", "warning", "bar") => "LIGHT warning/bar",
+                    ("LIGHT", "warning", "field") => "LIGHT warning/field",
+                    ("LIGHT", "warning", "hover") => "LIGHT warning/hover",
+                    _ => "LIGHT warning/selected",
+                };
+                pairs.push(ContrastPair {
+                    name,
+                    fg,
+                    bg,
+                    is_text: true,
+                });
+            }
+        }
+        // Focus ring uses `p.accent` (2px stroke) and must satisfy >= 3.0:1 on every surface.
+        for (bg_name, bg) in bgs {
+            let name = match (theme_name, bg_name) {
+                ("DARK", "bg") => "DARK focus_ring/bg",
+                ("DARK", "surface") => "DARK focus_ring/surface",
+                ("DARK", "elevated") => "DARK focus_ring/elevated",
+                ("DARK", "bar") => "DARK focus_ring/bar",
+                ("DARK", "field") => "DARK focus_ring/field",
+                ("DARK", "hover") => "DARK focus_ring/hover",
+                ("DARK", "selected") => "DARK focus_ring/selected",
+                ("LIGHT", "bg") => "LIGHT focus_ring/bg",
+                ("LIGHT", "surface") => "LIGHT focus_ring/surface",
+                ("LIGHT", "elevated") => "LIGHT focus_ring/elevated",
+                ("LIGHT", "bar") => "LIGHT focus_ring/bar",
+                ("LIGHT", "field") => "LIGHT focus_ring/field",
+                ("LIGHT", "hover") => "LIGHT focus_ring/hover",
+                _ => "LIGHT focus_ring/selected",
+            };
+            pairs.push(ContrastPair {
+                name,
+                fg: p.accent,
+                bg,
+                is_text: false,
+            });
+        }
+    }
+    pairs
+}
+
 /// Renders a sample text run onto the theme's bar surface (`LIGHT.bar` or `DARK.bar`) for
 /// typography verification at arbitrary DPI scales.
 pub fn render_text_sample_rgba(
@@ -1097,32 +1287,16 @@ mod tests {
 
     #[test]
     fn chrome_foreground_contrast() {
-        fn luminance(c: Color) -> f32 {
-            let linear = |n: u8| {
-                let v = f32::from(n) / 255.0;
-                if v <= 0.04045 {
-                    v / 12.92
-                } else {
-                    ((v + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            linear(c.r) * 0.2126 + linear(c.g) * 0.7152 + linear(c.b) * 0.0722
-        }
-        for p in [DARK, LIGHT] {
-            for (fg, bg) in [
-                (p.text, p.bar),
-                (p.secondary, p.bar),
-                (p.muted, p.bar),
-                (p.accent, p.bar),
-                (p.accent, p.selected),
-                (p.text, p.elevated),
-                (p.secondary, p.field),
-                (p.text, p.hover),
-            ] {
-                let a = luminance(fg) + 0.05;
-                let b = luminance(bg) + 0.05;
-                assert!(a.max(b) / a.min(b) >= 4.5, "{fg:?} over {bg:?}");
-            }
+        for pair in wcag_audit_pairs() {
+            let ratio = contrast_ratio(pair.fg, pair.bg);
+            let min = if pair.is_text { 4.5 } else { 3.0 };
+            assert!(
+                ratio >= min,
+                "WCAG AA fail {}: {ratio:.2}:1 < {min:.1}:1 ({:?} over {:?})",
+                pair.name,
+                pair.fg,
+                pair.bg
+            );
         }
     }
 

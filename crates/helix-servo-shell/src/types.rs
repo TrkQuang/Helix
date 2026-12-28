@@ -76,6 +76,12 @@ pub struct ServoShellConfig {
     pub trace_resources: bool,
     /// Enable private browsing storage/cookie isolation for this session.
     pub private_browsing: bool,
+    /// Launch an ephemeral Guest profile session (`--guest`; implies `private_browsing`).
+    pub guest_mode: bool,
+    /// Optional explicit multi-profile identifier (`--profile <id>`).
+    pub profile_id: Option<String>,
+    /// Opt-in encrypted Password Vault enabled flag (default `false`).
+    pub password_manager_enabled: bool,
     /// Optional explicit profile directory (`--user-data-dir <dir>`).
     ///
     /// When `None`, the shell resolves the OS default (`%LOCALAPPDATA%\HelixBrowser\Default`
@@ -114,6 +120,9 @@ impl Default for ServoShellConfig {
             verbose: false,
             trace_resources: false,
             private_browsing: false,
+            guest_mode: false,
+            profile_id: None,
+            password_manager_enabled: false,
             user_data_dir: None,
             new_window: false,
             shields_enabled: true,
@@ -727,7 +736,7 @@ pub fn format_help_text() -> String {
     format!(
         "{}\n\
          Usage: helix-servo [url] [--tab <url>]... [--new-tab [url]]... [--new-window]\n\
-         \x20      [--user-data-dir <dir>] [--private] [--headless] [--cpu-render]\n\
+         \x20      [--user-data-dir <dir>] [--profile <id>] [--guest] [--private] [--headless] [--cpu-render]\n\
          \x20      [--multiprocess|-M] [--no-sandbox-dev-only] [--width|-w W] [--height H]\n\
          \x20      [--auto-close-ms MS] [--timeout-ms MS] [--screenshot|-o <file.png>]\n\
          \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]\n\
@@ -794,9 +803,20 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
 
     let mut cfg = ServoShellConfig::default();
     let mut tabs: Vec<String> = Vec::new();
+    let mut end_of_flags = false;
     let mut i = 0_usize;
     while i < args.len() {
         let arg = args[i].as_str();
+        if end_of_flags {
+            tabs.push(arg.to_owned());
+            i += 1;
+            continue;
+        }
+        if arg == "--" {
+            end_of_flags = true;
+            i += 1;
+            continue;
+        }
         if let Some(dir) = arg.strip_prefix("--user-data-dir=") {
             if dir.trim().is_empty() {
                 return Err(String::from("Empty value for --user-data-dir"));
@@ -818,6 +838,14 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
                 return Err(String::from("Empty value for --shields-allow"));
             }
             cfg.shields_allow_hosts.push(host.to_owned());
+            i += 1;
+            continue;
+        }
+        if let Some(pid) = arg.strip_prefix("--profile=") {
+            if pid.trim().is_empty() {
+                return Err(String::from("Empty value for --profile"));
+            }
+            cfg.profile_id = Some(pid.trim().to_owned());
             i += 1;
             continue;
         }
@@ -849,6 +877,17 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
             }
             "--cpu-render" => cfg.rendering_mode = RenderingMode::CpuSoftware,
             "--private" => cfg.private_browsing = true,
+            "--guest" => {
+                cfg.guest_mode = true;
+                cfg.private_browsing = true;
+            }
+            "--profile" => {
+                let v = next_flag_value(args, &mut i, "--profile")?;
+                if v.trim().is_empty() {
+                    return Err(String::from("Empty value for --profile"));
+                }
+                cfg.profile_id = Some(v.trim().to_owned());
+            }
             "--disable-shields" => cfg.shields_enabled = false,
             "--shields-list" => {
                 let v = next_flag_value(args, &mut i, "--shields-list")?;

@@ -16,6 +16,110 @@ const PAD_V: f32 = 6.0;
 const EDGE_MARGIN: f32 = 6.0;
 const SELECT_MAX_VISIBLE: usize = 12;
 
+/// Maximum displayed character count for an origin inside [`SimpleDialogState`].
+pub const MAX_DIALOG_ORIGIN_CHARS: usize = 80;
+
+const fn is_spoofing_bidi_or_zw(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
+/// Returns `true` only for safe web URLs (`http://` / `https://` with host and no control/bidi chars).
+///
+/// Rejects `javascript:`, `vbscript:`, `file:`, `ms-msdt:`, `data:text/html`, `data:image/svg+xml`,
+/// `search-ms:`, CLI-flag smuggling (`--...`), and control/bidi spoofing characters.
+pub fn is_safe_context_menu_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || is_spoofing_bidi_or_zw(c))
+    {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(trimmed) else {
+        return false;
+    };
+    matches!(parsed.scheme(), "http" | "https") && parsed.has_host()
+}
+
+/// Sanitizes an origin label for [`SimpleDialogState`] against RTL/bidi spoofing, control chars,
+/// and deceptive prefix truncation of overly long hostnames (preserves scheme + tail/eTLD+1).
+pub fn sanitize_dialog_origin(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|&c| !c.is_control() && !is_spoofing_bidi_or_zw(c))
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return String::from("this page");
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() <= MAX_DIALOG_ORIGIN_CHARS {
+        return trimmed.to_owned();
+    }
+    let scheme_prefix = if trimmed.starts_with("https://") {
+        "https://"
+    } else if trimmed.starts_with("http://") {
+        "http://"
+    } else {
+        ""
+    };
+    let prefix_len = scheme_prefix.len();
+    let keep_tail = MAX_DIALOG_ORIGIN_CHARS.saturating_sub(prefix_len + 1);
+    let tail_start = chars.len().saturating_sub(keep_tail);
+    let mut out = String::with_capacity(MAX_DIALOG_ORIGIN_CHARS * 4);
+    out.push_str(scheme_prefix);
+    out.push('…');
+    for ch in &chars[tail_start..] {
+        out.push(*ch);
+    }
+    out
+}
+
+/// Sanitizes dialog message or prompt default text against bidi overrides and control characters.
+pub fn sanitize_dialog_text(raw: &str, max_chars: usize, allow_newline: bool) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_chars));
+    let mut count = 0_usize;
+    let mut prev_cr = false;
+    for ch in raw.chars() {
+        if count >= max_chars {
+            break;
+        }
+        if is_spoofing_bidi_or_zw(ch) {
+            continue;
+        }
+        if ch == '\r' {
+            if allow_newline {
+                out.push('\n');
+                count += 1;
+            }
+            prev_cr = true;
+            continue;
+        }
+        if ch == '\n' {
+            if prev_cr {
+                prev_cr = false;
+                continue;
+            }
+            if allow_newline {
+                out.push('\n');
+                count += 1;
+            }
+            continue;
+        }
+        prev_cr = false;
+        if ch.is_control() {
+            continue;
+        }
+        out.push(ch);
+        count += 1;
+    }
+    out
+}
+
 /// Describes which UI surface opened a context menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ContextMenuKind {
@@ -382,7 +486,7 @@ fn build_menu_items(kind: &ContextMenuKind, search_engine_name: &str) -> Vec<Con
             can_go_forward,
         } => {
             if *is_link {
-                if let Some(url) = link_url.clone() {
+                if let Some(url) = link_url.clone().filter(|u| is_safe_context_menu_url(u)) {
                     push_item(
                         &mut items,
                         "Open link in new tab",
@@ -410,7 +514,7 @@ fn build_menu_items(kind: &ContextMenuKind, search_engine_name: &str) -> Vec<Con
                 }
             }
             if *is_image {
-                if let Some(url) = image_url.clone() {
+                if let Some(url) = image_url.clone().filter(|u| is_safe_context_menu_url(u)) {
                     let sep = !items.is_empty();
                     push_item(
                         &mut items,
@@ -874,7 +978,7 @@ pub struct SimpleDialogState {
 }
 
 impl SimpleDialogState {
-    /// Opens an origin-pinned simple dialog.
+    /// Opens an origin-pinned simple dialog with bidi/control/truncation anti-spoofing sanitization.
     pub fn show(
         &mut self,
         kind: SimpleDialogKind,
@@ -884,9 +988,9 @@ impl SimpleDialogState {
     ) {
         self.open = true;
         self.kind = Some(kind);
-        self.origin = origin.chars().take(120).collect();
-        self.message = message.chars().take(600).collect();
-        self.input = default_input.chars().take(500).collect();
+        self.origin = sanitize_dialog_origin(origin);
+        self.message = sanitize_dialog_text(message, 600, true);
+        self.input = sanitize_dialog_text(default_input, 500, false);
     }
 
     /// Closes the dialog.

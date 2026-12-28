@@ -18,8 +18,8 @@ pub mod sidebar;
 #[cfg(feature = "servo-engine")]
 pub(crate) use design::TOOLTIP_DELAY_MS;
 pub use design::{
-    blend_srgb_gamma, is_combining_mark, linear_to_srgb, render_text_sample_rgba, snap_baseline_px,
-    srgb_to_linear,
+    blend_srgb_gamma, contrast_ratio, is_combining_mark, linear_to_srgb, relative_luminance,
+    render_text_sample_rgba, snap_baseline_px, srgb_to_linear, wcag_audit_pairs, ContrastPair,
 };
 mod nav;
 pub(crate) mod panels;
@@ -29,6 +29,7 @@ mod strip;
 mod surface;
 use panels::Panel;
 pub use panels::{Command, Page};
+pub use surface::FocusZone;
 
 const HELIX_ICON_64_PNG: &[u8] = include_bytes!("../../../assets/logo/helix-icon-64.png");
 const HELIX_ICON_128_PNG: &[u8] = include_bytes!("../../../assets/logo/helix-icon-128.png");
@@ -555,6 +556,22 @@ pub struct BrowserChromeState {
     pub pressed: Option<ChromeHitTarget>,
     /// Keyboard navigation target.
     pub keyboard_focus: Option<ChromeHitTarget>,
+    /// Active top-level `F6` / `Shift+F6` keyboard focus zone.
+    pub focus_zone: FocusZone,
+    /// True when a Settings panel text input currently owns IME/keyboard focus.
+    pub settings_input_focused: bool,
+    /// Active inline IME preedit string for the focused Settings text input.
+    pub settings_preedit: Option<String>,
+    /// Optional UTF-8 `(start, end)` highlight range within `settings_preedit`.
+    pub settings_preedit_cursor: Option<(usize, usize)>,
+    /// Active Settings panel text field target (`VaultSearch`, `ProfileRename`, or `None`).
+    pub settings_input_target: settings_panel::SettingsInputTarget,
+    /// Canonical editable text for the active Settings panel text input.
+    pub settings_input_text: String,
+    /// Snapshot synced from `ProfileRegistry` / `GuestProfileSession` for `Page::Profile`.
+    pub profiles_view: settings_panel::ProfilesPanelView,
+    /// Snapshot synced from `PasswordVault` for `Page::Passwords`.
+    pub vault_view: settings_panel::PasswordVaultPanelView,
     pub(crate) editor: nav::Editor,
     pub(crate) panel: Panel,
     pub(crate) shelf: Vec<(String, String)>,
@@ -656,6 +673,14 @@ impl BrowserChromeState {
             navigation_error: false,
             pressed: None,
             keyboard_focus: None,
+            focus_zone: FocusZone::WebContent,
+            settings_input_focused: false,
+            settings_preedit: None,
+            settings_preedit_cursor: None,
+            settings_input_target: settings_panel::SettingsInputTarget::None,
+            settings_input_text: String::new(),
+            profiles_view: settings_panel::ProfilesPanelView::default(),
+            vault_view: settings_panel::PasswordVaultPanelView::default(),
             editor: nav::Editor::default(),
             panel: Panel::default(),
             shelf: vec![],

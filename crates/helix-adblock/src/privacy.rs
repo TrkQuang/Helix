@@ -209,15 +209,24 @@ pub fn strip_tracking_parameters(raw_url: &str) -> Option<String> {
 }
 
 /// Loads user-authored custom filter rules from disk (bounded to [`MAX_CUSTOM_RULES_BYTES`]).
+///
+/// Uses a bounded `Read::take` rather than relying solely on `metadata().len()` to avoid
+/// TOCTOU growth between stat and read.
 pub fn load_custom_rules_file(path: &Path) -> String {
-    let Ok(meta) = std::fs::metadata(path) else {
+    use std::io::Read as _;
+
+    let Ok(file) = std::fs::File::open(path) else {
         return String::new();
     };
     let max_u64 = u64::try_from(MAX_CUSTOM_RULES_BYTES).unwrap_or(u64::MAX);
-    if meta.len() > max_u64 {
+    let mut buf = Vec::new();
+    if file.take(max_u64.saturating_add(1)).read_to_end(&mut buf).is_err() {
         return String::new();
     }
-    std::fs::read_to_string(path).unwrap_or_default()
+    if buf.len() > MAX_CUSTOM_RULES_BYTES {
+        return String::new();
+    }
+    String::from_utf8(buf).unwrap_or_default()
 }
 
 /// Saves user-authored custom filter rules atomically unless `private_mode` is `true`.

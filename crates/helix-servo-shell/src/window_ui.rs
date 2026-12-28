@@ -55,7 +55,11 @@ impl HelixServoWindowApp {
         self.chrome.overlay = ActiveOverlay::None;
         self.chrome.address_focused = false;
         self.chrome.address_selected_all = false;
+        self.chrome.settings_input_focused = false;
+        self.chrome.settings_preedit = None;
+        self.chrome.settings_preedit_cursor = None;
         self.chrome.keyboard_focus = None;
+        self.chrome.focus_zone = crate::chrome::FocusZone::WebContent;
         self.chrome.tooltip = false;
         self.chrome.hovered = None;
         self.focus = FocusTarget::WebContent;
@@ -74,16 +78,23 @@ impl HelixServoWindowApp {
         self.reset_focus();
         self.focus = FocusTarget::BrowserChrome;
         self.chrome.overlay = ActiveOverlay::MainMenu;
+        self.sync_profiles_and_vault_views();
         if let Some(sh) = &self.shell {
             sh.set_content_focused(false);
-            self.chrome.panel.build(
+            self.chrome.panel.build_with_views(
                 page,
                 &self.profile,
                 &self.chrome.tabs,
                 self.chrome.active_tab,
                 sh.tabs.closed_tab_count() > 0,
+                &self.chrome.profiles_view,
+                &self.chrome.vault_view,
+                &self.chrome.settings_input_target,
+                &self.chrome.settings_input_text,
+                self.chrome.settings_preedit.as_deref(),
             );
         }
+        self.sync_a11y_tree_and_notify(EVENT_OBJECT_STATECHANGE, 0);
     }
     pub(super) fn command(&mut self, ev: &ActiveEventLoop, cmd: Command) {
         use Command::*;
@@ -334,6 +345,285 @@ impl HelixServoWindowApp {
                 self.chrome.sidebar.sync_from_profile(&self.profile);
                 self.redraw();
             }
+            ProfileCreate => {
+                if let Some(ref mut reg) = self.profile_registry {
+                    let next_num = reg.list().len() + 1;
+                    let id = format!("profile-{next_num}");
+                    let name = format!("Profile {next_num}");
+                    let accents = ProfileAccent::all();
+                    let accent = accents[(next_num - 1) % accents.len()];
+                    let avatar = next_num.to_string();
+                    match reg.create_profile(&id, &name, accent, &avatar) {
+                        Ok(_) => {
+                            self.chrome.status_message = Some(format!("Created profile '{name}'"));
+                        }
+                        Err(err) => {
+                            self.chrome.status_message =
+                                Some(format!("Profile create failed: {err}"));
+                        }
+                    }
+                }
+                self.show_page(Page::Profile);
+            }
+            ProfileOpenWindow(id) => {
+                if validate_profile_id(&id).is_ok() {
+                    if let Ok(exe) = std::env::current_exe() {
+                        let mut child = std::process::Command::new(exe);
+                        child.arg("--new-window").arg("--profile").arg(&id);
+                        if let Some(ref dir) = self.config.user_data_dir {
+                            child.arg("--user-data-dir").arg(dir);
+                        }
+                        if let Err(err) = child.spawn() {
+                            self.chrome.status_message =
+                                Some(format!("Open profile failed: {err}"));
+                        }
+                    }
+                }
+            }
+            ProfileRenameStart(id) => {
+                let current_name = self
+                    .profile_registry
+                    .as_ref()
+                    .and_then(|r| r.get(&id))
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default();
+                self.chrome.settings_input_target =
+                    crate::chrome::settings_panel::SettingsInputTarget::ProfileRename(id);
+                self.chrome.settings_input_text = current_name;
+                self.chrome.settings_input_focused = true;
+                self.chrome.settings_preedit = None;
+                self.show_page(Page::Profile);
+                self.sync_ime_focus();
+            }
+            ProfileCycleAccent(id) => {
+                if let Some(ref mut reg) = self.profile_registry {
+                    if let Some(cur) = reg.get(&id).map(|p| p.accent) {
+                        let all = ProfileAccent::all();
+                        let idx = all.iter().position(|&a| a == cur).unwrap_or(0);
+                        let next = all[(idx + 1) % all.len()];
+                        let _ = reg.set_accent(&id, next);
+                    }
+                }
+                self.show_page(Page::Profile);
+            }
+            ProfileDelete(id) => {
+                if let Some(ref mut reg) = self.profile_registry {
+                    match reg.delete_profile(&id) {
+                        Ok(()) => {
+                            self.chrome.status_message = Some(format!("Deleted profile '{id}'"));
+                        }
+                        Err(err) => {
+                            self.chrome.status_message =
+                                Some(format!("Delete profile failed: {err}"));
+                        }
+                    }
+                }
+                self.show_page(Page::Profile);
+            }
+            OpenGuestWindow => {
+                if let Ok(exe) = std::env::current_exe() {
+                    if let Err(err) = std::process::Command::new(exe).arg("--guest").spawn() {
+                        self.chrome.status_message =
+                            Some(format!("Guest window failed: {err}"));
+                    }
+                }
+            }
+            TogglePasswordManager => {
+                if !self.vault.is_private_or_guest() {
+                    let next = !self.profile.settings.password_manager_enabled;
+                    self.profile.settings.password_manager_enabled = next;
+                    self.config.password_manager_enabled = next;
+                    let _ = self.profile.save_settings();
+                    self.chrome.status_message = Some(format!(
+                        "Password Vault {}",
+                        if next { "enabled" } else { "disabled" }
+                    ));
+                }
+                self.show_page(Page::Passwords);
+            }
+            VaultSearchStart => {
+                self.chrome.settings_input_target =
+                    crate::chrome::settings_panel::SettingsInputTarget::VaultSearch;
+                self.chrome.settings_input_text = self.vault_search_query.clone();
+                self.chrome.settings_input_focused = true;
+                self.chrome.settings_preedit = None;
+                self.show_page(Page::Passwords);
+                self.sync_ime_focus();
+            }
+            VaultSearchClear => {
+                self.vault_search_query.clear();
+                self.chrome.settings_input_text.clear();
+                self.chrome.settings_input_target =
+                    crate::chrome::settings_panel::SettingsInputTarget::None;
+                self.chrome.settings_input_focused = false;
+                self.show_page(Page::Passwords);
+                self.sync_ime_focus();
+            }
+            VaultReveal(id) => {
+                if self.vault_revealed_id == Some(id) {
+                    self.vault_revealed_id = None;
+                } else if self.vault.reveal_password(id, true).is_ok() {
+                    self.vault_revealed_id = Some(id);
+                }
+                self.show_page(Page::Passwords);
+            }
+            VaultDelete(id) => {
+                if self.vault_revealed_id == Some(id) {
+                    self.vault_revealed_id = None;
+                }
+                match self.vault.delete(id) {
+                    Ok(true) => {
+                        self.chrome.status_message = Some(String::from("Deleted saved login"));
+                    }
+                    Ok(false) => {}
+                    Err(err) => {
+                        self.chrome.status_message = Some(format!("Vault delete failed: {err}"));
+                    }
+                }
+                self.show_page(Page::Passwords);
+            }
+            VaultExportCsvAsk => {
+                self.vault_export_warning_pending = true;
+                self.chrome.status_message = Some(CSV_EXPORT_SECURITY_WARNING.to_owned());
+                self.show_page(Page::Passwords);
+            }
+            VaultExportCsvCancel => {
+                self.vault_export_warning_pending = false;
+                self.show_page(Page::Passwords);
+            }
+            VaultExportCsvConfirm => {
+                if !self.vault_export_warning_pending {
+                    self.chrome.status_message =
+                        Some(String::from("CSV export requires warning confirmation"));
+                    self.show_page(Page::Passwords);
+                    return;
+                }
+                self.vault_export_warning_pending = false;
+                match self.vault.export_csv(true) {
+                    Ok(csv) => {
+                        let filters = vec![
+                            (String::from("CSV Passwords"), String::from("*.csv")),
+                            (String::from("All files"), String::from("*.*")),
+                        ];
+                        if let Some(out_path) = helix_sandbox::save_file_dialog(
+                            "Export Passwords CSV (Unencrypted)",
+                            "helix-passwords-export.csv",
+                            Some("csv"),
+                            &filters,
+                        ) {
+                            let is_symlink = std::fs::symlink_metadata(&out_path)
+                                .is_ok_and(|m| m.file_type().is_symlink());
+                            if is_symlink {
+                                self.chrome.status_message = Some(String::from(
+                                    "CSV export blocked: refusing to overwrite symlink",
+                                ));
+                            } else {
+                                match crate::user_data::atomic_write_text(&out_path, &csv) {
+                                    Ok(()) => {
+                                        self.chrome.status_message = Some(format!(
+                                            "Exported plaintext CSV to {}",
+                                            out_path.display()
+                                        ));
+                                    }
+                                    Err(err) => {
+                                        self.chrome.status_message =
+                                            Some(format!("CSV export write failed: {err}"));
+                                    }
+                                }
+                            }
+                        } else {
+                            self.chrome.status_message =
+                                Some(String::from("CSV export cancelled"));
+                        }
+                    }
+                    Err(err) => {
+                        self.chrome.status_message = Some(format!("CSV export failed: {err}"));
+                    }
+                }
+                self.show_page(Page::Passwords);
+            }
+            VaultImportCsv => {
+                let filters = vec![
+                    (String::from("CSV Passwords"), String::from("*.csv")),
+                    (String::from("All files"), String::from("*.*")),
+                ];
+                if let Some(paths) =
+                    helix_sandbox::open_file_picker_dialog("Import Passwords CSV", &filters, false)
+                {
+                    if let Some(path) = paths.first() {
+                        let max_bytes = crate::user_data::MAX_STORE_FILE_BYTES;
+                        let read_res = (|| -> Result<String, String> {
+                            use std::io::Read as _;
+                            let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+                            let limit = u64::try_from(max_bytes)
+                                .unwrap_or(u64::MAX)
+                                .saturating_add(1);
+                            let mut buf = Vec::new();
+                            f.take(limit)
+                                .read_to_end(&mut buf)
+                                .map_err(|e| e.to_string())?;
+                            if buf.len() > max_bytes {
+                                return Err(format!(
+                                    "CSV file exceeds {max_bytes} byte limit"
+                                ));
+                            }
+                            String::from_utf8(buf).map_err(|e| e.to_string())
+                        })();
+                        match read_res {
+                            Ok(csv) => match self.vault.import_csv(&csv) {
+                                Ok(rep) => {
+                                    self.chrome.status_message = Some(format!(
+                                        "Imported {} login(s) ({} updated, {} skipped, {} over limit)",
+                                        rep.imported, rep.updated, rep.skipped, rep.skipped_limit
+                                    ));
+                                }
+                                Err(err) => {
+                                    self.chrome.status_message =
+                                        Some(format!("CSV import failed: {err}"));
+                                }
+                            },
+                            Err(err) => {
+                                self.chrome.status_message =
+                                    Some(format!("CSV read failed: {err}"));
+                            }
+                        }
+                    }
+                }
+                self.show_page(Page::Passwords);
+            }
+            VaultPromptSave => {
+                match self.vault.prompt_save() {
+                    Ok(Some(_)) => {
+                        self.chrome.status_message = Some(String::from("Saved login to vault"));
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        self.chrome.status_message = Some(format!("Vault save failed: {err}"));
+                    }
+                }
+                self.show_page(Page::Passwords);
+            }
+            VaultPromptNever => {
+                match self.vault.prompt_never_for_origin() {
+                    Ok(Some(origin)) => {
+                        self.chrome.status_message =
+                            Some(format!("Never save passwords for {origin}"));
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        self.chrome.status_message = Some(format!("Vault update failed: {err}"));
+                    }
+                }
+                self.show_page(Page::Passwords);
+            }
+            VaultPromptDismiss => {
+                self.vault.prompt_dismiss();
+                self.show_page(Page::Passwords);
+            }
+            VaultRemoveNever(origin) => {
+                let _ = self.vault.remove_never_origin(&origin);
+                self.show_page(Page::Passwords);
+            }
             _ => {
                 let settings = &mut self.profile.settings;
                 match cmd {
@@ -412,8 +702,130 @@ impl HelixServoWindowApp {
             return true;
         }
         if matches!(logical, Key::Named(NamedKey::F6)) {
-            self.apply_shortcut(ev, BrowserShortcut::FocusAddressBar);
+            let forward = !mods.shift;
+            let next_zone = self
+                .chrome
+                .cycle_focus_zone(forward, self.devtools.open, w, h);
+            match next_zone {
+                crate::chrome::FocusZone::WebContent => {
+                    self.focus = FocusTarget::WebContent;
+                    self.devtools.focused_input = DevToolsInputFocus::None;
+                    if let Some(sh) = &self.shell {
+                        sh.set_content_focused(true);
+                    }
+                }
+                crate::chrome::FocusZone::DevTools => {
+                    self.focus = FocusTarget::BrowserChrome;
+                    self.devtools.focused_input = DevToolsInputFocus::Console;
+                    if let Some(sh) = &self.shell {
+                        sh.set_content_focused(false);
+                    }
+                }
+                _ => {
+                    self.focus = FocusTarget::BrowserChrome;
+                    self.devtools.focused_input = DevToolsInputFocus::None;
+                    if let Some(sh) = &self.shell {
+                        sh.set_content_focused(false);
+                    }
+                }
+            }
+            self.sync_ime_focus();
+            self.sync_a11y_tree_and_notify(EVENT_OBJECT_FOCUS, 0);
+            self.redraw();
             return true;
+        }
+        if self.chrome.overlay == ActiveOverlay::MainMenu
+            && self.chrome.settings_input_focused
+            && !mods.ctrl
+            && !mods.alt
+        {
+            match key {
+                KeyCode::Escape => {
+                    self.chrome.settings_input_focused = false;
+                    self.chrome.settings_input_target =
+                        crate::chrome::settings_panel::SettingsInputTarget::None;
+                    self.chrome.settings_preedit = None;
+                    self.chrome.settings_preedit_cursor = None;
+                    self.rebuild_open_panel();
+                    self.sync_ime_focus();
+                    self.redraw();
+                    return true;
+                }
+                KeyCode::Enter => {
+                    match self.chrome.settings_input_target.clone() {
+                        crate::chrome::settings_panel::SettingsInputTarget::ProfileRename(id) => {
+                            let new_name = self.chrome.settings_input_text.trim().to_owned();
+                            if !new_name.is_empty() {
+                                if let Some(ref mut reg) = self.profile_registry {
+                                    let _ = reg.rename_profile(&id, &new_name);
+                                }
+                            }
+                            self.chrome.settings_input_target =
+                                crate::chrome::settings_panel::SettingsInputTarget::None;
+                            self.chrome.settings_input_focused = false;
+                        }
+                        crate::chrome::settings_panel::SettingsInputTarget::VaultSearch => {
+                            self.vault_search_query
+                                .clone_from(&self.chrome.settings_input_text);
+                        }
+                        crate::chrome::settings_panel::SettingsInputTarget::None => {}
+                    }
+                    self.chrome.settings_preedit = None;
+                    self.chrome.settings_preedit_cursor = None;
+                    self.rebuild_open_panel();
+                    self.sync_ime_focus();
+                    self.redraw();
+                    return true;
+                }
+                KeyCode::Backspace => {
+                    self.chrome.settings_input_text.pop();
+                    if matches!(
+                        self.chrome.settings_input_target,
+                        crate::chrome::settings_panel::SettingsInputTarget::VaultSearch
+                    ) {
+                        self.vault_search_query
+                            .clone_from(&self.chrome.settings_input_text);
+                    }
+                    self.rebuild_open_panel();
+                    self.redraw();
+                    return true;
+                }
+                KeyCode::Space => {
+                    if self.chrome.settings_input_text.chars().count() < 128 {
+                        self.chrome.settings_input_text.push(' ');
+                        if matches!(
+                            self.chrome.settings_input_target,
+                            crate::chrome::settings_panel::SettingsInputTarget::VaultSearch
+                        ) {
+                            self.vault_search_query
+                                .clone_from(&self.chrome.settings_input_text);
+                        }
+                        self.rebuild_open_panel();
+                        self.redraw();
+                    }
+                    return true;
+                }
+                KeyCode::Character(s) => {
+                    let clean = crate::ime::normalize_input_text(s);
+                    if !clean.is_empty()
+                        && self.chrome.settings_input_text.chars().count() + clean.chars().count()
+                            <= 128
+                    {
+                        self.chrome.settings_input_text.push_str(&clean);
+                        if matches!(
+                            self.chrome.settings_input_target,
+                            crate::chrome::settings_panel::SettingsInputTarget::VaultSearch
+                        ) {
+                            self.vault_search_query
+                                .clone_from(&self.chrome.settings_input_text);
+                        }
+                        self.rebuild_open_panel();
+                        self.redraw();
+                    }
+                    return true;
+                }
+                _ => {}
+            }
         }
         if self.chrome.overlay == ActiveOverlay::MainMenu {
             match key {
@@ -446,7 +858,7 @@ impl HelixServoWindowApp {
             && !mods.alt
             && (self.focus == FocusTarget::BrowserChrome || self.chrome.is_new_tab)
         {
-            self.chrome.move_focus(!mods.shift, w, h);
+            self.chrome.move_focus_in_zone(!mods.shift, w, h);
             self.focus = FocusTarget::BrowserChrome;
             self.redraw();
             return true;

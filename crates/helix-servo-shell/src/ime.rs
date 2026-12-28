@@ -57,6 +57,8 @@ pub enum ImeFocusKind {
     FindBar,
     /// DevTools console command input.
     DevToolsConsole,
+    /// Settings panel text input (profile name, vault search, credentials, etc.).
+    SettingsInput,
     /// Active Servo `WebView` document.
     WebContent,
     /// No text input currently holds focus.
@@ -67,7 +69,10 @@ pub enum ImeFocusKind {
 impl ImeFocusKind {
     /// Returns `true` when focus is in a Helix Chrome text input field.
     pub const fn is_chrome_text_input(self) -> bool {
-        matches!(self, Self::AddressBar | Self::FindBar | Self::DevToolsConsole)
+        matches!(
+            self,
+            Self::AddressBar | Self::FindBar | Self::DevToolsConsole | Self::SettingsInput
+        )
     }
 
     /// Returns `true` when OS IME input should be allowed for this focus target.
@@ -664,5 +669,69 @@ mod tests {
             st.handle_ime_event(ImeInputEvent::Commit(String::from("à"))),
             vec![ImeAction::ServoCommit(String::from("à"))]
         );
+    }
+
+    #[test]
+    fn settings_input_telex_and_vni_preedit_commit_cancel_and_backspace() {
+        let mut st = ImeCompositionState::new();
+        assert!(ImeFocusKind::SettingsInput.is_chrome_text_input());
+        assert!(ImeFocusKind::SettingsInput.allows_ime());
+        assert!(st.on_focus_change(ImeFocusKind::SettingsInput).is_empty());
+
+        // Telex sequence: "tiee" -> "tiê" -> "tiế" -> commit "tiếng"
+        st.handle_ime_event(ImeInputEvent::Enabled);
+        let p1 = st.handle_ime_event(ImeInputEvent::Preedit {
+            text: String::from("tiê"),
+            cursor: Some((4, 4)),
+        });
+        assert_eq!(
+            p1,
+            vec![ImeAction::ChromePreeditUpdate {
+                target: ImeFocusKind::SettingsInput,
+                text: String::from("tiê"),
+                cursor: Some((4, 4)),
+            }]
+        );
+        // Backspace shrinks preedit before final commit
+        let p2 = st.handle_ime_event(ImeInputEvent::Preedit {
+            text: String::from("ti"),
+            cursor: Some((2, 2)),
+        });
+        assert_eq!(
+            p2,
+            vec![ImeAction::ChromePreeditUpdate {
+                target: ImeFocusKind::SettingsInput,
+                text: String::from("ti"),
+                cursor: Some((2, 2)),
+            }]
+        );
+        let c1 = st.handle_ime_event(ImeInputEvent::Commit(String::from("tiếng")));
+        assert_eq!(
+            c1,
+            vec![
+                ImeAction::ChromePreeditClear {
+                    target: ImeFocusKind::SettingsInput,
+                },
+                ImeAction::ChromeCommit {
+                    target: ImeFocusKind::SettingsInput,
+                    text: String::from("tiếng"),
+                },
+            ]
+        );
+        assert!(!st.is_composing());
+
+        // VNI sequence cancelled via Escape
+        st.handle_ime_event(ImeInputEvent::Preedit {
+            text: String::from("Việt"),
+            cursor: Some((6, 6)),
+        });
+        let cancel = st.on_escape_key();
+        assert_eq!(
+            cancel,
+            vec![ImeAction::ChromePreeditClear {
+                target: ImeFocusKind::SettingsInput,
+            }]
+        );
+        assert!(!st.is_composing());
     }
 }

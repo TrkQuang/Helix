@@ -260,11 +260,13 @@ impl ServoDelegate for HelixServoDelegate {
     }
 
     fn request_devtools_connection(&self, request: AllowOrDenyRequest) {
-        if self.devtools_enabled {
-            request.allow();
-        } else {
-            request.deny();
-        }
+        // Security invariant: loopback remote DevTools stays disabled by default
+        // (`devtools_server_enabled = false`, `devtools_enabled = false`). Because
+        // Servo's `request_devtools_connection` does not supply a session token for
+        // verification here, always deny inbound connections until an explicit
+        // authenticated remote-DevTools flow is implemented.
+        let _ = self.devtools_enabled;
+        request.deny();
     }
 }
 
@@ -1203,8 +1205,10 @@ fn build_servo_preferences(gpu_media_enabled: bool) -> servo::Preferences {
         js_mem_gc_incremental_enabled: true,
         js_mem_gc_incremental_slice_ms: 8,
         js_mem_gc_per_zone_enabled: true,
-        network_http_cache_size: 128,
+        network_http_cache_size: 96,
+        network_http_disk_cache_size: 64 * 1024 * 1024,
         session_history_max_length: 5,
+        thread_pool_fallback_workers: 2,
         dom_intersection_observer_enabled: true,
         dom_adoptedstylesheet_enabled: true,
         dom_composition_event_enabled: true,
@@ -1284,6 +1288,7 @@ pub struct ServoShell {
     webviews: HashMap<ServoTabId, WebView>,
     tab_created_at: HashMap<ServoTabId, Instant>,
     tab_last_active: HashMap<ServoTabId, Instant>,
+    last_pressure_reclaim: Option<Instant>,
     /// Ordered Helix tab registry.
     pub tabs: TabRegistry,
     gate: HelixNavigationGate,
@@ -1590,6 +1595,7 @@ impl ServoShell {
             webviews: HashMap::new(),
             tab_created_at: HashMap::new(),
             tab_last_active: HashMap::new(),
+            last_pressure_reclaim: None,
             tabs: TabRegistry::new(),
             gate,
             content_size: safe_size,
@@ -1866,8 +1872,13 @@ impl ServoShell {
         let removed_wv = {
             let mut st = self.delegate_state.borrow_mut();
             st.stop_requested.insert(tab_id);
+            st.favicon_changes.remove(&tab_id);
             st.animating_tabs.remove(&tab_id);
             st.frame_ready_tabs.remove(&tab_id);
+            st.first_render_at.remove(&tab_id);
+            st.tab_urls.remove(&tab_id);
+            st.tab_blocked_counts.remove(&tab_id);
+            st.tab_cosmetic_applied.remove(&tab_id);
             let wv = self.webviews.remove(&tab_id);
             if let Some(ref w) = wv {
                 st.webview_to_tab.remove(&w.id());
@@ -1948,7 +1959,16 @@ impl ServoShell {
                 discarded += 1;
             }
         }
-        if discarded > 0 || under_pressure {
+        // Avoid clearing the HTTP cache on every 15s sweep when RAM pressure stays elevated
+        // without any newly discarded tab (e.g. a single heavy active tab or pinned tabs).
+        const PRESSURE_RECLAIM_COOLDOWN: Duration = Duration::from_secs(60);
+        let should_reclaim = discarded > 0
+            || (under_pressure
+                && self
+                    .last_pressure_reclaim
+                    .is_none_or(|t| now.saturating_duration_since(t) >= PRESSURE_RECLAIM_COOLDOWN));
+        if should_reclaim {
+            self.last_pressure_reclaim = Some(now);
             self.reclaim_memory();
         }
         discarded
@@ -2081,13 +2101,20 @@ impl ServoShell {
         if self.webviews.is_empty() {
             st.webview_to_tab.shrink_to_fit();
             st.pending_events.shrink_to_fit();
+            st.favicon_changes.shrink_to_fit();
+            st.stop_requested.shrink_to_fit();
+            st.animating_tabs.shrink_to_fit();
             st.frame_ready_tabs.shrink_to_fit();
             st.first_render_at.shrink_to_fit();
+            st.tab_urls.shrink_to_fit();
+            st.tab_blocked_counts.shrink_to_fit();
+            st.tab_cosmetic_applied.shrink_to_fit();
         }
         drop(st);
         if self.webviews.is_empty() {
             self.webviews.shrink_to_fit();
             self.tab_created_at.shrink_to_fit();
+            self.tab_last_active.shrink_to_fit();
         }
     }
 

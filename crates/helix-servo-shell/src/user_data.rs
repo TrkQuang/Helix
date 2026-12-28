@@ -942,6 +942,8 @@ pub struct BrowserSettings {
     pub memory_saver_idle_secs: u64,
     /// Total process-tree Private Bytes threshold (MiB) triggering aggressive discarding on 8 GB hosts.
     pub memory_saver_threshold_mb: u64,
+    /// Opt-in encrypted Password Vault (default `false` — never stores credentials unless enabled).
+    pub password_manager_enabled: bool,
 }
 
 impl Default for BrowserSettings {
@@ -955,8 +957,9 @@ impl Default for BrowserSettings {
             restore_session: true,
             download_dir: default_download_dir(),
             memory_saver_enabled: true,
-            memory_saver_idle_secs: 300,
-            memory_saver_threshold_mb: 1536,
+            memory_saver_idle_secs: 180,
+            memory_saver_threshold_mb: 1024,
+            password_manager_enabled: false,
         }
     }
 }
@@ -1012,7 +1015,7 @@ impl BrowserSettings {
             "false"
         };
         format!(
-            "HELIX_SETTINGS_V1\ntheme={:?}\nbookmarks_bar={}\nsearch_engine={}\nzoom_pct={}\nhomepage={}\nrestore_session={restore}\ndownload_dir={}\nmemory_saver_enabled={}\nmemory_saver_idle_secs={}\nmemory_saver_threshold_mb={}\n",
+            "HELIX_SETTINGS_V1\ntheme={:?}\nbookmarks_bar={}\nsearch_engine={}\nzoom_pct={}\nhomepage={}\nrestore_session={restore}\ndownload_dir={}\nmemory_saver_enabled={}\nmemory_saver_idle_secs={}\nmemory_saver_threshold_mb={}\npassword_manager_enabled={}\n",
             self.theme, self.bookmarks_bar, escape_field(self.search_engine.label()),
             self.zoom_pct.clamp(MIN_ZOOM_PCT, MAX_ZOOM_PCT),
             escape_field(&self.homepage),
@@ -1020,6 +1023,7 @@ impl BrowserSettings {
             self.memory_saver_enabled,
             self.memory_saver_idle_secs.clamp(30, 86_400),
             self.memory_saver_threshold_mb.clamp(256, 32_768),
+            self.password_manager_enabled,
         )
     }
 
@@ -1070,6 +1074,9 @@ impl BrowserSettings {
                     if let Ok(n) = val.trim().parse::<u64>() {
                         settings.memory_saver_threshold_mb = n.clamp(256, 32_768);
                     }
+                }
+                "password_manager_enabled" => {
+                    settings.password_manager_enabled = val.trim().eq_ignore_ascii_case("true");
                 }
                 _ => {}
             }

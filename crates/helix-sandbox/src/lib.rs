@@ -5,9 +5,11 @@
 
 pub mod appcontainer;
 pub mod config;
+pub mod dpapi;
 pub mod host;
 pub mod spawner;
 pub mod token_inspect;
+pub mod uia;
 
 #[cfg(not(windows))]
 mod fallback;
@@ -37,10 +39,15 @@ pub use config::{
     DetailedProcessMemory, ProcessMemorySnapshot, ProcessMitigationReport, SandboxConfig,
     SandboxEnforcementReport,
 };
+pub use dpapi::{dpapi_protect, dpapi_unprotect, MAX_DPAPI_PAYLOAD_BYTES};
 pub use host::RendererProcessHost;
 pub use spawner::{
     AppContainerProcessSpawner, ContentProcessSpawnRequest, SpawnedSandboxedProcess,
 };
 pub use token_inspect::{
     inspect_current_process_sandbox, inspect_process_sandbox, ProcessSandboxInspection,
+};
+pub use uia::{
+    notify_win_a11y_event, HelixA11yNode, HelixA11yRole, HelixA11yTree, EVENT_OBJECT_FOCUS,
+    EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_STATECHANGE,
 };
