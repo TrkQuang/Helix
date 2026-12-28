@@ -1,0 +1,12 @@
+   Compiling helix-sandbox v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-sandbox)
+   Compiling helix-installer v0.17.0 (C:\GiaThuanFile\Helix\helix\crates\helix-installer)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.30s
+     Running unittests src\main.rs (crates\helix-installer\target\debug\build\helix-installer/1724987125cfda8e\out\helix_installer-1724987125cfda8e.exe)
+
+running 3 tests
+test tests::cli_parser_supports_all_modes ... ok
+test tests::path_validation_rejects_traversal_ads_and_reserved_names ... ok
+test tests::pack_verify_extract_round_trip_and_tamper_rejection ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+

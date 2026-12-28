@@ -1,0 +1,34 @@
+=== HELIX BROWSER PHASE 17 RELEASE PACKAGING ===
+TIMESTAMP_UTC=2026-12-28T12:36:59Z
+VERSION=0.17.0-beta
+DIST_ROOT=C:\GiaThuanFile\Helix\helix\dist
+SBOM_PATH=C:\GiaThuanFile\Helix\helix\dist\SBOM-phase17.json
+SBOM_COMPONENT_COUNT=926
+STAGE_DIR=C:\GiaThuanFile\Helix\helix\dist\helix-browser-0.17.0-beta-win64-portable
+COMPANION_DLL_COUNT=0
+PORTABLE_ZIP=C:\GiaThuanFile\Helix\helix\dist\helix-browser-0.17.0-beta-win64-portable.zip
+PORTABLE_ZIP_BYTES=45776319
+INSTALLER_PACK_EXIT=0
+INSTALLER_PACK_OUT=PACKED=C:\GiaThuanFile\Helix\helix\dist\HelixSetup-x64.exe total_bytes=123795901 payload_offset=407040 payload_len=123388805 sha256=217f048952ddddef5d5701abe460f603190f65c08debfe8f2afa4e2977dee9b6
+SETUP_EXE=C:\GiaThuanFile\Helix\helix\dist\HelixSetup-x64.exe
+SETUP_EXE_BYTES=123795901
+FORBIDDEN_DLL_HITS=0
+PE_helix-servo.exe_PRODUCT=Helix Browser
+PE_helix-servo.exe_DESC=Helix Browser (Servo Engine)
+PE_helix-servo.exe_FILEVER=0.17.0.0
+PE_helix-servo.exe_PRODVER=0.17.0-beta
+PE_helix-servo.exe_RESOURCES=RT_ICON=7 RT_GROUP_ICON=1 RT_VERSION=1 RT_MANIFEST=1 MANIFEST_ASINVOKER=True MANIFEST_PMV2=True MANIFEST_UTF8=True
+PE_helix-servo.exe_AUTHENTICODE=NotSigned
+PE_HelixSetup-x64.exe_PRODUCT=Helix Browser Setup
+PE_HelixSetup-x64.exe_DESC=Helix Browser Setup
+PE_HelixSetup-x64.exe_FILEVER=0.17.0.0
+PE_HelixSetup-x64.exe_PRODVER=0.17.0.0
+PE_HelixSetup-x64.exe_RESOURCES=RT_ICON=7 RT_GROUP_ICON=1 RT_VERSION=1 RT_MANIFEST=1 MANIFEST_ASINVOKER=True MANIFEST_PMV2=True MANIFEST_UTF8=True
+PE_HelixSetup-x64.exe_AUTHENTICODE=NotSigned
+SHA256SUMS_PATH=C:\GiaThuanFile\Helix\helix\dist\SHA256SUMS.txt
+=== SHA256SUMS ===
+cc5e0a48fcb4453566d61b475ce2d3bbb58e7476637539ced50356235fec91a3  helix-browser-0.17.0-beta-win64-portable.zip
+cba9e7478ce7c8e0989f9286198ae7833ef03855a6d4432528659fb3216597c3  HelixSetup-x64.exe
+8e1f7b2061d2335d4c29fc1e97c30567c9d8126a514bc2b83b7c3b3846168a38  SBOM-phase17.json
+OVERALL_STATUS=PASS
+FAILURES=none

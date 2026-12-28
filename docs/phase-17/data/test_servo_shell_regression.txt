@@ -1,0 +1,137 @@
+   Compiling helix-servo-shell v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell)
+    Finished `release` profile [optimized] target(s) in 17m 14s
+     Running tests\phase16_2_devtools_native.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/1bd848a30463ed46\out\phase16_2_devtools_native-1bd848a30463ed46.exe)
+
+running 8 tests
+test devtools_state_isolation_caps_ime_json_and_narrow_layout ... ok
+test filename_sanitization_conflict_numbering_and_scheme_blocking ... ok
+test private_mode_writes_zero_tsv_files_to_disk ... ok
+test chunked_transfer_encoding_and_conflict_numbering ... ok
+test streaming_download_matches_exact_bytes_and_persists_tsv ... ok
+test resume_restarts_cleanly_when_server_replies_200_instead_of_206 ... ok
+test cancel_removes_temp_file_and_retry_recovers_from_failure ... ok
+test pause_and_resume_with_206_range_and_if_range ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running tests\phase16_2_ime_input.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/3b943963c0df1059\out\phase16_2_ime_input-3b943963c0df1059.exe)
+
+running 8 tests
+test backspace_or_arrow_navigation_cancels_preedit_cleanly ... ok
+test escape_cancel_restores_original_text_without_blur ... ok
+test all_eight_vietnamese_phrases_telex_and_vni_web_no_duplicates ... ok
+test focus_and_tab_switches_cancel_composition_safely ... ok
+test orphan_wm_char_emoji_and_vietnamese_direct_commits ... ok
+test selection_replacement_and_paste_display_with_preedit ... ok
+test vk_packet_vietnamese_and_processkey_fallback ... ok
+test vni_phrases_in_chrome_inputs_address_find_and_devtools ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\phase16_2_scroll_typo.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/f6f1bcad4923ca8b\out\phase16_2_scroll_typo-f6f1bcad4923ca8b.exe)
+
+running 9 tests
+test scrollbar_metrics_from_json_valid_and_edge_cases ... ok
+test scrollbar_query_and_scroll_target_js_are_safe ... ok
+test scrollbar_visibility_min_thumb_and_hover_expansion ... ok
+test typography_srgb_gamma_blend_and_baseline_snapping ... ok
+test wheel_delta_custom_lines_zero_and_pagescroll ... ok
+test wheel_delta_default_3_lines_across_dpi_scales ... ok
+test wheel_delta_touchpad_pixel_delta_passes_through ... ok
+test scrollbar_drag_math_track_page_step_and_dpi_hit_test ... ok
+test typography_vietnamese_nfc_and_nfd_render_across_dpi_and_themes ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\phase16_3_controls_and_context_menu.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/bdcd77ecbc6c4b68\out\phase16_3_controls_and_context_menu-bdcd77ecbc6c4b68.exe)
+
+running 6 tests
+test address_bar_and_tab_context_menus_reflect_state ... ok
+test simple_dialog_pins_origin_and_handles_alert_confirm_prompt ... ok
+test context_menu_keyboard_nav_skips_disabled_and_clamps_to_viewport ... ok
+test color_picker_selects_swatch_and_cancels_outside ... ok
+test web_context_menu_builds_contextual_items_for_link_image_selection_and_page ... ok
+test select_dropdown_supports_optgroup_headers_and_selection ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\phase16_3_shields_privacy_ui.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/9cf137eb866108b4\out\phase16_3_shields_privacy_ui-9cf137eb866108b4.exe)
+
+running 3 tests
+test clear_time_range_cutoffs_and_defaults ... ok
+test ntp_prefs_formatters_and_shortcuts_reference ... ok
+test sidebar_has_five_real_tabs_and_navigates_bookmarks ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\phase16_3_tabs_bookmarks_userdata.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/4e3fb51afa10f870\out\phase16_3_tabs_bookmarks_userdata-4e3fb51afa10f870.exe)
+
+running 6 tests
+test search_engine_includes_brave_and_roundtrips ... ok
+test bookmarks_v2_folders_and_netscape_html_roundtrip ... ok
+test history_group_by_day_remove_and_purge_since ... ok
+test tab_groups_mute_and_session_v2_roundtrip ... ok
+test extra_stores_roundtrip_and_safe_permission_defaults ... ok
+test private_mode_never_writes_any_store_to_disk ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\phase16_5_dpi_a11y_ime.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/0406c19b69eb1da5\out\phase16_5_dpi_a11y_ime-0406c19b69eb1da5.exe)
+
+running 7 tests
+test cli_guest_profile_and_default_opt_in_settings ... ok
+test vietnamese_ime_all_five_focus_contexts_telex_vni_cancel_backspace ... ok
+test f6_focus_zone_cycling_skips_closed_zones_and_visits_open_ones ... ok
+test uia_tree_and_zero_hwnd_event_notification ... ok
+test wcag_aa_exhaustive_palette_contrast ... ok
+test focus_ring_paints_crisp_2px_accent_in_dark_and_light_themes ... ok
+test dpi_100_to_200_hitbox_and_layout_parity_zero_drift ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\phase16_5_profiles_vault.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/4730aed2e3ea86ae\out\phase16_5_profiles_vault-4730aed2e3ea86ae.exe)
+
+running 8 tests
+test origin_normalization_is_strict_https_only ... ok
+test vault_private_or_guest_performs_zero_writes_and_zero_prompts ... ok
+test vault_dpapi_round_trip_redaction_and_exact_origin_matching ... ok
+test guest_session_never_writes_registry_and_cleans_up_completely ... ok
+test vault_csv_export_warning_and_rfc4180_import_validation ... ok
+test vault_prompt_flow_and_encrypted_never_origins ... ok
+test profile_registry_crud_and_isolation ... ok
+test profile_id_rejects_traversal_and_reserved_names ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests\phase16_5_security_pentest.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/2b4e0cec508a13e2\out\phase16_5_security_pentest-2b4e0cec508a13e2.exe)
+
+running 12 tests
+test context_menu_rejects_dangerous_url_schemes_and_cli_smuggling ... ok
+test devtools_remote_badge_requires_auth_and_stays_loopback_only ... ok
+test devtools_json_parser_rejects_oversized_and_deeply_nested_payloads ... ok
+test download_filename_blocks_traversal_unc_ads_reserved_and_bidi ... ok
+test simple_dialog_prevents_origin_bidi_control_and_truncation_spoofing ... ok
+test download_strict_http_parsers_reject_signed_and_malformed_tokens ... ok
+test devtools_single_pass_blocks_placeholder_and_script_breakout_injection ... ok
+test download_url_and_redirect_block_dangerous_schemes_and_https_downgrade ... ok
+test download_conflict_resolution_and_private_mode_isolation ... ok
+test vault_enforces_https_origin_redaction_confirmation_and_private_zero_write ... ok
+test profiles_and_guest_enforce_strict_id_isolation_and_cleanup ... ok
+test download_loopback_enforces_redirect_limit_header_hygiene_and_motw ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests\phase16_native_ui.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/ce1c191085083877\out\phase16_native_ui-ce1c191085083877.exe)
+
+running 8 tests
+test ctrl_k_and_ctrl_l_route_to_the_editor_and_escape_restores_the_url ... ok
+test toolbar_hits_stay_distinct_for_large_counts_zoom_and_compact_windows ... ok
+test live_load_state_changes_the_reload_action_and_crash_indicator ... ok
+test overflow_close_and_restore_use_registry_indices_after_reorder ... ok
+test private_theme_changes_neither_import_nor_overwrite_normal_preferences ... ok
+test invalid_and_legacy_settings_fall_back_without_resetting_valid_fields ... ok
+test dpi_and_theme_change_chrome_pixels_without_painting_into_web_content ... ok
+test changing_theme_survives_reopening_the_same_profile ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+

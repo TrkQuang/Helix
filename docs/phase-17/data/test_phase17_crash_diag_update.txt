@@ -1,0 +1,20 @@
+   Compiling helix-sandbox v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-sandbox)
+   Compiling helix-media v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-media)
+   Compiling helix-servo-shell v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell)
+    Finished `release` profile [optimized] target(s) in 24m 09s
+     Running tests\phase17_crash_diag_update.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/3a648e3fc1c695ff\out\phase17_crash_diag_update-3a648e3fc1c695ff.exe)
+
+running 10 tests
+test crash_recovery_banner_visibility_and_vietnamese_labels ... ok
+test cli_new_window_and_settings_update_opt_in_default_false ... ok
+test internal_helix_urls_are_classified_and_marked_internal ... ok
+test sanitize_diagnostic_bundle_leaks_zero_secrets ... ok
+test sanitize_url_and_kv_lines_strip_all_secrets ... ok
+test semver_sha256_https_and_manifest_validation ... ok
+test single_instance_key_matches_default_and_isolates_profiles ... ok
+test tab_crash_state_sanitizes_control_chars_and_labels ... ok
+test chrome_hit_testing_and_rendering_for_phase17_surfaces ... ok
+test dirty_exit_marker_roundtrip_and_private_guest_zero_writes ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+

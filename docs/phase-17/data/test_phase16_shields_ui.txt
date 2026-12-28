@@ -1,0 +1,14 @@
+   Compiling helix-servo-shell v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell)
+    Finished `release` profile [optimized] target(s) in 2m 11s
+     Running tests\phase16_shields_ui.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/f101054d6bc11250\out\phase16_shields_ui-f101054d6bc11250.exe)
+
+running 6 tests
+test alt_s_routes_to_shields_panel_shortcut ... ok
+test shield_button_hit_test_and_panel_toggle ... ok
+test shields_panel_controls_emit_expected_actions ... ok
+test tab_registry_tracks_and_resets_blocked_counts_safely ... ok
+test shield_button_reflects_active_vs_allowlisted_color ... ok
+test rasterize_shields_panel_narrow_desktop_and_closed_without_panics ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
