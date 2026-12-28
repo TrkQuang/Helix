@@ -1,0 +1,3 @@
+﻿SCOPE=helix-servo-shell/src, helix-adblock/src, helix-media/src/fmp4.rs
+UNSAFE_HITS=0
+TRANSMUTE_HITS=0

@@ -1,0 +1,142 @@
+   Compiling helix-sandbox v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-sandbox)
+   Compiling helix-servo-shell v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell)
+warning: constant `TOOLTIP_DELAY_MS` is never used
+  --> src\chrome\design.rs:37:18
+   |
+37 | pub(crate) const TOOLTIP_DELAY_MS: u64 = 550;
+   |                  ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: multiple variants are never constructed
+   --> src\chrome\design.rs:783:5
+    |
+764 | pub(crate) enum Icon {
+    |                 ---- variants in this enum
+...
+783 |     ZoomOut,
+    |     ^^^^^^^
+784 |     Download,
+    |     ^^^^^^^^
+785 |     History,
+786 |     Settings,
+    |     ^^^^^^^^
+...
+791 |     Check,
+    |     ^^^^^
+...
+794 |     Copy,
+    |     ^^^^
+795 |     Trash,
+796 |     Folder,
+    |     ^^^^^^
+797 |     Tab,
+    |     ^^^
+798 |     More,
+    |     ^^^^
+799 |     Alert,
+800 |     Helix,
+    |     ^^^^^
+    |
+    = note: `Icon` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: variants `Typed`, `Search`, `History`, and `Bookmark` are never constructed
+  --> src\chrome\nav.rs:28:5
+   |
+27 | enum Kind {
+   |      ---- variants in this enum
+28 |     Typed,
+   |     ^^^^^
+29 |     Search,
+   |     ^^^^^^
+30 |     History,
+   |     ^^^^^^^
+31 |     Bookmark,
+   |     ^^^^^^^^
+   |
+   = note: `Kind` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: methods `drag_address` and `update_suggestions` are never used
+   --> src\chrome\nav.rs:442:19
+    |
+399 | impl BrowserChromeState {
+    | ----------------------- methods in this implementation
+...
+442 |     pub(crate) fn drag_address(&mut self, win_w: f32, x: f32) {
+    |                   ^^^^^^^^^^^^
+...
+619 |     pub(crate) fn update_suggestions(&mut self, profile: &UserProfileStore, win_h: f32) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `is_web_url` is never used
+   --> src\chrome\nav.rs:771:4
+    |
+771 | fn is_web_url(raw: &str) -> bool {
+    |    ^^^^^^^^^^
+
+warning: multiple methods are never used
+   --> src\chrome\panels.rs:109:8
+    |
+108 | impl Panel {
+    | ---------- methods in this implementation
+109 |     fn add(
+    |        ^^^
+...
+124 |     fn group(&mut self) {
+    |        ^^^^^
+...
+129 |     fn link(&mut self, icon: Icon, label: &str, hint: &str, page: Page) {
+    |        ^^^^
+...
+132 |     fn key(&mut self, icon: Icon, label: &str, hint: &str, key: Shortcut) {
+    |        ^^^
+...
+135 |     pub fn build(
+    |            ^^^^^
+...
+160 |     pub fn build_with_views(
+    |            ^^^^^^^^^^^^^^^^
+...
+956 |     pub fn selected(&self) -> Option<ChromeAction> {
+    |            ^^^^^^^^
+...
+959 |     pub fn scroll(&mut self, down: bool, w: f32, h: f32) {
+    |            ^^^^^^
+...
+973 |     pub fn step_focus(&mut self, down: bool, w: f32, h: f32) {
+    |            ^^^^^^^^^^
+
+warning: methods `move_focus`, `move_focus_in_zone`, `activate_focus`, and `popup` are never used
+   --> src\chrome\surface.rs:302:19
+    |
+ 97 | impl BrowserChromeState {
+    | ----------------------- methods in this implementation
+...
+302 |     pub(crate) fn move_focus(&mut self, forward: bool, w: f32, h: f32) {
+    |                   ^^^^^^^^^^
+...
+327 |     pub(crate) fn move_focus_in_zone(&mut self, forward: bool, w: f32, h: f32) {
+    |                   ^^^^^^^^^^^^^^^^^^
+...
+419 |     pub(crate) fn activate_focus(&mut self, w: f32, h: f32) -> Option<ChromeAction> {
+    |                   ^^^^^^^^^^^^^^
+...
+502 |     pub(crate) fn popup(&self, w: f32, h: f32) -> Option<UiRect> {
+    |                   ^^^^^
+
+warning: `helix-servo-shell` (lib) generated 7 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.11s
+     Running tests\phase16_5_profiles_vault.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shell/be3289fc5d514dc5\out\phase16_5_profiles_vault-be3289fc5d514dc5.exe)
+
+running 8 tests
+test origin_normalization_is_strict_https_only ... ok
+test vault_private_or_guest_performs_zero_writes_and_zero_prompts ... ok
+test vault_dpapi_round_trip_redaction_and_exact_origin_matching ... ok
+test guest_session_never_writes_registry_and_cleans_up_completely ... ok
+test vault_prompt_flow_and_encrypted_never_origins ... ok
+test vault_csv_export_warning_and_rfc4180_import_validation ... ok
+test profile_registry_crud_and_isolation ... ok
+test profile_id_rejects_traversal_and_reserved_names ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+

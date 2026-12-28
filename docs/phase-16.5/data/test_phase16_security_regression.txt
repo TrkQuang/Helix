@@ -1,0 +1,16 @@
+   Compiling helix-servo-shell v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell)
+    Finished `release` profile [optimized] target(s) in 57.05s
+     Running tests\phase16_security_regression.rs (crates\helix-servo-shell\target\release\build\helix-servo-shell/ec76468430eac87e\out\phase16_security_regression-ec76468430eac87e.exe)
+
+running 8 tests
+test download_sanitization_blocks_ads_reserved_names_traversal_and_spoofing ... ok
+test scheme_gate_blocks_dangerous_obfuscated_and_data_schemes ... ok
+test tab_crash_recovery_and_bounded_tracking_invariants ... ok
+test win_phase16_security::rejects_malformed_and_oversized_ipc_frames_and_payloads ... ok
+test win_phase16_security::rejects_invalid_sddl_sids_and_unauthorized_pipe_clients ... ok
+test file_url_blocks_unc_shares_device_paths_nul_and_traversal ... ok
+test win_phase16_security::appcontainer_profile_and_host_token_invariants ... ok
+test win_phase16_security::media_utility_sandbox_enforces_low_il_job_and_isolation_probes ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+

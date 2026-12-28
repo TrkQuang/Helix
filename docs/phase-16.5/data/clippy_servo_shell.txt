@@ -1,0 +1,2 @@
+    Checking helix-servo-shell v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell)
+    Finished `release` profile [optimized] target(s) in 45.64s
