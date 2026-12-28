@@ -1223,16 +1223,50 @@ fn build_servo_preferences(gpu_media_enabled: bool) -> servo::Preferences {
         dom_serviceworker_enabled: false,
         dom_web_animations_enabled: false,
         layout_css_aspect_ratio_enabled: true,
-        layout_css_container_queries_enabled: true,
+        // Phase 16.4 safety fix: `ServoDangerousStyleElement::query_container_size()` in
+        // `servo-script-0.9.0/layout_dom/servo_dangerous_style_element.rs:466-468` is `todo!()`,
+        // causing a renderer panic on pages using `@container` size queries when enabled.
+        layout_css_container_queries_enabled: false,
         layout_css_backdrop_filter_enabled: true,
         // Implemented in `servo-layout-0.9.0` and mapped in `servo-config-0.9.0/prefs.rs:72-73`.
         layout_css_webkit_text_fill_color_enabled: true,
+        // Single BCP 47 tag so `navigator.language === "vi-VN"` cleanly; weighted
+        // `Accept-Language: vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7` is set in `servo-net`.
+        intl_locale_override: String::from("vi-VN"),
         dom_webxr_enabled: false,
         dom_webxr_glwindow_enabled: false,
         dom_webxr_hands_enabled: false,
         dom_webxr_openxr_enabled: false,
         ..servo::Preferences::default()
     }
+}
+
+/// Outcome of applying a tab's mute state to the isolated WASAPI `MediaBroker`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TabMuteOutcome {
+    /// Mute state applied directly to isolated content-process PID(s) or sole open web tab.
+    Applied {
+        /// New mute state.
+        muted: bool,
+        /// Number of active players immediately updated.
+        players_updated: usize,
+        /// True when distinct content-process PID(s) owned this tab; false for sole-tab fallback.
+        isolated_pid: bool,
+    },
+    /// Tab mute flag toggled in UI, but at least one content-process PID is shared with other tab(s).
+    SharedProcess {
+        /// New mute state stored on the tab.
+        muted: bool,
+        /// Number of other live tabs sharing at least one content-process PID.
+        shared_tab_count: usize,
+    },
+    /// Tab mute flag stored, waiting for a live `WebView` or available `MediaBroker`.
+    Deferred {
+        /// New mute state stored on the tab.
+        muted: bool,
+        /// Human-readable reason mute could not be pushed immediately.
+        reason: String,
+    },
 }
 
 /// High-level Helix browser shell owning one `Servo` instance, one shared
@@ -1992,6 +2026,11 @@ impl ServoShell {
         if !closed {
             return next_active;
         }
+        let closed_pids = self
+            .webviews
+            .get(&tab_id)
+            .map(|wv| servo_constellation::webview_content_process_pids(wv.id()))
+            .unwrap_or_default();
         {
             let mut st = self.delegate_state.borrow_mut();
             st.mark_destroyed(tab_id);
@@ -2006,6 +2045,19 @@ impl ServoShell {
             if let Some(wv) = self.webviews.remove(&tab_id) {
                 st.webview_to_tab.remove(&wv.id());
                 drop(wv);
+            }
+        }
+        if !closed_pids.is_empty() {
+            let mut remaining = HashSet::new();
+            for other_wv in self.webviews.values() {
+                for pid in servo_constellation::webview_content_process_pids(other_wv.id()) {
+                    remaining.insert(pid);
+                }
+            }
+            for pid in closed_pids {
+                if !remaining.contains(&pid) {
+                    crate::media_backend::clear_pid_mute(pid);
+                }
             }
         }
         self.tab_created_at.remove(&tab_id);
@@ -2270,125 +2322,163 @@ impl ServoShell {
     ///
     /// Uses Servo `0.9.0`'s 3-phase `WebView::take_screenshot()` readiness pipeline
     /// while pumping `poll()` and `paint_active_only()` so `Painter::paint()` resolves
-    /// pending screenshots without fixed sleeps. Rejects stale or superseded navigation
-    /// generations. Falls back to a `FrameReady`-verified readback only on timeout if a
-    /// frame was already committed for the active navigation generation (e.g. pages with
-    /// never-ending background subresources or animations).
+    /// pending screenshots without fixed sleeps. Preserves strict navigation-generation
+    /// matching per attempt while performing up to 3 bounded retries if a rapid
+    /// ad/analytics redirect supersedes the generation during capture (e.g. `vnexpress`).
+    /// Falls back to a `FrameReady`-verified readback only on timeout if a frame was
+    /// already committed for the active navigation generation.
+    ///
+    /// Note on Servo `0.9.0` media UI: native `<video controls>` UA widget is disabled
+    /// upstream (`htmlmediaelement.rs:354-399`: `should_mark_as_ua_widget() -> false`)
+    /// even though `media-controls.js:458-469` and `fullscreen_is_supported() -> true`
+    /// exist; custom JS controls and DOM `requestFullscreen()` are supported.
     ///
     /// # Errors
     /// Returns [`ServoShellError`] if no active web tab exists, the tab is closed or
-    /// crashed, navigation is superseded, or waiting times out without any committed frame.
+    /// crashed, navigation is superseded on all retry attempts, or waiting times out
+    /// without any committed frame.
     pub fn capture_active_screenshot(
         &mut self,
         timeout: std::time::Duration,
     ) -> Result<CapturedScreenshot, ServoShellError> {
-        let (start_tab_id, start_gen) = {
-            let tab = self
-                .tabs
-                .active_tab()
-                .ok_or_else(|| ServoShellError::Render(String::from("no active tab")))?;
-            if tab.nav.is_internal_page {
-                return Err(ServoShellError::Render(String::from(
-                    "cannot capture web screenshot of internal page",
-                )));
-            }
-            if tab.frame_state == FrameLifecycleState::Crashed {
-                return Err(ServoShellError::Render(format!(
-                    "tab {} crashed before screenshot",
-                    tab.id
-                )));
-            }
-            (tab.id, tab.navigation_generation)
-        };
-
+        const MAX_ATTEMPTS: usize = 3;
         let start = Instant::now();
-        self.wait_for_active_load(start_tab_id, start_gen, start, timeout)?;
+        let mut last_superseded_err: Option<ServoShellError> = None;
 
-        let result_slot: Rc<
-            RefCell<Option<Result<servo::RgbaImage, servo::ScreenshotCaptureError>>>,
-        > = Rc::new(RefCell::new(None));
-        let slot_cb = Rc::clone(&result_slot);
-        {
-            let wv = self
-                .webviews
-                .get(&start_tab_id)
-                .ok_or(ServoShellError::TabNotFound(start_tab_id))?;
-            wv.show();
-            wv.resize(self.content_size);
-            wv.take_screenshot(None, move |res| {
-                *slot_cb.borrow_mut() = Some(res);
-            });
-        }
-
-        let mut last_paint = Instant::now();
-        // Do NOT call `paint_active_only()` eagerly right after `take_screenshot()`:
-        // calling `render()` before WebRender publishes the new pipeline's display list
-        // can clear the framebuffer to white and let `maybe_take_screenshots()` read back
-        // a blank (255,255,255) frame. Wait for `FrameReady` / `dirty_frame` instead.
-
-        while start.elapsed() < timeout {
-            let events = self.poll();
-            let saw_frame_ready = events.iter().any(|ev| {
-                matches!(
-                    ev,
-                    ServoTabEvent::FrameReady { tab_id } if *tab_id == start_tab_id
-                )
-            });
-
-            let Some(tab) = self.tabs.get(start_tab_id) else {
-                return Err(ServoShellError::TabNotFound(start_tab_id));
+        for attempt in 0..MAX_ATTEMPTS {
+            let (start_tab_id, start_gen) = {
+                let tab = self
+                    .tabs
+                    .active_tab()
+                    .ok_or_else(|| ServoShellError::Render(String::from("no active tab")))?;
+                if tab.nav.is_internal_page {
+                    return Err(ServoShellError::Render(String::from(
+                        "cannot capture web screenshot of internal page",
+                    )));
+                }
+                if tab.frame_state == FrameLifecycleState::Crashed {
+                    return Err(ServoShellError::Render(format!(
+                        "tab {} crashed before screenshot",
+                        tab.id
+                    )));
+                }
+                (tab.id, tab.navigation_generation)
             };
-            if tab.destroyed || tab.frame_state == FrameLifecycleState::Crashed {
-                return Err(ServoShellError::Render(format!(
-                    "tab {start_tab_id} closed or crashed during screenshot"
-                )));
-            }
-            if tab.navigation_generation != start_gen {
-                return Err(ServoShellError::Render(format!(
-                    "navigation superseded during screenshot (expected gen {start_gen}, now {})",
-                    tab.navigation_generation
-                )));
+
+            if let Err(err) = self.wait_for_active_load(start_tab_id, start_gen, start, timeout) {
+                let is_superseded = matches!(
+                    &err,
+                    ServoShellError::Render(msg) if msg.starts_with("navigation superseded ")
+                );
+                if is_superseded && attempt + 1 < MAX_ATTEMPTS && start.elapsed() < timeout {
+                    last_superseded_err = Some(err);
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    continue;
+                }
+                return Err(err);
             }
 
-            if let Some(res) = result_slot.borrow_mut().take() {
-                return self.finalize_take_screenshot(start_tab_id, start_gen, start, res);
-            }
-
-            let periodic_pump = start.elapsed() >= std::time::Duration::from_millis(250)
-                && last_paint.elapsed() >= std::time::Duration::from_millis(50);
-            let frame_ready_dirty = self.delegate_state.borrow().frame_ready_dirty;
-            if saw_frame_ready || frame_ready_dirty || periodic_pump {
-                let _ = self.paint_active_only();
-                last_paint = Instant::now();
-            } else {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-        }
-
-        // Timeout fallback: ONLY if Servo already committed a frame for this exact generation.
-        let has_committed_frame = self.tabs.get(start_tab_id).is_some_and(|t| {
-            t.navigation_generation == start_gen
-                && t.frame_ready_generation >= start_gen
-                && t.committed_frames > 0
-        });
-        if has_committed_frame {
-            if let Some((w, h, rgba)) = self.paint_active_to_rgba() {
-                return Ok(CapturedScreenshot {
-                    width: w,
-                    height: h,
-                    rgba,
-                    navigation_generation: start_gen,
-                    capture_ms: start.elapsed().as_millis() as u64,
-                    source: "frame_ready_fallback",
+            let result_slot: Rc<
+                RefCell<Option<Result<servo::RgbaImage, servo::ScreenshotCaptureError>>>,
+            > = Rc::new(RefCell::new(None));
+            let slot_cb = Rc::clone(&result_slot);
+            {
+                let wv = self
+                    .webviews
+                    .get(&start_tab_id)
+                    .ok_or(ServoShellError::TabNotFound(start_tab_id))?;
+                wv.show();
+                wv.resize(self.content_size);
+                wv.take_screenshot(None, move |res| {
+                    *slot_cb.borrow_mut() = Some(res);
                 });
             }
+
+            let mut last_paint = Instant::now();
+            let mut superseded_err: Option<ServoShellError> = None;
+            // Do NOT call `paint_active_only()` eagerly right after `take_screenshot()`:
+            // calling `render()` before WebRender publishes the new pipeline's display list
+            // can clear the framebuffer to white and let `maybe_take_screenshots()` read back
+            // a blank (255,255,255) frame. Wait for `FrameReady` / `dirty_frame` instead.
+
+            while start.elapsed() < timeout {
+                let events = self.poll();
+                let saw_frame_ready = events.iter().any(|ev| {
+                    matches!(
+                        ev,
+                        ServoTabEvent::FrameReady { tab_id } if *tab_id == start_tab_id
+                    )
+                });
+
+                let Some(tab) = self.tabs.get(start_tab_id) else {
+                    return Err(ServoShellError::TabNotFound(start_tab_id));
+                };
+                if tab.destroyed || tab.frame_state == FrameLifecycleState::Crashed {
+                    return Err(ServoShellError::Render(format!(
+                        "tab {start_tab_id} closed or crashed during screenshot"
+                    )));
+                }
+                if tab.navigation_generation != start_gen {
+                    superseded_err = Some(ServoShellError::Render(format!(
+                        "navigation superseded during screenshot (expected gen {start_gen}, now {})",
+                        tab.navigation_generation
+                    )));
+                    break;
+                }
+
+                if let Some(res) = result_slot.borrow_mut().take() {
+                    return self.finalize_take_screenshot(start_tab_id, start_gen, start, res);
+                }
+
+                let periodic_pump = start.elapsed() >= std::time::Duration::from_millis(250)
+                    && last_paint.elapsed() >= std::time::Duration::from_millis(50);
+                let frame_ready_dirty = self.delegate_state.borrow().frame_ready_dirty;
+                if saw_frame_ready || frame_ready_dirty || periodic_pump {
+                    let _ = self.paint_active_only();
+                    last_paint = Instant::now();
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+
+            if let Some(err) = superseded_err {
+                if attempt + 1 < MAX_ATTEMPTS && start.elapsed() < timeout {
+                    last_superseded_err = Some(err);
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    continue;
+                }
+                return Err(err);
+            }
+
+            // Timeout fallback: ONLY if Servo already committed a frame for this exact generation.
+            let has_committed_frame = self.tabs.get(start_tab_id).is_some_and(|t| {
+                t.navigation_generation == start_gen
+                    && t.frame_ready_generation >= start_gen
+                    && t.committed_frames > 0
+            });
+            if has_committed_frame {
+                if let Some((w, h, rgba)) = self.paint_active_to_rgba() {
+                    return Ok(CapturedScreenshot {
+                        width: w,
+                        height: h,
+                        rgba,
+                        navigation_generation: start_gen,
+                        capture_ms: start.elapsed().as_millis() as u64,
+                        source: "frame_ready_fallback",
+                    });
+                }
+            }
+
+            self.tabs.mark_frame_timed_out(start_tab_id);
+            return Err(ServoShellError::Timeout(format!(
+                "screenshot timed out after {}ms (tab={start_tab_id}, gen={start_gen}, committed={has_committed_frame})",
+                timeout.as_millis()
+            )));
         }
 
-        self.tabs.mark_frame_timed_out(start_tab_id);
-        Err(ServoShellError::Timeout(format!(
-            "screenshot timed out after {}ms (tab={start_tab_id}, gen={start_gen}, committed={has_committed_frame})",
-            timeout.as_millis()
-        )))
+        Err(last_superseded_err.unwrap_or_else(|| {
+            ServoShellError::Render(String::from("navigation superseded during screenshot"))
+        }))
     }
 
     fn finalize_take_screenshot(
@@ -3043,6 +3133,85 @@ impl ServoShell {
         crate::media_backend::shutdown_global_broker();
         if let Some(dir) = self.ephemeral_config_dir.take() {
             cleanup_ephemeral_dir(&dir);
+        }
+    }
+
+    /// Tells the active page's `WebView` to exit DOM fullscreen (`document.exitFullscreen()`).
+    pub fn exit_active_fullscreen(&self) {
+        if let Some(wv) = self.active_webview() {
+            wv.exit_fullscreen();
+        }
+    }
+
+    /// Applies `tab_id`'s current `muted` flag to the isolated WASAPI `MediaBroker`.
+    ///
+    /// In multiprocess mode, mutes per content-process OS PID when isolated to `tab_id`
+    /// (preventing cross-tab bleed). When multiple tabs share the same PID (`ProcessSiteKey`
+    /// reuse on same site, or multi-tab single-process mode), returns
+    /// [`TabMuteOutcome::SharedProcess`] without silently muting unrelated tabs.
+    pub fn apply_tab_mute(&self, tab_id: ServoTabId) -> TabMuteOutcome {
+        let Some(tab) = self.tabs.get(tab_id) else {
+            return TabMuteOutcome::Deferred {
+                muted: false,
+                reason: String::from("tab not found"),
+            };
+        };
+        let muted = tab.muted;
+        let Some(wv) = self.webviews.get(&tab_id) else {
+            return TabMuteOutcome::Deferred {
+                muted,
+                reason: String::from("tab has no active WebView"),
+            };
+        };
+        let target_pids = if self.multiprocess_enabled {
+            servo_constellation::webview_content_process_pids(wv.id())
+        } else {
+            Vec::new()
+        };
+        if !target_pids.is_empty() {
+            let shared_tab_count = self
+                .webviews
+                .iter()
+                .filter(|(&other_id, other_wv)| {
+                    other_id != tab_id
+                        && servo_constellation::webview_content_process_pids(other_wv.id())
+                            .iter()
+                            .any(|pid| target_pids.contains(pid))
+                })
+                .count();
+            if shared_tab_count > 0 {
+                return TabMuteOutcome::SharedProcess {
+                    muted,
+                    shared_tab_count,
+                };
+            }
+            let mut players_updated = 0usize;
+            for pid in target_pids {
+                match crate::media_backend::set_session_mute_by_pid(pid, muted) {
+                    Ok(n) => players_updated += n,
+                    Err(reason) => return TabMuteOutcome::Deferred { muted, reason },
+                }
+            }
+            return TabMuteOutcome::Applied {
+                muted,
+                players_updated,
+                isolated_pid: true,
+            };
+        }
+        // Single-process or not-yet-spawned PID: only use global mute when this is the sole web tab.
+        if self.webviews.len() <= 1 {
+            return match crate::media_backend::set_all_mute(muted) {
+                Ok(players_updated) => TabMuteOutcome::Applied {
+                    muted,
+                    players_updated,
+                    isolated_pid: false,
+                },
+                Err(reason) => TabMuteOutcome::Deferred { muted, reason },
+            };
+        }
+        TabMuteOutcome::SharedProcess {
+            muted,
+            shared_tab_count: self.webviews.len().saturating_sub(1),
         }
     }
 

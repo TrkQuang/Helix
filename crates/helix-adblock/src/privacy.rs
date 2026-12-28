@@ -78,6 +78,16 @@ pub const ABPVN_CORE_RULES: &str = "\
 ||accesstrade.vn^$third-party
 ||pop.vn^$third-party
 ||sspapi.zenyou.market^
+||la2.vnecdn.net^
+||adp.vnecdn.net^
+||imasdk.googleapis.com^
+||amcdn.vn^
+||contineljs.com^
+||deqik.com^
+||newsroom.bi^$third-party
+||prod.uidapi.com^
+||sdk.mrf.io^
+||onthe.io^
 ##div[id^=\"admicro_\"]
 ##div[id^=\"ads_zone_\"]
 ##div.box-quang-cao
@@ -234,4 +244,118 @@ pub fn save_custom_rules_file(
     }
     atomic_write_file(path, rules.as_bytes())?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use adblock::lists::{FilterSet, ParseOptions};
+    use adblock::request::Request;
+    use adblock::Engine;
+
+    use super::ABPVN_CORE_RULES;
+
+    fn build_abpvn_engine() -> Engine {
+        let mut fs = FilterSet::new(true);
+        fs.add_filter_list(ABPVN_CORE_RULES.to_owned(), ParseOptions::default());
+        Engine::new_with_filter_set(fs)
+    }
+
+    #[test]
+    fn abpvn_core_blocks_verified_vn_trackers_without_cdn_false_positives() {
+        let engine = build_abpvn_engine();
+
+        let should_block = [
+            (
+                "https://la2.vnecdn.net/adp_banner.js",
+                "https://vnexpress.net/",
+                "script",
+            ),
+            (
+                "https://adp.vnecdn.net/fopt.js",
+                "https://vnexpress.net/",
+                "script",
+            ),
+            (
+                "https://imasdk.googleapis.com/js/sdkloader/ima3.js",
+                "https://vnexpress.net/",
+                "script",
+            ),
+            (
+                "https://static.amcdn.vn/core/analytics.js",
+                "https://thanhnien.vn/",
+                "script",
+            ),
+            (
+                "https://contineljs.com/lgnews.js",
+                "https://thanhnien.vn/",
+                "script",
+            ),
+            (
+                "https://deqik.com/tag.js",
+                "https://thanhnien.vn/",
+                "script",
+            ),
+            (
+                "https://events.newsroom.bi/ingest.v1.php",
+                "https://thanhnien.vn/",
+                "xmlhttprequest",
+            ),
+            (
+                "https://prod.uidapi.com/v2/token/generate",
+                "https://thanhnien.vn/",
+                "xmlhttprequest",
+            ),
+            (
+                "https://sdk.mrf.io/statics/marfeel-sdk.js",
+                "https://thanhnien.vn/",
+                "script",
+            ),
+            (
+                "https://cdn.onthe.io/io.js",
+                "https://thanhnien.vn/",
+                "script",
+            ),
+        ];
+
+        for (url, source, rtype) in should_block {
+            let req = Request::new(url, source, rtype, "get").expect("valid request");
+            let res = engine.check_network_request(&req);
+            assert!(
+                res.should_block(),
+                "expected ABPVN_CORE_RULES to block {url} (from {source}, {rtype})"
+            );
+        }
+
+        let must_allow = [
+            (
+                "https://s1.vnecdn.net/app.js",
+                "https://vnexpress.net/",
+                "script",
+            ),
+            (
+                "https://thanhnien.mediacdn.vn/main.css",
+                "https://thanhnien.vn/",
+                "stylesheet",
+            ),
+            (
+                "https://js.aiservice.vn/script.js",
+                "https://thanhnien.vn/",
+                "script",
+            ),
+            (
+                "https://events.newsroom.bi/app.js",
+                "https://newsroom.bi/",
+                "script",
+            ),
+        ];
+
+        for (url, source, rtype) in must_allow {
+            let req = Request::new(url, source, rtype, "get").expect("valid request");
+            let res = engine.check_network_request(&req);
+            assert!(
+                !res.should_block(),
+                "expected ABPVN_CORE_RULES to allow {url} (from {source}, {rtype})"
+            );
+        }
+    }
 }

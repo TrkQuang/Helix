@@ -47,6 +47,17 @@ pub const fn should_count_underrun(padded_silence: bool, eof_reached: bool) -> b
     padded_silence && !eof_reached
 }
 
+/// Computes effective linear gain applied to PCM samples before writing to WASAPI.
+///
+/// Always returns `0.0` when `muted` is `true`, and clamps non-finite/out-of-range volume safely.
+pub fn effective_audio_gain(volume: f32, muted: bool) -> f32 {
+    if muted || !volume.is_finite() {
+        0.0
+    } else {
+        volume.clamp(0.0, 1.0)
+    }
+}
+
 fn fill_audio_buffer(
     render_client: &IAudioRenderClient,
     state: &Arc<(Mutex<AudioSharedState>, Condvar)>,
@@ -70,7 +81,7 @@ fn fill_audio_buffer(
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let total_samples = (avail_frames as usize) * (dev_ch as usize);
-            let gain = if st.muted { 0.0 } else { st.volume };
+            let gain = effective_audio_gain(st.volume, st.muted);
             match mix_fmt {
                 MixFormatKind::Float32 => {
                     let dst = std::slice::from_raw_parts_mut(ptr.cast::<f32>(), total_samples);
@@ -718,4 +729,19 @@ fn resample_and_remix(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effective_audio_gain_respects_mute_and_clamps_volume() {
+        assert!((effective_audio_gain(0.75, false) - 0.75).abs() < f32::EPSILON);
+        assert!(effective_audio_gain(0.75, true).abs() < f32::EPSILON);
+        assert!((effective_audio_gain(1.5, false) - 1.0).abs() < f32::EPSILON);
+        assert!(effective_audio_gain(-0.2, false).abs() < f32::EPSILON);
+        assert!(effective_audio_gain(f32::NAN, false).abs() < f32::EPSILON);
+        assert!(effective_audio_gain(f32::INFINITY, false).abs() < f32::EPSILON);
+    }
 }

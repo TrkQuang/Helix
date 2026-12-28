@@ -825,6 +825,8 @@ mod imp {
         devtools: DevToolsState,
         devtools_rx: Option<DevToolsResultRx>,
         downloads: DownloadManager,
+        browser_fullscreen: bool,
+        dom_fullscreen: bool,
         pre_fullscreen_maximized: bool,
         scrollbar_strip_buf: Vec<u8>,
         hscroll_strip_buf: Vec<u8>,
@@ -855,12 +857,11 @@ mod imp {
         }
 
         fn devtools_height_phys(&self, win_h: u32) -> u32 {
+            if self.chrome.is_fullscreen {
+                return 0;
+            }
             let scale = self.scale() as f32;
-            let chrome_css = if self.chrome.is_fullscreen {
-                0.0
-            } else {
-                self.chrome.height
-            };
+            let chrome_css = self.chrome.height;
             let win_h_css = win_h as f32 / scale.max(0.5);
             (self.devtools.effective_height(win_h_css, chrome_css) * scale).round() as u32
         }
@@ -1011,7 +1012,8 @@ mod imp {
             }
         }
 
-        fn set_fullscreen_mode(&mut self, next: bool) {
+        fn apply_fullscreen_state(&mut self) {
+            let next = self.browser_fullscreen || self.dom_fullscreen;
             if self.chrome.is_fullscreen == next {
                 return;
             }
@@ -1021,6 +1023,7 @@ mod imp {
                 self.chrome.is_fullscreen = true;
                 self.chrome.overlay = ActiveOverlay::None;
                 self.chrome.address_focused = false;
+                self.chrome.context_menu.close();
                 self.chrome.close_shields_panel();
             } else {
                 self.chrome.is_fullscreen = false;
@@ -1038,6 +1041,16 @@ mod imp {
             }
             self.sync_resize();
             self.redraw();
+        }
+
+        fn exit_dom_fullscreen_if_active(&mut self) {
+            if self.dom_fullscreen {
+                self.dom_fullscreen = false;
+                if let Some(ref shell) = self.shell {
+                    shell.exit_active_fullscreen();
+                }
+                self.apply_fullscreen_state();
+            }
         }
 
         fn dispatch_devtools_action(
@@ -1614,14 +1627,38 @@ mod imp {
                         &mut self.shell,
                         self.chrome.tabs.get(i).map(|t| crate::ServoTabId(t.id)),
                     ) {
-                        if let Some(t) = shell.tabs.get_mut(tab_id) {
-                            t.muted = !t.muted;
-                            let muted = t.muted;
-                            self.chrome.status_message = Some(String::from(if muted {
-                                "Tab muted (WebAudio per-tab mute blocked by upstream Servo 0.9.0)"
-                            } else {
-                                "Tab unmuted"
-                            }));
+                        if shell.tabs.toggle_mute(tab_id).is_some() {
+                            let msg = match shell.apply_tab_mute(tab_id) {
+                                crate::engine::TabMuteOutcome::Applied {
+                                    muted: true,
+                                    isolated_pid,
+                                    ..
+                                } => {
+                                    if isolated_pid {
+                                        "Tab muted (HTML5 media muted via WASAPI; WebAudio blocked by upstream Servo 0.9.0)"
+                                    } else {
+                                        "Tab muted (sole-tab WASAPI mute; WebAudio blocked by upstream Servo 0.9.0)"
+                                    }
+                                }
+                                crate::engine::TabMuteOutcome::Applied { muted: false, .. } => {
+                                    "Tab unmuted"
+                                }
+                                crate::engine::TabMuteOutcome::SharedProcess { muted, .. } => {
+                                    if muted {
+                                        "Tab marked muted (shares content process with another tab; cannot isolate per-tab audio)"
+                                    } else {
+                                        "Tab unmarked muted (shared content process)"
+                                    }
+                                }
+                                crate::engine::TabMuteOutcome::Deferred { muted, .. } => {
+                                    if muted {
+                                        "Tab muted (will apply when media session starts)"
+                                    } else {
+                                        "Tab unmuted"
+                                    }
+                                }
+                            };
+                            self.chrome.status_message = Some(String::from(msg));
                         }
                         shell.tabs.sync_chrome(&mut self.chrome);
                     }
@@ -1690,6 +1727,7 @@ mod imp {
             let mut needs_redraw = false;
             let mut want_shields_sync = false;
             let mut pending_fullscreen: Option<bool> = None;
+            let mut pending_mute_sync: Vec<crate::ServoTabId> = Vec::new();
             let chrome_top_px = f64::from(self.chrome_height_phys());
             let scale_f32 = self.scale() as f32;
             {
@@ -1760,9 +1798,14 @@ mod imp {
                                 needs_redraw = true;
                             }
                         }
-                        ServoTabEvent::FullscreenChanged { is_fullscreen, .. } => {
-                            pending_fullscreen = Some(is_fullscreen);
-                            needs_redraw = true;
+                        ServoTabEvent::FullscreenChanged {
+                            tab_id,
+                            is_fullscreen,
+                        } => {
+                            if Some(tab_id) == shell.tabs.active_tab_id() {
+                                pending_fullscreen = Some(is_fullscreen);
+                                needs_redraw = true;
+                            }
                         }
                         ServoTabEvent::ImeControlChanged { rect, .. } => {
                             self.ime.set_web_ime_rect(rect);
@@ -1819,20 +1862,26 @@ mod imp {
                                 needs_redraw = true;
                             }
                         }
-                        ServoTabEvent::LoadStatusChanged {
-                            tab_id,
-                            status: TabLoadStatus::Complete,
-                        } => {
-                            self.scrollbar_dirty = true;
-                            if let Some(tab) = shell.tabs.get(tab_id) {
-                                let is_priv = self.profile.private_mode || tab.is_private;
-                                self.profile.history.record_visit(
-                                    &tab.nav.url,
-                                    &tab.nav.title,
-                                    is_priv,
-                                );
-                                if !is_priv {
-                                    let _ = self.profile.save_history();
+                        ServoTabEvent::LoadStatusChanged { tab_id, status } => {
+                            if matches!(
+                                status,
+                                TabLoadStatus::HeadParsed | TabLoadStatus::Complete
+                            ) && shell.tabs.get(tab_id).is_some_and(|t| t.muted)
+                            {
+                                pending_mute_sync.push(tab_id);
+                            }
+                            if status == TabLoadStatus::Complete {
+                                self.scrollbar_dirty = true;
+                                if let Some(tab) = shell.tabs.get(tab_id) {
+                                    let is_priv = self.profile.private_mode || tab.is_private;
+                                    self.profile.history.record_visit(
+                                        &tab.nav.url,
+                                        &tab.nav.title,
+                                        is_priv,
+                                    );
+                                    if !is_priv {
+                                        let _ = self.profile.save_history();
+                                    }
                                 }
                             }
                         }
@@ -2052,12 +2101,20 @@ mod imp {
                         needs_redraw = true;
                     }
                 }
+                if !pending_mute_sync.is_empty() {
+                    pending_mute_sync.sort_by_key(|id| id.0);
+                    pending_mute_sync.dedup();
+                    for tid in pending_mute_sync {
+                        let _ = shell.apply_tab_mute(tid);
+                    }
+                }
                 if self.shields_dirty {
                     want_shields_sync = true;
                 }
             }
             if let Some(is_fs) = pending_fullscreen {
-                self.set_fullscreen_mode(is_fs);
+                self.dom_fullscreen = is_fs;
+                self.apply_fullscreen_state();
             }
             if want_shields_sync {
                 self.sync_shields_panel_snapshot();
@@ -2096,6 +2153,7 @@ mod imp {
                     | ChromeAction::NavigateInput(_)
             );
             let mut close_find_resize = false;
+            let mut sync_fullscreen_after = false;
             let mut pending_window_cmd = None;
             {
                 let Some(ref mut shell) = self.shell else {
@@ -2156,6 +2214,11 @@ mod imp {
                         self.shields_dirty = true;
                     }
                     ChromeAction::SelectTab(idx) => {
+                        if self.dom_fullscreen {
+                            self.dom_fullscreen = false;
+                            shell.exit_active_fullscreen();
+                            sync_fullscreen_after = true;
+                        }
                         self.chrome.address_focused = false;
                         shell.select_index(idx, self.focus == FocusTarget::WebContent);
                         self.last_rgba = None;
@@ -2174,6 +2237,10 @@ mod imp {
                     }
                     ChromeAction::CloseTab(idx) => {
                         if let Some(id) = shell.tabs.tabs().get(idx).map(|t| t.id) {
+                            if Some(id) == shell.tabs.active_tab_id() && self.dom_fullscreen {
+                                self.dom_fullscreen = false;
+                                sync_fullscreen_after = true;
+                            }
                             self.devtools.remove_tab(id.0);
                             if shell.close_tab(id).is_none() {
                                 let _ = shell.open_tab(NEW_TAB_URL, true);
@@ -2314,6 +2381,9 @@ mod imp {
                 self.find_rx = None;
                 self.sync_resize();
             }
+            if sync_fullscreen_after {
+                self.apply_fullscreen_state();
+            }
             if let Some(ref shell) = self.shell {
                 shell.tabs.sync_chrome(&mut self.chrome);
             }
@@ -2374,6 +2444,7 @@ mod imp {
                     self.apply_chrome_action(event_loop, ChromeAction::ToggleBookmark);
                 }
                 BrowserShortcut::NextTab => {
+                    self.exit_dom_fullscreen_if_active();
                     if let Some(ref mut shell) = self.shell {
                         shell.cycle_tab(true, self.focus == FocusTarget::WebContent);
                     }
@@ -2381,6 +2452,7 @@ mod imp {
                     self.shields_dirty = true;
                 }
                 BrowserShortcut::PrevTab => {
+                    self.exit_dom_fullscreen_if_active();
                     if let Some(ref mut shell) = self.shell {
                         shell.cycle_tab(false, self.focus == FocusTarget::WebContent);
                     }
@@ -2388,6 +2460,7 @@ mod imp {
                     self.shields_dirty = true;
                 }
                 BrowserShortcut::SelectTabNumber(idx) => {
+                    self.exit_dom_fullscreen_if_active();
                     if let Some(ref mut shell) = self.shell {
                         self.chrome.address_focused = false;
                         shell.select_index(idx, self.focus == FocusTarget::WebContent);
@@ -2458,8 +2531,18 @@ mod imp {
                     self.sync_resize();
                 }
                 BrowserShortcut::ToggleFullscreen => {
-                    let next = !self.chrome.is_fullscreen;
-                    self.set_fullscreen_mode(next);
+                    if self.browser_fullscreen {
+                        self.browser_fullscreen = false;
+                        if self.dom_fullscreen {
+                            self.dom_fullscreen = false;
+                            if let Some(ref shell) = self.shell {
+                                shell.exit_active_fullscreen();
+                            }
+                        }
+                    } else {
+                        self.browser_fullscreen = true;
+                    }
+                    self.apply_fullscreen_state();
                 }
                 BrowserShortcut::ToggleDevTools => {
                     if let Some(ref shell) = self.shell {
@@ -2512,8 +2595,11 @@ mod imp {
                     if self.ime.is_composing() {
                         let acts = self.ime.on_escape_key();
                         self.apply_ime_actions_no_loop(acts);
-                    } else if self.chrome.is_fullscreen {
-                        self.set_fullscreen_mode(false);
+                    } else if self.dom_fullscreen {
+                        self.exit_dom_fullscreen_if_active();
+                    } else if self.browser_fullscreen {
+                        self.browser_fullscreen = false;
+                        self.apply_fullscreen_state();
                     } else if self.chrome.address_focused
                         || self.chrome.overlay == ActiveOverlay::Suggestions
                     {
@@ -3163,6 +3249,7 @@ mod imp {
                         return;
                     }
                     if self.devtools.open
+                        && !self.chrome.is_fullscreen
                         && self
                             .devtools
                             .handle_pointer_move(win_w_css, win_h_css, chrome_css, px_css, py_css)
@@ -3376,6 +3463,7 @@ mod imp {
                     if state == ElementState::Pressed
                         && button == winit::event::MouseButton::Left
                         && self.chrome.sidebar.open
+                        && !self.chrome.is_fullscreen
                     {
                         if let Some(act) = self.chrome.sidebar.on_click(
                             win_w_css,
@@ -3404,7 +3492,7 @@ mod imp {
                     }
                     // Contain ALL mouse buttons (incl. right/middle) inside open DevTools drawer
                     // so they never leak into the web page underneath.
-                    if self.devtools.open {
+                    if self.devtools.open && !self.chrome.is_fullscreen {
                         let dt_top =
                             win_h_css - self.devtools.effective_height(win_h_css, chrome_css);
                         if py_css >= dt_top {
@@ -3541,6 +3629,7 @@ mod imp {
                     });
                     let scale = self.scale();
                     if self.devtools.open
+                        && !self.chrome.is_fullscreen
                         && self.devtools.handle_scroll(
                             win_sz.0 as f32 / scale as f32,
                             win_sz.1 as f32 / scale as f32,
@@ -4133,6 +4222,8 @@ mod imp {
             devtools: DevToolsState::new(),
             devtools_rx: None,
             downloads,
+            browser_fullscreen: false,
+            dom_fullscreen: false,
             pre_fullscreen_maximized: false,
             scrollbar_strip_buf: Vec::new(),
             hscroll_strip_buf: Vec::new(),

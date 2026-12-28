@@ -80,6 +80,35 @@ pub fn shutdown_global_broker() {
     }
 }
 
+/// Mutes or unmutes all active and future WASAPI HTML5 media players owned by `pid`.
+///
+/// # Errors
+/// Returns an error string if the Browser-process [`MediaBroker`] is unavailable or fails.
+pub fn set_session_mute_by_pid(pid: u32, muted: bool) -> Result<usize, String> {
+    let broker =
+        get_global_broker().ok_or_else(|| String::from("media broker unavailable"))?;
+    broker
+        .set_session_mute_by_pid(pid, muted)
+        .map_err(|e| e.to_string())
+}
+
+/// Mutes or unmutes all active and future WASAPI HTML5 media players across all sessions.
+///
+/// # Errors
+/// Returns an error string if the Browser-process [`MediaBroker`] is unavailable or fails.
+pub fn set_all_mute(muted: bool) -> Result<usize, String> {
+    let broker =
+        get_global_broker().ok_or_else(|| String::from("media broker unavailable"))?;
+    broker.set_all_mute(muted).map_err(|e| e.to_string())
+}
+
+/// Clears remembered per-PID mute state once a content process is no longer referenced by any tab.
+pub fn clear_pid_mute(pid: u32) {
+    if let Some(broker) = get_global_broker() {
+        broker.clear_pid_mute(pid);
+    }
+}
+
 /// Installs [`HelixServoMediaBackend`] into `ServoMedia`'s global `OnceLock` and waits
 /// synchronously so Servo never races to initialize `DummyBackend`.
 pub fn install_helix_media_backend() {

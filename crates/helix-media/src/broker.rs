@@ -2,7 +2,7 @@
 //!
 //! Zero unsafe code in this module: Job Object containment reuses `helix_sandbox::WindowsJobObject`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
@@ -395,11 +395,89 @@ struct LiveUtility {
     disconnected: Arc<AtomicBool>,
 }
 
+#[derive(Default)]
+struct MuteRegistry {
+    /// Active broker `player_id`s owned by each client PID.
+    pid_players: HashMap<u32, HashSet<u64>>,
+    /// Reverse index from broker `player_id` to owning client PID.
+    player_to_pid: HashMap<u64, u32>,
+    /// Explicit per-PID mute overrides (takes precedence over `global_muted`).
+    pid_mute_state: HashMap<u32, bool>,
+    /// Default mute state applied to PIDs without an explicit override.
+    global_muted: bool,
+}
+
+impl MuteRegistry {
+    fn is_pid_muted(&self, pid: u32) -> bool {
+        self.pid_mute_state
+            .get(&pid)
+            .copied()
+            .unwrap_or(self.global_muted)
+    }
+
+    fn register_player(&mut self, pid: u32, player_id: u64) -> bool {
+        self.pid_players.entry(pid).or_default().insert(player_id);
+        self.player_to_pid.insert(player_id, pid);
+        self.is_pid_muted(pid)
+    }
+
+    fn unregister_player(&mut self, player_id: u64) -> Option<u32> {
+        let pid = self.player_to_pid.remove(&player_id)?;
+        if let Some(set) = self.pid_players.get_mut(&pid) {
+            set.remove(&player_id);
+            if set.is_empty() {
+                self.pid_players.remove(&pid);
+            }
+        }
+        Some(pid)
+    }
+
+    fn set_pid_mute(&mut self, pid: u32, muted: bool) -> Vec<u64> {
+        self.pid_mute_state.insert(pid, muted);
+        self.pid_players
+            .get(&pid)
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    fn set_all_mute(&mut self, muted: bool) -> Vec<u64> {
+        self.global_muted = muted;
+        self.pid_mute_state.clear();
+        self.player_to_pid.keys().copied().collect()
+    }
+
+    fn active_players_for_pid(&self, pid: u32) -> usize {
+        self.pid_players.get(&pid).map_or(0, HashSet::len)
+    }
+
+    fn active_player_pids(&self) -> Vec<u32> {
+        let mut pids: Vec<u32> = self.pid_players.keys().copied().collect();
+        pids.sort_unstable();
+        pids
+    }
+
+    fn clear_pid_mute(&mut self, pid: u32) {
+        self.pid_mute_state.remove(&pid);
+    }
+
+    fn clear_pid_mute_if_idle(&mut self, pid: u32) {
+        if !self.pid_players.contains_key(&pid) {
+            self.pid_mute_state.remove(&pid);
+        }
+    }
+
+    fn clear_active_players(&mut self) {
+        self.pid_players.clear();
+        self.player_to_pid.clear();
+    }
+}
+
 struct BrokerInner {
     exe_path: PathBuf,
     limits: MediaLimits,
     live: Option<LiveUtility>,
     players: Arc<Mutex<HashMap<u64, SyncSender<MediaEvent>>>>,
+    mute_registry: Arc<Mutex<MuteRegistry>>,
     caps_waiters: Arc<Mutex<Vec<mpsc::Sender<MediaCapabilities>>>>,
     self_sec_waiters: Arc<Mutex<Vec<mpsc::Sender<SelfSecurityReport>>>>,
     shared_frame_waiters: Arc<Mutex<Vec<mpsc::Sender<(u64, SharedFrameMetadata)>>>>,
@@ -530,6 +608,7 @@ impl MediaBroker {
                 limits: MediaLimits::default(),
                 live: None,
                 players: Arc::new(Mutex::new(HashMap::new())),
+                mute_registry: Arc::new(Mutex::new(MuteRegistry::default())),
                 caps_waiters: Arc::new(Mutex::new(Vec::new())),
                 self_sec_waiters: Arc::new(Mutex::new(Vec::new())),
                 shared_frame_waiters: Arc::new(Mutex::new(Vec::new())),
@@ -798,6 +877,7 @@ impl MediaBroker {
             let _ = self.destroy_player(player_id);
             return Err(e);
         }
+        self.register_player_and_sync_mute(std::process::id(), player_id);
         Ok(MediaPlayerClient {
             player_id,
             broker: self.clone(),
@@ -977,15 +1057,183 @@ impl MediaBroker {
         write_command(writer, &cmd)
     }
 
-    fn destroy_player(&self, player_id: u64) -> Result<(), MediaError> {
-        let (players, reg) = {
+    /// Sets the mute state for all active and future media players belonging to `pid`.
+    ///
+    /// Returns the number of currently active players to which `SetMute` was sent. If the media
+    /// utility process is not currently running, records the preference without spawning it and
+    /// returns `Ok(0)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MediaError`] if the broker mutex is poisoned or sending `SetMute` over IPC fails.
+    pub fn set_session_mute_by_pid(&self, pid: u32, muted: bool) -> Result<usize, MediaError> {
+        let (mute_reg, is_live) = {
             let st = self
                 .inner
                 .lock()
                 .map_err(|_| MediaError::Process(String::from("broker mutex poisoned")))?;
-            (Arc::clone(&st.players), st.gpu_registry.clone())
+            (Arc::clone(&st.mute_registry), st.live.is_some())
+        };
+        let targets = {
+            let mut reg = mute_reg
+                .lock()
+                .map_err(|_| MediaError::Process(String::from("mute registry mutex poisoned")))?;
+            reg.set_pid_mute(pid, muted)
+        };
+        if !is_live || targets.is_empty() {
+            return Ok(0);
+        }
+        let mut sent = 0_usize;
+        for player_id in targets {
+            self.send_raw(MediaCommand::SetMute { player_id, muted })?;
+            sent += 1;
+        }
+        Ok(sent)
+    }
+
+    /// Sets the global mute state across all active and future media players.
+    ///
+    /// Clears any per-PID mute overrides and sends `SetMute` to every active player when the
+    /// utility process is live. Returns the number of players updated over IPC.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MediaError`] if the broker mutex is poisoned or sending `SetMute` over IPC fails.
+    pub fn set_all_mute(&self, muted: bool) -> Result<usize, MediaError> {
+        let (mute_reg, is_live) = {
+            let st = self
+                .inner
+                .lock()
+                .map_err(|_| MediaError::Process(String::from("broker mutex poisoned")))?;
+            (Arc::clone(&st.mute_registry), st.live.is_some())
+        };
+        let targets = {
+            let mut reg = mute_reg
+                .lock()
+                .map_err(|_| MediaError::Process(String::from("mute registry mutex poisoned")))?;
+            reg.set_all_mute(muted)
+        };
+        if !is_live || targets.is_empty() {
+            return Ok(0);
+        }
+        let mut sent = 0_usize;
+        for player_id in targets {
+            self.send_raw(MediaCommand::SetMute { player_id, muted })?;
+            sent += 1;
+        }
+        Ok(sent)
+    }
+
+    /// Returns the number of currently active media players owned by client `pid`.
+    pub fn active_players_for_pid(&self, pid: u32) -> usize {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|st| {
+                st.mute_registry
+                    .lock()
+                    .ok()
+                    .map(|reg| reg.active_players_for_pid(pid))
+            })
+            .unwrap_or(0)
+    }
+
+    /// Returns `true` if `pid` is currently muted (via per-PID override or global mute).
+    pub fn is_pid_muted(&self, pid: u32) -> bool {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|st| st.mute_registry.lock().ok().map(|reg| reg.is_pid_muted(pid)))
+            .unwrap_or(false)
+    }
+
+    /// Returns `true` if global mute is currently enabled.
+    pub fn is_global_muted(&self) -> bool {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|st| st.mute_registry.lock().ok().map(|reg| reg.global_muted))
+            .unwrap_or(false)
+    }
+
+    /// Returns a sorted list of client PIDs that currently own at least one active player.
+    pub fn active_player_pids(&self) -> Vec<u32> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|st| {
+                st.mute_registry
+                    .lock()
+                    .ok()
+                    .map(|reg| reg.active_player_pids())
+            })
+            .unwrap_or_default()
+    }
+
+    /// Clears any explicit per-PID mute override for `pid` (falling back to global mute state).
+    pub fn clear_pid_mute(&self, pid: u32) {
+        if let Ok(st) = self.inner.lock() {
+            if let Ok(mut reg) = st.mute_registry.lock() {
+                reg.clear_pid_mute(pid);
+            }
+        }
+    }
+
+    fn clear_pid_mute_if_idle(&self, pid: u32) {
+        if let Ok(st) = self.inner.lock() {
+            if let Ok(mut reg) = st.mute_registry.lock() {
+                reg.clear_pid_mute_if_idle(pid);
+            }
+        }
+    }
+
+    fn register_player_and_sync_mute(&self, owner_pid: u32, player_id: u64) {
+        self.register_player_and_sync_mute_with(owner_pid, player_id, |cmd| self.send_raw(cmd));
+    }
+
+    fn register_player_and_sync_mute_with<F>(
+        &self,
+        owner_pid: u32,
+        player_id: u64,
+        mut send_fn: F,
+    ) where
+        F: FnMut(MediaCommand) -> Result<(), MediaError>,
+    {
+        let should_mute = self
+            .inner
+            .lock()
+            .ok()
+            .and_then(|st| {
+                st.mute_registry
+                    .lock()
+                    .ok()
+                    .map(|mut reg| reg.register_player(owner_pid, player_id))
+            })
+            .unwrap_or(false);
+        if should_mute {
+            let _ = send_fn(MediaCommand::SetMute {
+                player_id,
+                muted: true,
+            });
+        }
+    }
+
+    fn destroy_player(&self, player_id: u64) -> Result<(), MediaError> {
+        let (players, mute_reg, reg) = {
+            let st = self
+                .inner
+                .lock()
+                .map_err(|_| MediaError::Process(String::from("broker mutex poisoned")))?;
+            (
+                Arc::clone(&st.players),
+                Arc::clone(&st.mute_registry),
+                st.gpu_registry.clone(),
+            )
         };
         reg.remove_player(player_id);
+        if let Ok(mut mreg) = mute_reg.lock() {
+            let _ = mreg.unregister_player(player_id);
+        }
         if let Ok(mut map) = players.lock() {
             map.remove(&player_id);
         }
@@ -1031,6 +1279,9 @@ impl MediaBroker {
             };
             st.last_idle_since = None;
             st.gpu_registry.clear_all();
+            if let Ok(mut mreg) = st.mute_registry.lock() {
+                mreg.clear_active_players();
+            }
             if let Ok(mut ph) = st.utility_proc_handle.lock() {
                 *ph = None;
             }
@@ -1328,7 +1579,7 @@ fn run_renderer_bridge_session(
     expected_token: [u8; AUTH_TOKEN_LEN],
     broker: MediaBroker,
 ) {
-    let Ok((mut reader, evt_writer, _client_pid)) = server.accept() else {
+    let Ok((mut reader, evt_writer, client_pid)) = server.accept() else {
         return;
     };
     let writer = Arc::new(Mutex::new(evt_writer));
@@ -1439,6 +1690,7 @@ fn run_renderer_bridge_session(
                         }
                         return Err(err);
                     }
+                    broker.register_player_and_sync_mute(client_pid, broker_id);
                     Ok((broker_id, rx))
                 });
                 match res {
@@ -1558,6 +1810,7 @@ fn run_renderer_bridge_session(
         a.store(0, Ordering::Release);
         let _ = broker.destroy_player(broker_id);
     }
+    broker.clear_pid_mute_if_idle(client_pid);
 }
 
 fn rewrite_command_player_id(cmd: &mut MediaCommand, new_id: u64) {
@@ -1872,5 +2125,98 @@ mod tests {
         let mut ev = MediaEvent::PlayerCreated { player_id: 999 };
         rewrite_event_player_id(&mut ev, 7);
         assert!(matches!(ev, MediaEvent::PlayerCreated { player_id: 7 }));
+    }
+
+    #[test]
+    fn mute_registry_tracks_per_pid_global_and_cleanup() {
+        let mut reg = MuteRegistry::default();
+        assert!(!reg.is_pid_muted(100));
+        assert_eq!(reg.active_players_for_pid(100), 0);
+
+        // Pre-mute PID 100 before any player exists; newly registered player inherits mute.
+        assert!(reg.set_pid_mute(100, true).is_empty());
+        assert!(reg.is_pid_muted(100));
+        assert!(!reg.is_pid_muted(200));
+
+        assert!(reg.register_player(100, 1));
+        assert!(!reg.register_player(200, 2));
+        assert_eq!(reg.active_players_for_pid(100), 1);
+        assert_eq!(reg.active_player_pids(), vec![100, 200]);
+
+        // Unmuting PID 100 targets only player 1.
+        assert_eq!(reg.set_pid_mute(100, false), vec![1]);
+        assert!(!reg.is_pid_muted(100));
+
+        // Global mute overrides per-PID states and targets all active players.
+        let mut all = reg.set_all_mute(true);
+        all.sort_unstable();
+        assert_eq!(all, vec![1, 2]);
+        assert!(reg.is_pid_muted(100));
+        assert!(reg.is_pid_muted(300));
+        assert!(reg.register_player(300, 3));
+
+        // Per-PID unmute overrides global mute for that PID only.
+        assert_eq!(reg.set_pid_mute(200, false), vec![2]);
+        assert!(!reg.is_pid_muted(200));
+        assert!(reg.is_pid_muted(100));
+
+        // Removing the last player for PID 100 cleans up pid_players entry.
+        assert_eq!(reg.unregister_player(1), Some(100));
+        assert_eq!(reg.active_players_for_pid(100), 0);
+        assert_eq!(reg.active_player_pids(), vec![200, 300]);
+        reg.clear_pid_mute_if_idle(100);
+        assert_eq!(reg.unregister_player(2), Some(200));
+        assert_eq!(reg.unregister_player(3), Some(300));
+        assert!(reg.active_player_pids().is_empty());
+    }
+
+    #[test]
+    fn broker_pid_mute_idle_does_not_spawn_and_propagates_init_mute_over_pipe() {
+        let broker = MediaBroker::new(PathBuf::from("helix-servo-nonexistent.exe"));
+        assert_eq!(broker.set_session_mute_by_pid(4242, true).expect("mute idle pid"), 0);
+        assert!(broker.is_pid_muted(4242));
+        assert!(!broker.is_pid_muted(4243));
+        assert!(!broker.stats().running);
+        assert_eq!(broker.active_players_for_pid(4242), 0);
+
+        // Attach a loopback DualPipe pair to verify real SetMute IPC command propagation
+        // when a new player is registered under an already-muted PID.
+        let pipe = unique_local_pipe_name("media-mute-test");
+        let server = DualPipeServer::create(&pipe, None).expect("create loopback server");
+        let accept_thread = thread::spawn(move || server.accept().expect("accept loopback"));
+        let (mut writer, _evt_reader) =
+            connect_dual_pipe_verified(&pipe, Duration::from_secs(2), Some(std::process::id()))
+                .expect("connect loopback");
+        let (mut cmd_reader, _evt_writer, _client_pid) =
+            accept_thread.join().expect("join accept");
+
+        // Unmuted PID 4243 must not emit SetMute.
+        broker.register_player_and_sync_mute_with(4243, 10, |cmd| write_command(&mut writer, &cmd));
+        assert_eq!(broker.active_players_for_pid(4243), 1);
+
+        // Already-muted PID 4242 must immediately emit SetMute { player_id: 11, muted: true }.
+        broker.register_player_and_sync_mute_with(4242, 11, |cmd| write_command(&mut writer, &cmd));
+        assert_eq!(broker.active_players_for_pid(4242), 1);
+        let emitted = read_command(&mut cmd_reader).expect("read propagated SetMute");
+        assert!(
+            matches!(emitted, MediaCommand::SetMute { player_id: 11, muted: true }),
+            "expected init SetMute for player 11, got {emitted:?}"
+        );
+
+        let _ = broker.destroy_player(10);
+        let _ = broker.destroy_player(11);
+        assert_eq!(broker.active_players_for_pid(4242), 0);
+        assert_eq!(broker.active_players_for_pid(4243), 0);
+        drop(writer);
+        drop(cmd_reader);
+
+        broker.clear_pid_mute(4242);
+        assert!(!broker.is_pid_muted(4242));
+        assert_eq!(broker.set_all_mute(true).expect("global mute idle"), 0);
+        assert!(broker.is_global_muted());
+        assert!(broker.is_pid_muted(9999));
+        assert_eq!(broker.set_all_mute(false).expect("global unmute idle"), 0);
+        assert!(!broker.is_global_muted());
+        assert!(!broker.is_pid_muted(9999));
     }
 }

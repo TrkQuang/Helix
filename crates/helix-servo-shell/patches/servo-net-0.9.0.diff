@@ -1,11 +1,3 @@
-diff --git "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\servo-net-0.9.0/.cargo-ok" "b/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\servo-net-0.9.0/.cargo-ok"
-deleted file mode 100644
-index 5f8b795..0000000
---- "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\servo-net-0.9.0/.cargo-ok"
-+++ /dev/null
-@@ -1 +0,0 @@
--{"v":1}
-\ No newline at end of file
 diff --git "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\servo-net-0.9.0/connector.rs" "b/crates\\helix-servo-shell\\patches\\servo-net-0.9.0/connector.rs"
 index d13b910..d7cf7e6 100644
 --- "a/C:\\Users\\shuut\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\servo-net-0.9.0/connector.rs"
@@ -339,3 +331,123 @@ index cd37583..3bfe800 100644
      }
      context
          .state
+
+# --- Phase 16.4 Accept-Language vi-VN + PSL reg_suffix 3P matching ---
+diff --git a/crates/helix-servo-shell/patches/servo-net-0.9.0/fetch/methods.rs b/crates/helix-servo-shell/patches/servo-net-0.9.0/fetch/methods.rs
+index 12b3b0b..7922a6a 100644
+--- a/crates/helix-servo-shell/patches/servo-net-0.9.0/fetch/methods.rs
++++ b/crates/helix-servo-shell/patches/servo-net-0.9.0/fetch/methods.rs
+@@ -32,7 +32,7 @@ use net_traits::response::{Response, ResponseBody, ResponseType, TerminationReas
+ use net_traits::{
+     FetchTaskTarget, NetworkError, ReferrerPolicy, ResourceAttribute, ResourceFetchTiming,
+     ResourceFetchTimingContainer, ResourceTimeValue, ResourceTimingType, WebSocketDomAction,
+-    WebSocketNetworkEvent, set_default_accept_language,
++    WebSocketNetworkEvent,
+ };
+ use parking_lot::Mutex;
+ use profile_traits::generic_callback::GenericCallback as ProfileGenericCallback;
+@@ -55,7 +55,10 @@ use crate::fetch::fetch_params::{
+     ConsumePreloadedResources, FetchParams, SharedPreloadedResources,
+ };
+ use crate::filemanager_thread::FileManager;
+-use crate::http_loader::{HttpState, determine_requests_referrer, http_fetch, set_default_accept};
++use crate::http_loader::{
++    HttpState, determine_requests_referrer, helix_set_default_accept_language, http_fetch,
++    set_default_accept,
++};
+ use crate::protocols::{ProtocolRegistry, is_url_potentially_trustworthy};
+ use crate::request_interceptor::RequestInterceptor;
+ use crate::subresource_integrity::is_response_integrity_valid;
+@@ -253,7 +256,7 @@ pub async fn fetch(request: Request, target: Target<'_>, context: &FetchContext)
+ 
+     // Step 12. If request’s header list does not contain `Accept-Language`, then user agents should
+     // append (`Accept-Language, an appropriate header value) to request’s header list.
+-    set_default_accept_language(&mut request.headers);
++    helix_set_default_accept_language(&mut request.headers);
+ 
+     // Step 15. If request’s internal priority is null, then use request’s priority, initiator,
+     // destination, and render-blocking in an implementation-defined manner to set request’s
+diff --git a/crates/helix-servo-shell/patches/servo-net-0.9.0/http_loader.rs b/crates/helix-servo-shell/patches/servo-net-0.9.0/http_loader.rs
+index 3bfe800..a1f1d40 100644
+--- a/crates/helix-servo-shell/patches/servo-net-0.9.0/http_loader.rs
++++ b/crates/helix-servo-shell/patches/servo-net-0.9.0/http_loader.rs
+@@ -230,6 +230,24 @@ fn set_default_accept_encoding(headers: &mut HeaderMap) {
+     );
+ }
+ 
++/// Helix Phase 16.4: default `Accept-Language` header preferring Vietnamese with English fallback.
++pub(crate) const HELIX_DEFAULT_ACCEPT_LANGUAGE: &str = "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7";
++
++pub(crate) fn helix_set_default_accept_language(headers: &mut HeaderMap) {
++    let desired = HeaderValue::from_static(HELIX_DEFAULT_ACCEPT_LANGUAGE);
++    match headers.get(header::ACCEPT_LANGUAGE) {
++        None => {
++            headers.insert(header::ACCEPT_LANGUAGE, desired);
++        },
++        // Upgrade Servo's exact default single-tag value (e.g. set by `servo-script/navigation.rs:279`)
++        // while strictly preserving any custom author-supplied `Accept-Language` header.
++        Some(existing) if existing == &net_traits::get_current_locale().1 => {
++            headers.insert(header::ACCEPT_LANGUAGE, desired);
++        },
++        Some(_) => {},
++    }
++}
++
+ /// <https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-state-no-referrer-when-downgrade>
+ fn no_referrer_when_downgrade(referrer_url: ServoUrl, current_url: ServoUrl) -> Option<ServoUrl> {
+     // Step 1
+@@ -373,6 +391,31 @@ pub fn set_trim_cross_origin_referrer(enabled: bool) {
+     HELIX_TRIM_CROSS_ORIGIN_REFERRER.store(enabled, std::sync::atomic::Ordering::Relaxed);
+ }
+ 
++fn helix_is_ip_literal(host: &str) -> bool {
++    let trimmed = host
++        .strip_prefix('[')
++        .and_then(|s| s.strip_suffix(']'))
++        .unwrap_or(host);
++    trimmed.parse::<std::net::IpAddr>().is_ok()
++}
++
++fn helix_is_third_party_host(host_a: &str, host_b: &str) -> bool {
++    let a = host_a.trim_end_matches('.').to_ascii_lowercase();
++    let b = host_b.trim_end_matches('.').to_ascii_lowercase();
++    if a.is_empty() || b.is_empty() || a == b {
++        return false;
++    }
++    if helix_is_ip_literal(&a) || helix_is_ip_literal(&b) {
++        return true;
++    }
++    let reg_a = reg_suffix(&a);
++    let reg_b = reg_suffix(&b);
++    if reg_a.is_empty() || reg_b.is_empty() {
++        return true;
++    }
++    reg_a != reg_b
++}
++
+ fn helix_is_third_party_request(url: &ServoUrl, referrer: &Referrer) -> bool {
+     let ref_url = match referrer {
+         Referrer::ReferrerUrl(u) | Referrer::Client(u) => u,
+@@ -381,14 +424,7 @@ fn helix_is_third_party_request(url: &ServoUrl, referrer: &Referrer) -> bool {
+     let (Some(a), Some(b)) = (ref_url.host_str(), url.host_str()) else {
+         return false;
+     };
+-    let a = a.to_ascii_lowercase();
+-    let b = b.to_ascii_lowercase();
+-    if a == b {
+-        return false;
+-    }
+-    let a_tail = a.rsplit('.').take(2).collect::<Vec<_>>();
+-    let b_tail = b.rsplit('.').take(2).collect::<Vec<_>>();
+-    !(a_tail.len() == 2 && a_tail == b_tail)
++    helix_is_third_party_host(a, b)
+ }
+ 
+ fn set_request_cookies(
+@@ -1613,6 +1649,7 @@ async fn http_network_or_cache_fetch(
+     http_request.headers.remove(header::HOST);
+     // unlike http_loader, we should not set the accept header here
+     set_default_accept_encoding(&mut http_request.headers);
++    helix_set_default_accept_language(&mut http_request.headers);
+ 
+     let current_url = http_request.current_url();

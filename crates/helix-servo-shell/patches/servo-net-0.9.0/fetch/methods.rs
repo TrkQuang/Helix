@@ -32,7 +32,7 @@ use net_traits::response::{Response, ResponseBody, ResponseType, TerminationReas
 use net_traits::{
     FetchTaskTarget, NetworkError, ReferrerPolicy, ResourceAttribute, ResourceFetchTiming,
     ResourceFetchTimingContainer, ResourceTimeValue, ResourceTimingType, WebSocketDomAction,
-    WebSocketNetworkEvent, set_default_accept_language,
+    WebSocketNetworkEvent,
 };
 use parking_lot::Mutex;
 use profile_traits::generic_callback::GenericCallback as ProfileGenericCallback;
@@ -55,7 +55,10 @@ use crate::fetch::fetch_params::{
     ConsumePreloadedResources, FetchParams, SharedPreloadedResources,
 };
 use crate::filemanager_thread::FileManager;
-use crate::http_loader::{HttpState, determine_requests_referrer, http_fetch, set_default_accept};
+use crate::http_loader::{
+    HttpState, determine_requests_referrer, helix_set_default_accept_language, http_fetch,
+    set_default_accept,
+};
 use crate::protocols::{ProtocolRegistry, is_url_potentially_trustworthy};
 use crate::request_interceptor::RequestInterceptor;
 use crate::subresource_integrity::is_response_integrity_valid;
@@ -253,7 +256,7 @@ pub async fn fetch(request: Request, target: Target<'_>, context: &FetchContext)
 
     // Step 12. If request’s header list does not contain `Accept-Language`, then user agents should
     // append (`Accept-Language, an appropriate header value) to request’s header list.
-    set_default_accept_language(&mut request.headers);
+    helix_set_default_accept_language(&mut request.headers);
 
     // Step 15. If request’s internal priority is null, then use request’s priority, initiator,
     // destination, and render-blocking in an implementation-defined manner to set request’s

@@ -327,7 +327,7 @@ impl BrowserChromeState {
         if self.color_picker.open {
             return Some(self.color_picker.bounds(w, h));
         }
-        if self.sidebar.open {
+        if self.sidebar.open && !self.is_fullscreen {
             return Some(UiRect::new(0., 0., w, h));
         }
         if self.web_tooltip.text.is_some() || self.hover_url.is_some() {
@@ -446,8 +446,11 @@ impl BrowserChromeState {
         let l = self.layout_for_viewport(w, h);
         let mut c = Canvas::new(out, pw, bh, scale, self.light);
         let p = c.p;
-        if self.is_new_tab {
+        if self.is_new_tab && !self.is_fullscreen {
             self.paint_home(&mut c, w, h);
+        }
+        if self.is_fullscreen {
+            return;
         }
         strip::paint(&mut c, self, &l);
         nav::paint(&mut c, self, &l);
@@ -473,7 +476,7 @@ impl BrowserChromeState {
             c.rect(box_rect, p.elevated);
             c.center(name, box_rect, TOOLTIP_TEXT, MEDIUM, p.text);
         }
-        if self.sidebar.open {
+        if self.sidebar.open && !self.is_fullscreen {
             self.sidebar.paint_snapshot(
                 &mut c,
                 w,
