@@ -8,8 +8,8 @@ use std::process::ExitCode;
 #[cfg(feature = "servo-engine")]
 use helix_servo_shell::run_content_process_entry;
 use helix_servo_shell::{
-    format_help_text, format_version_text, parse_cli_args, run_servo_browser_window,
-    run_servo_headless, CliAction,
+    format_help_text, format_version_text, parse_cli_args, resolve_profile_dir,
+    run_servo_browser_window, run_servo_headless, CliAction,
 };
 
 fn handle_probe_media() -> ExitCode {
@@ -158,6 +158,37 @@ fn main() -> ExitCode {
         eprintln!(
             "WARNING: --no-sandbox-dev-only disables AppContainer isolation. FOR CONTROLLED BENCHMARKS/DEBUG ONLY."
         );
+    }
+
+    if !cfg.headless {
+        let _ = helix_sandbox::os_integration::set_app_user_model_id(
+            helix_sandbox::os_integration::HELIX_APP_USER_MODEL_ID,
+        );
+    }
+
+    // Interactive primary launches forward URLs to an already-running instance for the same profile.
+    let should_check_single_instance = !cfg.headless
+        && !cfg.new_window
+        && !cfg.private_browsing
+        && !cfg.guest_mode
+        && cfg.screenshot_path.is_none()
+        && cfg.metrics_json_path.is_none()
+        && cfg.auto_close_after_ms.is_none()
+        && !cfg.lifecycle_test
+        && cfg.probe_js.is_none();
+    if should_check_single_instance {
+        let root_dir = resolve_profile_dir(cfg.user_data_dir.as_deref());
+        let instance_key =
+            helix_servo_shell::types::single_instance_key(&root_dir, cfg.profile_id.as_deref());
+        if matches!(
+            helix_sandbox::single_instance::forward_to_existing_instance(
+                &instance_key,
+                &cfg.initial_urls,
+            ),
+            Ok(true)
+        ) {
+            return ExitCode::SUCCESS;
+        }
     }
 
     let res = if cfg.headless {

@@ -410,6 +410,22 @@ pub enum ChromeHitTarget {
     FindClose,
     /// Quick-launch shortcut tile on New Tab Page.
     NtpShortcut(usize),
+    /// Crash recovery banner "Khôi phục" button.
+    CrashBannerRestore,
+    /// Crash recovery banner "Bỏ qua" button.
+    CrashBannerDismiss,
+    /// Tab-crash surface "Tải lại tab" button.
+    TabCrashReload,
+    /// `helix://about` default browser button.
+    AboutDefaultBrowser,
+    /// `helix://about` opt-in update check toggle.
+    AboutToggleUpdates,
+    /// `helix://about` manual read-only update check button.
+    AboutCheckUpdates,
+    /// `helix://about` button to open `helix://diagnostics`.
+    AboutOpenDiagnostics,
+    /// `helix://diagnostics` sanitized bundle export button.
+    DiagnosticsExportBundle,
 }
 
 /// Action emitted by Chrome UI interaction.
@@ -446,15 +462,29 @@ pub enum ChromeAction {
     /// Toggle global ad-blocking.
     ToggleGlobalAdblock,
     /// Toggle global tracking protection.
-    ToggleGlobalTracking,
-    /// Toggle global cosmetic CSS filtering.
     ToggleGlobalCosmetic,
+    /// Toggle global cosmetic CSS filtering.
+    ToggleGlobalTracking,
     /// Trigger a non-blocking filter-list refresh.
     RefreshShieldsLists,
     /// Close the find-in-page bar.
     CloseFindBar,
     /// Find-in-page query text updated.
     FindQueryChanged(String),
+    /// Restore previous session tabs from the dirty-exit recovery banner.
+    RestoreCrashedSession,
+    /// Dismiss the dirty-exit recovery banner without restoring.
+    DismissCrashBanner,
+    /// Reload only the currently crashed tab.
+    ReloadCrashedTab,
+    /// Register Helix as user-scope default browser and open Windows Default Apps.
+    SetDefaultBrowser,
+    /// Toggle opt-in HTTPS update checking.
+    ToggleCheckUpdatesOptIn,
+    /// Run a manual read-only HTTPS update check.
+    CheckUpdatesNow,
+    /// Export a sanitized diagnostic bundle via `save_file_dialog`.
+    ExportDiagnosticsBundle,
     /// OS window command.
     WindowCmd(WindowCommand),
     /// Visual-only update (hover/caret/focus).
@@ -657,6 +687,18 @@ pub struct BrowserChromeState {
     pub ntp: ntp::NtpPrefs,
     /// Clear Browsing Data modal options (`Ctrl+Shift+Del`).
     pub clear_data: settings_panel::ClearDataOptions,
+    /// Active non-NTP internal Helix page (`helix://about` or `helix://diagnostics`), if any.
+    pub internal_page: Option<crate::diagnostics_page::InternalPageKind>,
+    /// Dirty-exit session crash recovery banner state.
+    pub crash_banner: crate::crash_recovery::CrashRecoveryBanner,
+    /// Per-tab crash surface displayed when the active tab has crashed.
+    pub tab_crash: Option<crate::crash_recovery::TabCrashState>,
+    /// Live metadata rendered on `helix://about`.
+    pub about_info: crate::diagnostics_page::AboutPageInfo,
+    /// Live sanitized snapshot rendered on `helix://diagnostics`.
+    pub diagnostics_snapshot: crate::diagnostics_page::DiagnosticsSnapshot,
+    /// Status notice shown on `helix://diagnostics` after export or error.
+    pub diagnostics_status: Option<String>,
 }
 
 impl Default for BrowserChromeState {
@@ -726,7 +768,28 @@ impl BrowserChromeState {
             sidebar: sidebar::SidebarState::default(),
             ntp: ntp::NtpPrefs::default(),
             clear_data: settings_panel::ClearDataOptions::default(),
+            internal_page: None,
+            crash_banner: crate::crash_recovery::CrashRecoveryBanner::hidden(),
+            tab_crash: None,
+            about_info: crate::diagnostics_page::AboutPageInfo::default(),
+            diagnostics_snapshot: crate::diagnostics_page::DiagnosticsSnapshot::default(),
+            diagnostics_status: None,
         }
+    }
+
+    /// True when the browser chrome owns the entire viewport content area
+    /// (New Tab Page, `helix://about`, `helix://diagnostics`, or Tab-Crash Surface).
+    pub const fn has_full_content_surface(&self) -> bool {
+        self.is_new_tab
+            || self.active_tab_crashed
+            || self.tab_crash.is_some()
+            || matches!(
+                self.internal_page,
+                Some(
+                    crate::diagnostics_page::InternalPageKind::About
+                        | crate::diagnostics_page::InternalPageKind::Diagnostics
+                )
+            )
     }
 
     /// Recomputes `self.height` based on visible optional Chrome bars (0 in fullscreen).
@@ -985,6 +1048,48 @@ impl BrowserChromeState {
             }
             return None;
         }
+        if self.crash_banner.visible {
+            let (restore_r, dismiss_r) = self.crash_banner_button_rects(win_w);
+            if restore_r.contains(x, y) {
+                return Some(ChromeHitTarget::CrashBannerRestore);
+            }
+            if dismiss_r.contains(x, y) {
+                return Some(ChromeHitTarget::CrashBannerDismiss);
+            }
+        }
+        if (self.active_tab_crashed || self.tab_crash.is_some()) && y < win_h {
+            if self.tab_crash_reload_rect(win_w, win_h).contains(x, y) {
+                return Some(ChromeHitTarget::TabCrashReload);
+            }
+            return None;
+        }
+        if let Some(kind) = self.internal_page {
+            match kind {
+                crate::diagnostics_page::InternalPageKind::About => {
+                    let (def_r, tog_r, chk_r, diag_r) = self.about_page_button_rects(win_w);
+                    if def_r.contains(x, y) {
+                        return Some(ChromeHitTarget::AboutDefaultBrowser);
+                    }
+                    if tog_r.contains(x, y) {
+                        return Some(ChromeHitTarget::AboutToggleUpdates);
+                    }
+                    if chk_r.contains(x, y) {
+                        return Some(ChromeHitTarget::AboutCheckUpdates);
+                    }
+                    if diag_r.contains(x, y) {
+                        return Some(ChromeHitTarget::AboutOpenDiagnostics);
+                    }
+                    return None;
+                }
+                crate::diagnostics_page::InternalPageKind::Diagnostics => {
+                    if self.diagnostics_export_rect(win_w, win_h).contains(x, y) {
+                        return Some(ChromeHitTarget::DiagnosticsExportBundle);
+                    }
+                    return None;
+                }
+                crate::diagnostics_page::InternalPageKind::NewTab => {}
+            }
+        }
         if self.is_new_tab && y < win_h {
             if self.search_rect(win_w, win_h).contains(x, y) {
                 return Some(ChromeHitTarget::Search);
@@ -1112,6 +1217,16 @@ impl BrowserChromeState {
             ChromeHitTarget::NtpShortcut(idx) => DEFAULT_NTP_SHORTCUTS
                 .get(idx)
                 .map(|s| ChromeAction::NavigateUrl(s.url.to_owned())),
+            ChromeHitTarget::CrashBannerRestore => Some(ChromeAction::RestoreCrashedSession),
+            ChromeHitTarget::CrashBannerDismiss => Some(ChromeAction::DismissCrashBanner),
+            ChromeHitTarget::TabCrashReload => Some(ChromeAction::ReloadCrashedTab),
+            ChromeHitTarget::AboutDefaultBrowser => Some(ChromeAction::SetDefaultBrowser),
+            ChromeHitTarget::AboutToggleUpdates => Some(ChromeAction::ToggleCheckUpdatesOptIn),
+            ChromeHitTarget::AboutCheckUpdates => Some(ChromeAction::CheckUpdatesNow),
+            ChromeHitTarget::AboutOpenDiagnostics => Some(ChromeAction::NavigateUrl(String::from(
+                crate::diagnostics_page::DIAGNOSTICS_URL,
+            ))),
+            ChromeHitTarget::DiagnosticsExportBundle => Some(ChromeAction::ExportDiagnosticsBundle),
         }
     }
 

@@ -7,6 +7,8 @@
 #![forbid(unsafe_code)]
 
 pub mod chrome;
+pub mod crash_recovery;
+pub mod diagnostics_page;
 pub mod downloads;
 #[cfg(feature = "servo-engine")]
 mod engine;
@@ -22,6 +24,7 @@ pub mod profiles;
 pub mod security;
 pub mod tabs;
 pub mod types;
+pub mod update_check;
 pub mod user_data;
 pub mod user_data_extra;
 pub mod vault;

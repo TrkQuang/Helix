@@ -519,6 +519,9 @@ impl BrowserChromeState {
         if self.web_tooltip.text.is_some() || self.hover_url.is_some() {
             return Some(UiRect::new(0., 0., w, h));
         }
+        if self.crash_banner.visible && !self.is_fullscreen {
+            return Some(self.crash_banner_rect(w));
+        }
         match self.overlay {
             ActiveOverlay::MainMenu => Some(self.panel.rect(w, h)),
             ActiveOverlay::Suggestions => Some(self.suggestion_rect(w, h)),
@@ -632,8 +635,24 @@ impl BrowserChromeState {
         let l = self.layout_for_viewport(w, h);
         let mut c = Canvas::new(out, pw, bh, scale, self.light);
         let p = c.p;
-        if self.is_new_tab && !self.is_fullscreen {
-            self.paint_home(&mut c, w, h);
+        if !self.is_fullscreen {
+            if self.active_tab_crashed || self.tab_crash.is_some() {
+                self.paint_tab_crash(&mut c, w, h);
+            } else if let Some(kind) = self.internal_page {
+                match kind {
+                    crate::diagnostics_page::InternalPageKind::About => {
+                        self.paint_about_page(&mut c, w, h);
+                    }
+                    crate::diagnostics_page::InternalPageKind::Diagnostics => {
+                        self.paint_diagnostics_page(&mut c, w, h);
+                    }
+                    crate::diagnostics_page::InternalPageKind::NewTab => {
+                        self.paint_home(&mut c, w, h);
+                    }
+                }
+            } else if self.is_new_tab {
+                self.paint_home(&mut c, w, h);
+            }
         }
         if self.is_fullscreen {
             return;
@@ -641,6 +660,7 @@ impl BrowserChromeState {
         strip::paint(&mut c, self, &l);
         nav::paint(&mut c, self, &l);
         self.extras(&mut c, &l, w);
+        self.paint_crash_banner(&mut c, w);
         shields::paint(&mut c, self, &l);
         if self.overlay == ActiveOverlay::MainMenu {
             self.panel.paint(&mut c, w, h, self.hovered);
@@ -707,5 +727,320 @@ impl BrowserChromeState {
         self.select_dropdown.paint(&mut c, w, h);
         self.context_menu.paint(&mut c, w, h);
         self.simple_dialog.paint(&mut c, w, h);
+    }
+
+    pub(crate) fn crash_banner_rect(&self, w: f32) -> UiRect {
+        UiRect::new(0., self.height, w, 40.)
+    }
+
+    /// Hit rectangles `(restore, dismiss)` for the crash recovery banner.
+    pub fn crash_banner_button_rects(&self, w: f32) -> (UiRect, UiRect) {
+        let b = self.crash_banner_rect(w);
+        let dismiss = UiRect::new((w - 92.).max(220.), b.y + 6., 80., 28.);
+        let restore = UiRect::new((dismiss.x - 104.).max(110.), b.y + 6., 96., 28.);
+        (restore, dismiss)
+    }
+
+    fn paint_crash_banner(&self, c: &mut Canvas<'_>, w: f32) {
+        if !self.crash_banner.visible || self.is_fullscreen {
+            return;
+        }
+        let p = c.p;
+        let b = self.crash_banner_rect(w);
+        let (restore, dismiss) = self.crash_banner_button_rects(w);
+        c.rect(b, p.selected);
+        c.rect(UiRect::new(0., b.y + b.h - 1., w, 1.), p.accent);
+        let msg_w = (restore.x - 24.).max(120.);
+        c.text(
+            self.crash_banner.message_vi(),
+            UiRect::new(16., b.y, msg_w, b.h),
+            BODY_TEXT,
+            SEMIBOLD,
+            p.text,
+        );
+        c.round(restore, RADIUS_SM, p.accent);
+        c.center(
+            crate::crash_recovery::CRASH_BANNER_RESTORE_VI,
+            restore,
+            MENU_TEXT,
+            SEMIBOLD,
+            Color::rgb(0xFF, 0xFF, 0xFF),
+        );
+        c.round(dismiss, RADIUS_SM, p.surface);
+        c.center(
+            crate::crash_recovery::CRASH_BANNER_DISMISS_VI,
+            dismiss,
+            MENU_TEXT,
+            MEDIUM,
+            p.text,
+        );
+    }
+
+    /// Hit rectangle for the tab-crash reload button.
+    pub fn tab_crash_reload_rect(&self, w: f32, h: f32) -> UiRect {
+        let cy = self.height + (h - self.height) * 0.5;
+        UiRect::new((w - 148.) * 0.5, cy + 48., 148., 38.)
+    }
+
+    fn paint_tab_crash(&self, c: &mut Canvas<'_>, w: f32, h: f32) {
+        let p = c.p;
+        c.rect(UiRect::new(0., self.height, w, h - self.height), p.bg);
+        let cy = self.height + (h - self.height) * 0.5;
+        let card_w = (w - 48.).min(520.);
+        let card = UiRect::new((w - card_w) * 0.5, cy - 110., card_w, 224.);
+        c.round(card, RADIUS_LG, p.border);
+        c.round(
+            UiRect::new(card.x + 1., card.y + 1., card.w - 2., card.h - 2.),
+            RADIUS_LG - 1.,
+            p.surface,
+        );
+        let badge = UiRect::new((w - 44.) * 0.5, card.y + 20., 44., 44.);
+        c.round(badge, RADIUS_LG, p.selected);
+        c.center("!", badge, 22., SEMIBOLD, p.accent);
+        c.center(
+            crate::crash_recovery::TAB_CRASH_TITLE_VI,
+            UiRect::new(card.x + 16., card.y + 72., card.w - 32., 28.),
+            18.,
+            SEMIBOLD,
+            p.text,
+        );
+        c.center(
+            crate::crash_recovery::TAB_CRASH_SUBTITLE_VI,
+            UiRect::new(card.x + 16., card.y + 102., card.w - 32., 22.),
+            MENU_TEXT,
+            REGULAR,
+            p.secondary,
+        );
+        if let Some(ref tc) = self.tab_crash {
+            c.center(
+                &tc.reason,
+                UiRect::new(card.x + 16., card.y + 126., card.w - 32., 20.),
+                TOOLTIP_TEXT,
+                REGULAR,
+                p.muted,
+            );
+        }
+        let btn = self.tab_crash_reload_rect(w, h);
+        c.round(
+            btn,
+            RADIUS_MD,
+            if self.hovered == Some(Hit::TabCrashReload) {
+                p.selected
+            } else {
+                p.accent
+            },
+        );
+        c.center(
+            crate::crash_recovery::TAB_CRASH_RELOAD_VI,
+            btn,
+            BODY_TEXT,
+            SEMIBOLD,
+            Color::rgb(0xFF, 0xFF, 0xFF),
+        );
+    }
+
+    /// Hit rectangles `(default_browser, toggle_updates, check_updates, open_diagnostics)` for `helix://about`.
+    pub fn about_page_button_rects(&self, w: f32) -> (UiRect, UiRect, UiRect, UiRect) {
+        let card_w = (w - 48.).min(680.);
+        let x0 = (w - card_w) * 0.5 + 24.;
+        let y_row1 = self.height + 286.;
+        let bw = ((card_w - 60.) * 0.5).max(150.);
+        let def_r = UiRect::new(x0, y_row1, bw, 36.);
+        let tog_r = UiRect::new(x0 + bw + 12., y_row1, bw, 36.);
+        let y_row2 = y_row1 + 48.;
+        let chk_r = UiRect::new(x0, y_row2, bw, 36.);
+        let diag_r = UiRect::new(x0 + bw + 12., y_row2, bw, 36.);
+        (def_r, tog_r, chk_r, diag_r)
+    }
+
+    fn paint_about_page(&self, c: &mut Canvas<'_>, w: f32, h: f32) {
+        let p = c.p;
+        c.rect(UiRect::new(0., self.height, w, h - self.height), p.bg);
+        let card_w = (w - 48.).min(680.);
+        let x = (w - card_w) * 0.5;
+        let y = self.height + 28.;
+        let card = UiRect::new(x, y, card_w, (h - y - 24.).max(390.));
+        c.round(card, RADIUS_LG, p.border);
+        c.round(
+            UiRect::new(card.x + 1., card.y + 1., card.w - 2., card.h - 2.),
+            RADIUS_LG - 1.,
+            p.surface,
+        );
+        c.mark(UiRect::new(x + 24., y + 20., 40., 40.));
+        c.text(
+            "Helix Browser",
+            UiRect::new(x + 76., y + 18., card_w - 100., 28.),
+            20.,
+            SEMIBOLD,
+            p.text,
+        );
+        c.text(
+            &format!(
+                "Phiên bản {} · Servo {}",
+                self.about_info.helix_version, self.about_info.servo_version
+            ),
+            UiRect::new(x + 76., y + 46., card_w - 100., 20.),
+            MENU_TEXT,
+            REGULAR,
+            p.accent,
+        );
+        let rows = [
+            ("Nền tảng", self.about_info.platform_label.as_str()),
+            ("Sandbox", self.about_info.sandbox_summary.as_str()),
+            ("GPU Adapter", self.about_info.gpu_adapter.as_str()),
+            (
+                "WMF HW Decode",
+                self.about_info.wmf_hw_decode_status.as_str(),
+            ),
+            (
+                "Trình duyệt mặc định",
+                if self.about_info.default_browser_registered {
+                    "Đã đăng ký (HKCU)"
+                } else {
+                    "Chưa đăng ký"
+                },
+            ),
+            ("Cập nhật", self.about_info.update_status.as_str()),
+        ];
+        for (i, (label, value)) in rows.iter().enumerate() {
+            let ry = y + 86. + i as f32 * 28.;
+            c.text(
+                label,
+                UiRect::new(x + 24., ry, 170., 24.),
+                MENU_TEXT,
+                SEMIBOLD,
+                p.secondary,
+            );
+            c.text(
+                value,
+                UiRect::new(x + 200., ry, card_w - 224., 24.),
+                MENU_TEXT,
+                REGULAR,
+                p.text,
+            );
+        }
+        let (def_r, tog_r, chk_r, diag_r) = self.about_page_button_rects(w);
+        let draw_btn = |c: &mut Canvas<'_>, r: UiRect, label: &str, primary: bool| {
+            c.round(r, RADIUS_SM, if primary { p.accent } else { p.selected });
+            c.center(
+                label,
+                r,
+                MENU_TEXT,
+                SEMIBOLD,
+                if primary {
+                    Color::rgb(0xFF, 0xFF, 0xFF)
+                } else {
+                    p.text
+                },
+            );
+        };
+        draw_btn(c, def_r, "Đặt làm trình duyệt mặc định", true);
+        let tog_label = if self.about_info.check_updates_opt_in {
+            "Kiểm tra tự động: Bật"
+        } else {
+            "Kiểm tra tự động: Tắt"
+        };
+        draw_btn(c, tog_r, tog_label, false);
+        draw_btn(c, chk_r, "Kiểm tra cập nhật", false);
+        draw_btn(c, diag_r, "Mở helix://diagnostics", false);
+    }
+
+    /// Hit rectangle for the sanitized diagnostic bundle export button on `helix://diagnostics`.
+    pub fn diagnostics_export_rect(&self, w: f32, h: f32) -> UiRect {
+        let card_w = (w - 48.).min(760.);
+        let x = (w - card_w) * 0.5;
+        let y = (self.height + 28. + (h - self.height - 96.).max(320.) - 12.).min(h - 60.);
+        UiRect::new(x + 24., y, 250., 36.)
+    }
+
+    fn paint_diagnostics_page(&self, c: &mut Canvas<'_>, w: f32, h: f32) {
+        let p = c.p;
+        c.rect(UiRect::new(0., self.height, w, h - self.height), p.bg);
+        let card_w = (w - 48.).min(760.);
+        let x = (w - card_w) * 0.5;
+        let y = self.height + 28.;
+        let card_h = (h - y - 24.).max(320.);
+        let card = UiRect::new(x, y, card_w, card_h);
+        c.round(card, RADIUS_LG, p.border);
+        c.round(
+            UiRect::new(card.x + 1., card.y + 1., card.w - 2., card.h - 2.),
+            RADIUS_LG - 1.,
+            p.surface,
+        );
+        c.text(
+            "Chẩn đoán hệ thống (helix://diagnostics)",
+            UiRect::new(x + 24., y + 18., card_w - 48., 28.),
+            18.,
+            SEMIBOLD,
+            p.text,
+        );
+        c.text(
+            "Mọi cookie, token, mật khẩu và lịch sử đều tự động ẩn khi xuất báo lỗi.",
+            UiRect::new(x + 24., y + 46., card_w - 48., 20.),
+            MENU_TEXT,
+            REGULAR,
+            p.accent,
+        );
+        let snap = &self.diagnostics_snapshot;
+        let meta_lines = [
+            format!("Phiên bản: {} / Servo {}", snap.helix_version, snap.servo_version),
+            format!("Backend đồ họa: {} ({})", snap.render_backend, snap.gpu_adapter),
+            format!("Sandbox: {}", snap.sandbox_summary),
+            format!(
+                "Tab đang mở: {} · Shields đã chặn: {} ({} quy tắc)",
+                snap.tab_count, snap.shields_session_blocked, snap.shields_active_rules
+            ),
+        ];
+        for (i, line) in meta_lines.iter().enumerate() {
+            c.text(
+                line,
+                UiRect::new(x + 24., y + 76. + i as f32 * 22., card_w - 48., 20.),
+                MENU_TEXT,
+                REGULAR,
+                p.text,
+            );
+        }
+        let tbl_y = y + 174.;
+        c.text(
+            "Tiến trình · PID · Private · Working Set",
+            UiRect::new(x + 24., tbl_y, card_w - 48., 20.),
+            TOOLTIP_TEXT,
+            SEMIBOLD,
+            p.secondary,
+        );
+        for (i, proc_e) in snap.processes.iter().take(6).enumerate() {
+            let line = format!(
+                "{:<10} PID {:<6} Private {:<10} WS {}",
+                proc_e.role,
+                proc_e.pid,
+                crate::diagnostics_page::format_mib(proc_e.private_bytes),
+                crate::diagnostics_page::format_mib(proc_e.working_set_bytes)
+            );
+            c.text(
+                &line,
+                UiRect::new(x + 24., tbl_y + 24. + i as f32 * 20., card_w - 48., 18.),
+                TOOLTIP_TEXT,
+                REGULAR,
+                p.text,
+            );
+        }
+        let btn = self.diagnostics_export_rect(w, h);
+        c.round(btn, RADIUS_SM, p.accent);
+        c.center(
+            "Xuất gói báo lỗi an toàn",
+            btn,
+            MENU_TEXT,
+            SEMIBOLD,
+            Color::rgb(0xFF, 0xFF, 0xFF),
+        );
+        if let Some(ref msg) = self.diagnostics_status {
+            c.text(
+                msg,
+                UiRect::new(btn.x + btn.w + 16., btn.y, (card_w - btn.w - 64.).max(80.), btn.h),
+                TOOLTIP_TEXT,
+                REGULAR,
+                p.secondary,
+            );
+        }
     }
 }

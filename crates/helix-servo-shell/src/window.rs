@@ -514,6 +514,20 @@ mod imp {
             }
         }
 
+        fn adapter_description(&self) -> String {
+            #[cfg(windows)]
+            {
+                self.d3d11_ctx.as_ref().map_or_else(
+                    || String::from("GPU (D3D11/WGL)"),
+                    |d| d.adapter_description().to_owned(),
+                )
+            }
+            #[cfg(not(windows))]
+            {
+                String::from("GPU (OpenGL)")
+            }
+        }
+
         fn invalidate_chrome_textures(&mut self) {
             self.strip_tex.invalidate();
             self.overlay_tex.invalidate();
@@ -866,6 +880,13 @@ mod imp {
         vault_revealed_id: Option<u64>,
         vault_export_warning_pending: bool,
         vault_search_query: String,
+        single_instance: Option<helix_sandbox::single_instance::SingleInstanceServer>,
+        crashed_tabs: std::collections::HashMap<u64, crate::crash_recovery::TabCrashState>,
+        update_check_rx: Option<std::sync::mpsc::Receiver<crate::update_check::UpdateCheckResult>>,
+        default_browser_registered: bool,
+        update_status_text: String,
+        gpu_adapter_name: String,
+        wmf_hw_decode_label: String,
     }
 
     impl HelixServoWindowApp {
@@ -1118,7 +1139,7 @@ mod imp {
             } else if self.devtools.open && self.devtools.focused_input != DevToolsInputFocus::None
             {
                 ImeFocusKind::DevToolsConsole
-            } else if self.focus == FocusTarget::WebContent && !self.chrome.is_new_tab {
+            } else if self.focus == FocusTarget::WebContent && !self.chrome.has_full_content_surface() {
                 ImeFocusKind::WebContent
             } else {
                 ImeFocusKind::None
@@ -2033,6 +2054,7 @@ mod imp {
         fn process_shell_events(&mut self) -> bool {
             let mut needs_redraw = false;
             let mut want_shields_sync = false;
+            let mut crash_occurred = false;
             let mut pending_fullscreen: Option<bool> = None;
             let mut pending_mute_sync: Vec<crate::ServoTabId> = Vec::new();
             let chrome_top_px = f64::from(self.chrome_height_phys());
@@ -2046,7 +2068,7 @@ mod imp {
                     && !self.shields_dirty
                     && !self.chrome.shields_panel.open
                     && self.chrome.window_title == self.last_title
-                    && (self.chrome.is_new_tab || !shell.has_dirty_frame())
+                    && (self.chrome.has_full_content_surface() || !shell.has_dirty_frame())
                 {
                     return false;
                 }
@@ -2193,8 +2215,13 @@ mod imp {
                             }
                         }
                         ServoTabEvent::Crashed { tab_id, reason } => {
+                            self.crashed_tabs.insert(
+                                tab_id.0,
+                                crate::crash_recovery::TabCrashState::new(tab_id.0, &reason),
+                            );
+                            crash_occurred = true;
                             self.chrome.status_message =
-                                Some(format!("Tab {tab_id} crashed ({reason}) - press Ctrl+R"));
+                                Some(format!("Tab {tab_id} gặp sự cố — nhấn Tải lại tab"));
                         }
                         ServoTabEvent::DownloadUnsupported { url, .. } => {
                             match self.downloads.start(&url) {
@@ -2426,6 +2453,9 @@ mod imp {
             if want_shields_sync {
                 self.sync_shields_panel_snapshot();
             }
+            if crash_occurred {
+                self.sync_internal_and_crash_view();
+            }
             self.chrome.is_bookmarked = self
                 .profile
                 .bookmarks
@@ -2462,6 +2492,8 @@ mod imp {
             let mut close_find_resize = false;
             let mut sync_fullscreen_after = false;
             let mut pending_window_cmd = None;
+            let mut pending_internal_nav: Option<String> = None;
+            let mut pending_phase17_action: Option<ChromeAction> = None;
             {
                 let Some(ref mut shell) = self.shell else {
                     return;
@@ -2480,6 +2512,17 @@ mod imp {
                         self.focus = FocusTarget::WebContent;
                         self.shields_dirty = true;
                         if let Some(id) = shell.tabs.active_tab_id() {
+                            self.crashed_tabs.remove(&id.0);
+                        }
+                        if matches!(
+                            crate::diagnostics_page::InternalPageKind::from_url(&target),
+                            Some(
+                                crate::diagnostics_page::InternalPageKind::About
+                                    | crate::diagnostics_page::InternalPageKind::Diagnostics
+                            )
+                        ) {
+                            pending_internal_nav = Some(target);
+                        } else if let Some(id) = shell.tabs.active_tab_id() {
                             let _ = shell.navigate(id, &target);
                             shell.set_content_focused(true);
                         }
@@ -2489,6 +2532,17 @@ mod imp {
                         self.focus = FocusTarget::WebContent;
                         self.shields_dirty = true;
                         if let Some(id) = shell.tabs.active_tab_id() {
+                            self.crashed_tabs.remove(&id.0);
+                        }
+                        if matches!(
+                            crate::diagnostics_page::InternalPageKind::from_url(&url),
+                            Some(
+                                crate::diagnostics_page::InternalPageKind::About
+                                    | crate::diagnostics_page::InternalPageKind::Diagnostics
+                            )
+                        ) {
+                            pending_internal_nav = Some(url);
+                        } else if let Some(id) = shell.tabs.active_tab_id() {
                             let _ = shell.navigate(id, &url);
                             shell.set_content_focused(true);
                         }
@@ -2667,8 +2721,55 @@ mod imp {
                         self.find_index = 0;
                         self.start_find();
                     }
+                    ChromeAction::RestoreCrashedSession => {
+                        pending_phase17_action = Some(ChromeAction::RestoreCrashedSession);
+                    }
+                    ChromeAction::DismissCrashBanner => {
+                        self.chrome.crash_banner.dismiss();
+                    }
+                    ChromeAction::ReloadCrashedTab => {
+                        if let Some(id) = shell.tabs.active_tab_id() {
+                            self.crashed_tabs.remove(&id.0);
+                            shell.reload(id);
+                        }
+                    }
+                    ChromeAction::SetDefaultBrowser => {
+                        pending_phase17_action = Some(ChromeAction::SetDefaultBrowser);
+                    }
+                    ChromeAction::ToggleCheckUpdatesOptIn => {
+                        pending_phase17_action = Some(ChromeAction::ToggleCheckUpdatesOptIn);
+                    }
+                    ChromeAction::CheckUpdatesNow => {
+                        pending_phase17_action = Some(ChromeAction::CheckUpdatesNow);
+                    }
+                    ChromeAction::ExportDiagnosticsBundle => {
+                        pending_phase17_action = Some(ChromeAction::ExportDiagnosticsBundle);
+                    }
                     ChromeAction::RedrawOnly => {}
                     ChromeAction::WindowCmd(cmd) => pending_window_cmd = Some(cmd),
+                }
+            }
+            if let Some(url) = pending_internal_nav {
+                self.open_internal_page_in_active_tab(&url);
+            }
+            if let Some(act) = pending_phase17_action {
+                match act {
+                    ChromeAction::RestoreCrashedSession => {
+                        let urls = self.chrome.crash_banner.take_urls_to_restore();
+                        if let Some(ref mut shell) = self.shell {
+                            for (idx, u) in urls.iter().enumerate() {
+                                let _ = shell.open_tab(u, idx + 1 == urls.len());
+                            }
+                            shell.tabs.sync_chrome(&mut self.chrome);
+                        }
+                    }
+                    ChromeAction::SetDefaultBrowser => self.trigger_set_default_browser(),
+                    ChromeAction::ToggleCheckUpdatesOptIn => self.trigger_toggle_check_updates(),
+                    ChromeAction::CheckUpdatesNow => self.trigger_check_updates_now(),
+                    ChromeAction::ExportDiagnosticsBundle => {
+                        self.trigger_export_diagnostics_bundle();
+                    }
+                    _ => {}
                 }
             }
             if apply_zoom {
@@ -2694,6 +2795,7 @@ mod imp {
             if let Some(ref shell) = self.shell {
                 shell.tabs.sync_chrome(&mut self.chrome);
             }
+            self.sync_internal_and_crash_view();
             if self.shields_dirty {
                 self.sync_shields_panel_snapshot();
             }
@@ -3003,8 +3105,8 @@ mod imp {
             let popup = self
                 .chrome
                 .popup(sz.width as f32 / scale, sz.height as f32 / scale);
-            let strip_only =
-                self.gpu_presenter.is_some() && !self.chrome.is_new_tab && popup.is_none();
+            let full_surface = self.chrome.has_full_content_surface();
+            let strip_only = self.gpu_presenter.is_some() && !full_surface && popup.is_none();
             self.chrome
                 .render_into(&mut self.frame, sz.width, sz.height, scale, strip_only);
             let overlay_rect = if let Some(r) = popup {
@@ -3031,7 +3133,7 @@ mod imp {
                     .height
                     .saturating_sub(chrome_h_px)
                     .saturating_sub(devtools_h_px);
-                let dt_rgba = if !self.chrome.is_new_tab && devtools_h_px > 0 {
+                let dt_rgba = if !full_surface && devtools_h_px > 0 {
                     let full_len = (sz.width as usize)
                         .saturating_mul(sz.height as usize)
                         .saturating_mul(4);
@@ -3068,7 +3170,7 @@ mod imp {
                     None
                 };
 
-                let vscroll_layer = if !self.chrome.is_new_tab
+                let vscroll_layer = if !full_surface
                     && content_h_px > 0
                     && self.scrollbar.is_visible(ScrollbarAxis::Vertical)
                 {
@@ -3099,7 +3201,7 @@ mod imp {
                     None
                 };
 
-                let hscroll_layer = if !self.chrome.is_new_tab
+                let hscroll_layer = if !full_surface
                     && content_h_px > 0
                     && self.scrollbar.is_visible(ScrollbarAxis::Horizontal)
                 {
@@ -3130,7 +3232,7 @@ mod imp {
                     None
                 };
 
-                let overlay_layer = if self.chrome.is_new_tab {
+                let overlay_layer = if full_surface {
                     None
                 } else {
                     overlay_rect.and_then(|(ox, oy, ow, oh)| {
@@ -3165,7 +3267,7 @@ mod imp {
                     })
                 };
 
-                let strip_slice = if self.chrome.is_new_tab {
+                let strip_slice = if full_surface {
                     &self.frame[..]
                 } else {
                     let strip_bytes = (sz.width as usize)
@@ -3186,7 +3288,7 @@ mod imp {
                         vscroll: vscroll_layer,
                         hscroll: hscroll_layer,
                         overlay: overlay_layer,
-                        is_new_tab: self.chrome.is_new_tab,
+                        is_new_tab: full_surface,
                     },
                 );
                 if let Some(ref mut shell) = self.shell {
@@ -3196,7 +3298,7 @@ mod imp {
             }
 
             // Explicit CPU fallback path (softbuffer + SoftwareRenderingContext).
-            if !self.chrome.is_new_tab {
+            if !full_surface {
                 if let Some(ref mut shell) = self.shell {
                     if let Some(rgba) = shell.paint_active_to_rgba() {
                         self.last_rgba = Some(rgba);
@@ -3206,7 +3308,7 @@ mod imp {
 
             let frame_rgba = &self.frame;
             let mut cpu_frame = frame_rgba.clone();
-            if !self.chrome.is_new_tab {
+            if !full_surface {
                 if let Some((src_w, src_h, ref src_rgba)) = self.last_rgba {
                     let dst_w = src_w.min(sz.width);
                     let dst_h = src_h.min(sz.height.saturating_sub(chrome_h_px));
@@ -3391,6 +3493,12 @@ mod imp {
             let shell = if let Some(gpu) = gpu_opt {
                 let rc_dyn: Rc<dyn RenderingContext> = gpu.offscreen_rc.clone();
                 let luid = gpu.adapter_luid();
+                self.gpu_adapter_name = gpu.adapter_description();
+                self.wmf_hw_decode_label = if gpu.interop_available {
+                    String::from("D3D11 + WGL_NV_DX_interop sẵn sàng")
+                } else {
+                    String::from("Software / không có interop")
+                };
                 match ServoShell::new_with_rendering_context(
                     &self.config,
                     cw,
@@ -3447,7 +3555,28 @@ mod imp {
 
             let (urls, target_active) = resolve_startup_tabs(&self.config, &self.profile);
             for (i, u) in urls.iter().enumerate() {
-                let _ = shell.open_tab(u, i == target_active);
+                if matches!(
+                    crate::diagnostics_page::InternalPageKind::from_url(u),
+                    Some(
+                        crate::diagnostics_page::InternalPageKind::About
+                            | crate::diagnostics_page::InternalPageKind::Diagnostics
+                    )
+                ) {
+                    let _ = shell.open_tab(NEW_TAB_URL, i == target_active);
+                    if let Some(id) = shell.tabs.active_tab_id() {
+                        if let Some(tab) = shell.tabs.get_mut(id) {
+                            if let Some(kind) =
+                                crate::diagnostics_page::InternalPageKind::from_url(u)
+                            {
+                                tab.nav.url = String::from(kind.url());
+                                tab.nav.title = String::from(kind.title());
+                                tab.nav.is_internal_page = true;
+                            }
+                        }
+                    }
+                } else {
+                    let _ = shell.open_tab(u, i == target_active);
+                }
             }
             shell.tabs.sync_chrome(&mut self.chrome);
             self.chrome.bookmarks_count = self.profile.bookmarks.len();
@@ -3458,6 +3587,7 @@ mod imp {
             self.chrome.zoom_pct = self.profile.settings.zoom_pct;
             shell.set_active_zoom(self.profile.settings.zoom_factor());
             self.shell = Some(shell);
+            self.sync_internal_and_crash_view();
             self.shields_dirty = true;
             self.sync_shields_panel_snapshot();
             self.init_ms = self.launch_start.elapsed().as_secs_f64() * 1000.0;
@@ -3586,7 +3716,7 @@ mod imp {
                         .saturating_sub(devtools_h_px))
                         as f32
                         / scale as f32;
-                    if !self.chrome.is_new_tab && content_h_css > 0.0 {
+                    if !self.chrome.has_full_content_surface() && content_h_css > 0.0 {
                         let local_y_css =
                             ((position.y - f64::from(self.chrome_height_phys())) / scale) as f32;
                         if let Some((tx, ty)) = self.scrollbar.on_pointer_move(
@@ -3602,14 +3732,19 @@ mod imp {
                             return;
                         }
                     }
+                    let banner_h_px = if self.chrome.crash_banner.visible {
+                        (40.0 * scale).round() as u32
+                    } else {
+                        0
+                    };
                     match route_pointer(
                         position.x,
                         position.y,
                         win_sz.0,
-                        self.chrome_height_phys(),
+                        self.chrome_height_phys().saturating_add(banner_h_px),
                         0,
                         self.chrome.overlay,
-                        self.chrome.is_new_tab,
+                        self.chrome.has_full_content_surface(),
                     ) {
                         PointerRoute::Chrome => {
                             let hit = self.chrome.hit_test(
@@ -3882,14 +4017,19 @@ mod imp {
                         }
                     }
 
+                    let banner_h_px = if self.chrome.crash_banner.visible {
+                        (40.0 * scale).round() as u32
+                    } else {
+                        0
+                    };
                     match route_pointer(
                         self.cursor_phys.0,
                         self.cursor_phys.1,
                         win_sz.0,
-                        self.chrome_height_phys(),
+                        self.chrome_height_phys().saturating_add(banner_h_px),
                         0,
                         self.chrome.overlay,
-                        self.chrome.is_new_tab,
+                        self.chrome.has_full_content_surface(),
                     ) {
                         PointerRoute::Chrome => {
                             if state == ElementState::Pressed {
@@ -3932,7 +4072,7 @@ mod imp {
                         winit::event::MouseScrollDelta::LineDelta(_, y) => y < 0.,
                         winit::event::MouseScrollDelta::PixelDelta(p) => p.y < 0.,
                     };
-                    if self.modifiers.control_key() && !self.chrome.is_new_tab {
+                    if self.modifiers.control_key() && !self.chrome.has_full_content_surface() {
                         self.apply_shortcut(
                             event_loop,
                             if down {
@@ -3979,7 +4119,7 @@ mod imp {
                         self.chrome_height_phys(),
                         0,
                         self.chrome.overlay,
-                        self.chrome.is_new_tab,
+                        self.chrome.has_full_content_surface(),
                     ) {
                         if let Some(ref shell) = self.shell {
                             shell.forward_wheel(delta, self.modifiers, local_x, local_y);
@@ -4219,7 +4359,7 @@ mod imp {
                             self.focus,
                             self.chrome.address_focused || self.chrome.find_bar_open,
                             false,
-                            self.chrome.is_new_tab,
+                            self.chrome.has_full_content_surface(),
                         ) {
                             KeyRoute::Shortcut(sc) => {
                                 self.apply_shortcut(event_loop, sc);
@@ -4281,7 +4421,7 @@ mod imp {
                         }
                     } else if self.focus == FocusTarget::WebContent
                         && !self.chrome.address_focused
-                        && !self.chrome.is_new_tab
+                        && !self.chrome.has_full_content_surface()
                         && native_vk != Some(VK_PACKET)
                         && native_vk != Some(crate::ime::VK_PROCESSKEY)
                         && crate::match_browser_shortcut(&key, mods).is_none()
@@ -4313,6 +4453,51 @@ mod imp {
 
         fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
             let mut want_redraw = self.process_shell_events();
+            if let Some(reqs) = self
+                .single_instance
+                .as_ref()
+                .map(helix_sandbox::single_instance::SingleInstanceServer::poll_requests)
+            {
+                if !reqs.is_empty() {
+                    for req in reqs {
+                        if let Some(ref mut shell) = self.shell {
+                            for u in &req.urls {
+                                let _ = shell.open_tab(u, true);
+                            }
+                            shell.tabs.sync_chrome(&mut self.chrome);
+                        }
+                        if req.activate {
+                            if let Some(ref win) = self.window {
+                                win.set_minimized(false);
+                                win.focus_window();
+                            }
+                        }
+                    }
+                    self.sync_internal_and_crash_view();
+                    want_redraw = true;
+                }
+            }
+            if let Some(res) = self
+                .update_check_rx
+                .as_ref()
+                .and_then(|rx| rx.try_recv().ok())
+            {
+                self.update_check_rx = None;
+                self.update_status_text = match res {
+                    crate::update_check::UpdateCheckResult::UpToDate => {
+                        String::from("Đã ở phiên bản mới nhất")
+                    }
+                    crate::update_check::UpdateCheckResult::UpdateAvailable(m) => {
+                        format!("Có bản mới: {} ({})", m.version, m.release_url)
+                    }
+                    crate::update_check::UpdateCheckResult::Error(e) => {
+                        format!("Lỗi kiểm tra cập nhật: {e}")
+                    }
+                };
+                self.chrome.status_message = Some(self.update_status_text.clone());
+                self.sync_internal_and_crash_view();
+                want_redraw = true;
+            }
             let (_, h) = self.dimensions();
             want_redraw |= self.chrome.update_suggestions(&self.profile, h);
             if self.downloads.poll_updates() {
@@ -4335,7 +4520,7 @@ mod imp {
             }
             // Event-driven scrollbar metrics query ONLY after real scroll/resize/load/tab events
             // (debounced to >= 60ms during continuous wheel/drag; ZERO polling when idle!).
-            if !self.chrome.is_new_tab
+            if !self.chrome.has_full_content_surface()
                 && self.scrollbar_rx.is_none()
                 && self.scrollbar_dirty
                 && self.last_scrollbar_poll.elapsed() >= Duration::from_millis(60)
@@ -4399,7 +4584,7 @@ mod imp {
                     schedule(target.saturating_sub(elapsed));
                 }
             }
-            want_redraw |= !self.chrome.is_new_tab
+            want_redraw |= !self.chrome.has_full_content_surface()
                 && self.shell.as_ref().is_some_and(ServoShell::has_dirty_frame);
 
             // Check active GPU video frames ONLY while at least one video pool is live.
@@ -4549,6 +4734,42 @@ mod imp {
                 .unwrap_or_else(|_| PasswordVault::new_ephemeral(&active_id));
             (dir, store, reg, None, vault)
         };
+        let previous_dirty = crate::crash_recovery::SessionHealthMarker::check_and_mark_running(
+            &profile_dir,
+            helix_sandbox::current_pid(),
+            config.private_browsing,
+            config.guest_mode,
+        )
+        .ok()
+        .flatten()
+        .is_some();
+        let crash_banner = crate::crash_recovery::CrashRecoveryBanner::from_startup(
+            previous_dirty,
+            config.private_browsing,
+            config.guest_mode,
+            &profile.session,
+        );
+        let single_instance = if !config.private_browsing
+            && !config.guest_mode
+            && !config.headless
+            && !config.new_window
+        {
+            let root_dir = resolve_profile_dir(config.user_data_dir.as_deref());
+            let key = crate::types::single_instance_key(&root_dir, config.profile_id.as_deref());
+            helix_sandbox::single_instance::SingleInstanceServer::try_bind(&key)
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        if !config.private_browsing && !config.guest_mode && !config.headless {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = helix_sandbox::os_integration::register_taskbar_jump_list(
+                    &exe,
+                    helix_sandbox::os_integration::HELIX_APP_USER_MODEL_ID,
+                );
+            }
+        }
         let default_dl_dir = std::env::var_os("USERPROFILE")
             .map(PathBuf::from)
             .map_or_else(std::env::temp_dir, |h| h.join("Downloads"));
@@ -4558,11 +4779,14 @@ mod imp {
             config.private_browsing || config.guest_mode,
         );
         let _ = downloads.load_from_profile_dir();
+        let updates_opt_in = profile.settings.check_updates_opt_in;
+        let mut initial_chrome = BrowserChromeState::new(DEFAULT_CHROME_HEIGHT);
+        initial_chrome.crash_banner = crash_banner;
         let mut app = HelixServoWindowApp {
             config: config.clone(),
             shell: None,
             gpu_presenter: None,
-            chrome: BrowserChromeState::new(DEFAULT_CHROME_HEIGHT),
+            chrome: initial_chrome,
             profile,
             window: None,
             sb_ctx: None,
@@ -4623,6 +4847,17 @@ mod imp {
             vault_revealed_id: None,
             vault_export_warning_pending: false,
             vault_search_query: String::new(),
+            single_instance,
+            crashed_tabs: std::collections::HashMap::new(),
+            update_check_rx: None,
+            default_browser_registered: false,
+            update_status_text: if updates_opt_in {
+                String::from("Sẵn sàng kiểm tra (read-only HTTPS)")
+            } else {
+                String::from("Tắt (chỉ kiểm tra khi bật tùy chọn)")
+            },
+            gpu_adapter_name: String::from("CPU Software"),
+            wmf_hw_decode_label: String::from("Chưa kiểm tra"),
         };
         app.sync_profiles_and_vault_views();
 
@@ -4651,6 +4886,12 @@ mod imp {
                     sh.tabs.pinned_count(),
                 );
                 let _ = app.profile.save_all();
+                let _ = crate::crash_recovery::SessionHealthMarker::mark_clean(
+                    &app.profile.profile_dir,
+                    helix_sandbox::current_pid(),
+                    app.profile.private_mode,
+                    app.config.guest_mode,
+                );
             }
             let m = sh.snapshot_metrics();
             let t = sh.tabs.summaries();

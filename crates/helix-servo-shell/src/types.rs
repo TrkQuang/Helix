@@ -336,13 +336,16 @@ impl ServoTab {
     }
 
     fn new_with_privacy(id: ServoTabId, initial_url: &str, is_private: bool) -> Self {
-        let is_internal = initial_url.eq_ignore_ascii_case("helix://newtab");
+        let internal_kind = crate::diagnostics_page::InternalPageKind::from_url(initial_url);
+        let is_internal = internal_kind.is_some();
         let nav = ServoNavigationState {
             url: initial_url.to_owned(),
-            title: if is_internal {
-                String::from("Th\u{1ebb} m\u{1edb}i")
-            } else {
-                String::new()
+            title: match internal_kind {
+                Some(crate::diagnostics_page::InternalPageKind::NewTab) => {
+                    String::from("Th\u{1ebb} m\u{1edb}i")
+                }
+                Some(kind) => String::from(kind.title()),
+                None => String::new(),
             },
             load_status: TabLoadStatus::Idle,
             can_go_back: false,
@@ -959,4 +962,18 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
 
     cfg.initial_urls = tabs;
     Ok(CliAction::Run(Box::new(cfg)))
+}
+
+/// Computes the canonical single-instance IPC key shared by `main.rs` forwarding
+/// and `window.rs` server binding.
+///
+/// Keying off `(root_dir, profile_id)` (defaulting `None`/blank to `"default"`)
+/// guarantees both launch stages derive the exact same Named Pipe name even before
+/// `profiles.tsv` exists on disk, while keeping distinct `--profile <id>` sessions isolated.
+pub fn single_instance_key(root_dir: &std::path::Path, profile_id: Option<&str>) -> String {
+    let id = profile_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    helix_sandbox::single_instance::profile_instance_key(&root_dir.join("profiles").join(id))
 }

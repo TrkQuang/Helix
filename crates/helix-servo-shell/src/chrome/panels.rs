@@ -84,6 +84,12 @@ pub enum Command {
     VaultPromptNever,
     VaultPromptDismiss,
     VaultRemoveNever(String),
+    // Phase 17: OS Default Browser, Update Checker, Internal Pages & Diagnostics Export.
+    SetDefaultBrowser,
+    ToggleCheckUpdatesOptIn,
+    CheckUpdatesNow,
+    ExportDiagnosticsBundle,
+    OpenInternalPage(String),
 }
 
 #[derive(Clone, Debug)]
@@ -456,6 +462,13 @@ impl Panel {
                     (!profile.private_mode).then_some(Home(false)),
                 );
                 self.add(Icon::Info, &settings.homepage, "", None);
+                self.group();
+                self.add(
+                    Icon::Globe,
+                    "Đặt Helix làm trình duyệt mặc định",
+                    "Windows",
+                    Some(SetDefaultBrowser),
+                );
                 ("General", "Choose your search engine and startup page.")
             }
             Appearance => {
@@ -827,10 +840,15 @@ impl Panel {
                 self.add(
                     Icon::Helix,
                     "Helix Browser",
-                    env!("CARGO_PKG_VERSION"),
+                    crate::diagnostics_page::HELIX_VERSION_LABEL,
                     None,
                 );
-                self.add(Icon::Globe, "Servo", "0.9.0", None);
+                self.add(
+                    Icon::Globe,
+                    "Servo",
+                    crate::diagnostics_page::SERVO_VERSION_LABEL,
+                    None,
+                );
                 self.add(
                     Icon::Window,
                     std::env::consts::OS,
@@ -847,7 +865,47 @@ impl Panel {
                     },
                     None,
                 );
-                ("About Helix", "Phase 16  ·  Internal preview")
+                self.group();
+                self.add(
+                    Icon::Globe,
+                    "Đặt Helix làm trình duyệt mặc định",
+                    "HKCU",
+                    Some(SetDefaultBrowser),
+                );
+                self.add(
+                    if settings.check_updates_opt_in {
+                        Icon::Check
+                    } else {
+                        Icon::Shield
+                    },
+                    "Tự động kiểm tra cập nhật (tùy chọn)",
+                    enabled(settings.check_updates_opt_in),
+                    Some(ToggleCheckUpdatesOptIn),
+                );
+                self.add(
+                    Icon::Restore,
+                    "Kiểm tra cập nhật",
+                    "Read-only HTTPS",
+                    Some(CheckUpdatesNow),
+                );
+                self.group();
+                self.add(
+                    Icon::Info,
+                    "Mở trang helix://about",
+                    "About",
+                    Some(OpenInternalPage(String::from(
+                        crate::diagnostics_page::ABOUT_URL,
+                    ))),
+                );
+                self.add(
+                    Icon::Shield,
+                    "Mở trang helix://diagnostics",
+                    "Diagnostics",
+                    Some(OpenInternalPage(String::from(
+                        crate::diagnostics_page::DIAGNOSTICS_URL,
+                    ))),
+                );
+                ("About Helix", "Phase 17  ·  Beta")
             }
         };
         self.title = title.into();

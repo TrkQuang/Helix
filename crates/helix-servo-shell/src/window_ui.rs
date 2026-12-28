@@ -624,6 +624,24 @@ impl HelixServoWindowApp {
                 let _ = self.vault.remove_never_origin(&origin);
                 self.show_page(Page::Passwords);
             }
+            SetDefaultBrowser => {
+                self.trigger_set_default_browser();
+                self.show_page(previous);
+            }
+            ToggleCheckUpdatesOptIn => {
+                self.trigger_toggle_check_updates();
+                self.show_page(previous);
+            }
+            CheckUpdatesNow => {
+                self.trigger_check_updates_now();
+                self.show_page(previous);
+            }
+            ExportDiagnosticsBundle => {
+                self.trigger_export_diagnostics_bundle();
+            }
+            OpenInternalPage(url) => {
+                self.open_internal_page_in_active_tab(&url);
+            }
             _ => {
                 let settings = &mut self.profile.settings;
                 match cmd {
@@ -1025,6 +1043,203 @@ impl HelixServoWindowApp {
                 }
             }
             _ => {}
+        }
+    }
+
+    pub(super) fn open_internal_page_in_active_tab(&mut self, url: &str) {
+        let Some(kind) = crate::diagnostics_page::InternalPageKind::from_url(url) else {
+            return;
+        };
+        if let Some(ref mut shell) = self.shell {
+            if let Some(id) = shell.tabs.active_tab_id() {
+                if let Some(tab) = shell.tabs.get_mut(id) {
+                    self.crashed_tabs.remove(&tab.id.0);
+                    tab.nav.url = String::from(kind.url());
+                    tab.nav.title = String::from(kind.title());
+                    tab.nav.is_internal_page = true;
+                }
+            }
+            shell.tabs.sync_chrome(&mut self.chrome);
+            shell.set_content_focused(false);
+        }
+        self.chrome.active_url = String::from(kind.url());
+        self.chrome.address_text = String::from(kind.url());
+        self.chrome.active_title = String::from(kind.title());
+        self.focus = FocusTarget::BrowserChrome;
+        self.sync_internal_and_crash_view();
+        self.redraw();
+    }
+
+    pub(super) fn sync_internal_and_crash_view(&mut self) {
+        let active_id = self
+            .shell
+            .as_ref()
+            .and_then(|s| s.tabs.active_tab_id())
+            .map(|id| id.0);
+        self.chrome.tab_crash = active_id.and_then(|id| self.crashed_tabs.get(&id).cloned());
+        self.chrome.active_tab_crashed = self.chrome.tab_crash.is_some();
+        let kind = crate::diagnostics_page::InternalPageKind::from_url(&self.chrome.active_url);
+        self.chrome.internal_page = match kind {
+            Some(
+                k @ (crate::diagnostics_page::InternalPageKind::About
+                | crate::diagnostics_page::InternalPageKind::Diagnostics),
+            ) => Some(k),
+            _ => None,
+        };
+        self.chrome.about_info = crate::diagnostics_page::AboutPageInfo {
+            gpu_adapter: self.gpu_adapter_name.clone(),
+            wmf_hw_decode_status: self.wmf_hw_decode_label.clone(),
+            default_browser_registered: self.default_browser_registered,
+            check_updates_opt_in: self.profile.settings.check_updates_opt_in,
+            update_status: self.update_status_text.clone(),
+            ..crate::diagnostics_page::AboutPageInfo::default()
+        };
+        if matches!(
+            self.chrome.internal_page,
+            Some(crate::diagnostics_page::InternalPageKind::Diagnostics)
+        ) {
+            self.chrome.diagnostics_snapshot = self.collect_diagnostics_snapshot();
+        }
+    }
+
+    pub(super) fn collect_diagnostics_snapshot(
+        &self,
+    ) -> crate::diagnostics_page::DiagnosticsSnapshot {
+        let root_pid = helix_sandbox::current_pid();
+        let mut processes = Vec::new();
+        if let Some(m) = helix_sandbox::query_process_memory_detailed(root_pid) {
+            processes.push(crate::diagnostics_page::ProcessMemEntry {
+                pid: root_pid,
+                role: String::from("browser"),
+                private_bytes: m.private_bytes,
+                working_set_bytes: m.working_set_bytes,
+            });
+        }
+        for cpid in helix_sandbox::enumerate_child_pids(root_pid) {
+            if let Some(m) = helix_sandbox::query_process_memory_detailed(cpid) {
+                processes.push(crate::diagnostics_page::ProcessMemEntry {
+                    pid: cpid,
+                    role: String::from("child"),
+                    private_bytes: m.private_bytes,
+                    working_set_bytes: m.working_set_bytes,
+                });
+            }
+        }
+        let open_tab_urls = self
+            .shell
+            .as_ref()
+            .map(|s| {
+                s.tabs
+                    .tabs()
+                    .iter()
+                    .map(|t| t.nav.url.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        crate::diagnostics_page::DiagnosticsSnapshot {
+            helix_version: String::from(crate::diagnostics_page::HELIX_VERSION_LABEL),
+            servo_version: String::from(crate::diagnostics_page::SERVO_VERSION_LABEL),
+            os_arch: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+            render_backend: String::from(self.config.rendering_mode.label()),
+            gpu_adapter: self.gpu_adapter_name.clone(),
+            wmf_hw_decode_status: self.wmf_hw_decode_label.clone(),
+            sandbox_summary: String::from(crate::diagnostics_page::SANDBOX_SUMMARY_LABEL),
+            tab_count: open_tab_urls.len(),
+            active_tab_url: Some(self.chrome.active_url.clone()),
+            open_tab_urls,
+            processes,
+            recent_logs: self.console_lines.clone(),
+            shields_session_blocked: self.chrome.shields_panel.session_blocked_count,
+            shields_active_rules: self.chrome.shields_panel.active_rules,
+            private_or_guest: self.profile.private_mode || self.config.guest_mode,
+            ..crate::diagnostics_page::DiagnosticsSnapshot::default()
+        }
+    }
+
+    pub(super) fn trigger_set_default_browser(&mut self) {
+        let Ok(exe) = std::env::current_exe() else {
+            self.chrome.status_message = Some(String::from("Không xác định được đường dẫn exe"));
+            return;
+        };
+        let icon = exe
+            .parent()
+            .map(|d| d.join("helix.ico"))
+            .filter(|p| p.exists())
+            .unwrap_or_else(|| exe.clone());
+        match helix_sandbox::os_integration::register_default_browser_hkcu(&exe, &icon) {
+            Ok(()) => {
+                self.default_browser_registered = true;
+                let _ = helix_sandbox::os_integration::open_windows_default_apps_settings();
+                self.chrome.status_message =
+                    Some(String::from("Đã đăng ký HKCU — chọn Helix trong Cài đặt Windows"));
+            }
+            Err(err) => {
+                self.chrome.status_message =
+                    Some(format!("Đăng ký trình duyệt mặc định lỗi: {err}"));
+            }
+        }
+        self.sync_internal_and_crash_view();
+        self.redraw();
+    }
+
+    pub(super) fn trigger_toggle_check_updates(&mut self) {
+        self.profile.settings.check_updates_opt_in = !self.profile.settings.check_updates_opt_in;
+        let _ = self.profile.save_settings();
+        self.update_status_text = if self.profile.settings.check_updates_opt_in {
+            String::from("Đã bật — chỉ kiểm tra HTTPS read-only")
+        } else {
+            String::from("Tắt (chỉ kiểm tra khi bật tùy chọn)")
+        };
+        self.chrome.status_message = Some(self.update_status_text.clone());
+        self.sync_internal_and_crash_view();
+        self.redraw();
+    }
+
+    pub(super) fn trigger_check_updates_now(&mut self) {
+        if self.update_check_rx.is_some() {
+            return;
+        }
+        self.update_status_text = String::from("Đang kiểm tra cập nhật (HTTPS read-only)...");
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.update_check_rx = Some(rx);
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let res = crate::update_check::check_updates_https(
+                crate::update_check::DEFAULT_UPDATE_MANIFEST_URL,
+                crate::diagnostics_page::HELIX_VERSION_LABEL,
+            );
+            let _ = tx.send(res);
+            let _ = proxy.send_event(ShellWakeEvent::EngineReady);
+        });
+        self.sync_internal_and_crash_view();
+        self.redraw();
+    }
+
+    pub(super) fn trigger_export_diagnostics_bundle(&mut self) {
+        let snap = self.collect_diagnostics_snapshot();
+        let filters = vec![
+            (String::from("JSON Diagnostics"), String::from("*.json")),
+            (String::from("All files"), String::from("*.*")),
+        ];
+        if let Some(out_path) = helix_sandbox::save_file_dialog(
+            "Xuất gói báo lỗi an toàn",
+            "helix-diagnostics-safe.json",
+            Some("json"),
+            &filters,
+        ) {
+            match crate::diagnostics_page::export_diagnostic_bundle(&out_path, &snap, "") {
+                Ok(bytes) => {
+                    let msg = format!("Đã xuất báo lỗi an toàn ({bytes} byte)");
+                    self.chrome.diagnostics_status = Some(msg.clone());
+                    self.chrome.status_message = Some(msg);
+                }
+                Err(err) => {
+                    let msg = format!("Xuất báo lỗi thất bại: {err}");
+                    self.chrome.diagnostics_status = Some(msg.clone());
+                    self.chrome.status_message = Some(msg);
+                }
+            }
+            self.redraw();
         }
     }
 }

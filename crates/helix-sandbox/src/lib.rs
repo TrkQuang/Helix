@@ -7,6 +7,8 @@ pub mod appcontainer;
 pub mod config;
 pub mod dpapi;
 pub mod host;
+pub mod os_integration;
+pub mod single_instance;
 pub mod spawner;
 pub mod token_inspect;
 pub mod uia;
@@ -41,6 +43,16 @@ pub use config::{
 };
 pub use dpapi::{dpapi_protect, dpapi_unprotect, MAX_DPAPI_PAYLOAD_BYTES};
 pub use host::RendererProcessHost;
+pub use os_integration::{
+    create_windows_shortcut, open_windows_default_apps_settings, register_default_browser_hkcu,
+    register_default_browser_under, register_taskbar_jump_list, register_uninstall_entry_under,
+    set_app_user_model_id, unregister_default_browser_hkcu, unregister_default_browser_under,
+    unregister_uninstall_entry_under, HELIX_APP_USER_MODEL_ID,
+};
+pub use single_instance::{
+    forward_to_existing_instance, profile_instance_key, validate_external_open_target,
+    ExternalOpenRequest, SingleInstanceServer, MAX_IPC_PAYLOAD_BYTES,
+};
 pub use spawner::{
     AppContainerProcessSpawner, ContentProcessSpawnRequest, SpawnedSandboxedProcess,
 };

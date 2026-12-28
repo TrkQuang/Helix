@@ -944,6 +944,8 @@ pub struct BrowserSettings {
     pub memory_saver_threshold_mb: u64,
     /// Opt-in encrypted Password Vault (default `false` — never stores credentials unless enabled).
     pub password_manager_enabled: bool,
+    /// Opt-in read-only HTTPS update checker (default `false` — never phones home unless enabled).
+    pub check_updates_opt_in: bool,
 }
 
 impl Default for BrowserSettings {
@@ -960,6 +962,7 @@ impl Default for BrowserSettings {
             memory_saver_idle_secs: 180,
             memory_saver_threshold_mb: 1024,
             password_manager_enabled: false,
+            check_updates_opt_in: false,
         }
     }
 }
@@ -1015,7 +1018,7 @@ impl BrowserSettings {
             "false"
         };
         format!(
-            "HELIX_SETTINGS_V1\ntheme={:?}\nbookmarks_bar={}\nsearch_engine={}\nzoom_pct={}\nhomepage={}\nrestore_session={restore}\ndownload_dir={}\nmemory_saver_enabled={}\nmemory_saver_idle_secs={}\nmemory_saver_threshold_mb={}\npassword_manager_enabled={}\n",
+            "HELIX_SETTINGS_V1\ntheme={:?}\nbookmarks_bar={}\nsearch_engine={}\nzoom_pct={}\nhomepage={}\nrestore_session={restore}\ndownload_dir={}\nmemory_saver_enabled={}\nmemory_saver_idle_secs={}\nmemory_saver_threshold_mb={}\npassword_manager_enabled={}\ncheck_updates_opt_in={}\n",
             self.theme, self.bookmarks_bar, escape_field(self.search_engine.label()),
             self.zoom_pct.clamp(MIN_ZOOM_PCT, MAX_ZOOM_PCT),
             escape_field(&self.homepage),
@@ -1024,6 +1027,7 @@ impl BrowserSettings {
             self.memory_saver_idle_secs.clamp(30, 86_400),
             self.memory_saver_threshold_mb.clamp(256, 32_768),
             self.password_manager_enabled,
+            self.check_updates_opt_in,
         )
     }
 
@@ -1077,6 +1081,9 @@ impl BrowserSettings {
                 }
                 "password_manager_enabled" => {
                     settings.password_manager_enabled = val.trim().eq_ignore_ascii_case("true");
+                }
+                "check_updates_opt_in" => {
+                    settings.check_updates_opt_in = val.trim().eq_ignore_ascii_case("true");
                 }
                 _ => {}
             }
