@@ -1,0 +1,21 @@
+{
+  "case": "website",
+  "private_mode": false,
+  "tab_count": 1,
+  "window_ms": 624.2,
+  "dpi": 120,
+  "private_B": 261898240,
+  "working_set_B": 132091904,
+  "sampled_s": 0.701,
+  "messages": 0,
+  "cpu_single_core_pct": 0.0,
+  "title": "A quieter workspace \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 3.55,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "d0307c6ee679eb03fb5e21e64371438664ca2ffdc94ebe74aa16857055145998",
+  "viewport_sub_scanlines_sha256": "f66af2f3daead8329aa48aed570adce5e10205b81c8c1d24edc343dc6c413504"
+}

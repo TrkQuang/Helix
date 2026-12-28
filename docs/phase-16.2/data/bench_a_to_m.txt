@@ -1,0 +1,19 @@
+﻿=== PHASE 16.2 — FAIR BRAVE STABLE VS HELIX BENCHMARK (A-M) ===
+TIMESTAMP_UTC=2026-12-26T16:57:52Z
+HELIX_EXE=C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\target\release\helix-servo.exe
+BRAVE_EXE=C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe (SkipBrave=False)
+ISOLATION=Separate temp --user-data-dir for both Helix (--private) and Brave Stable
+
+[A:1_blank] HELIX(status=MEASURED,procs=2,priv_end=245039104,ws_end=160342016,growth=0,cpu=1.56%,gpu=0%) | BRAVE(status=MEASURED,procs=7,priv_end=223961088,ws_end=402890752,growth=3072000,cpu=62.35%,gpu=0%)
+[B:5_blank] HELIX(status=MEASURED,procs=6,priv_end=303288320,ws_end=319819776,growth=-1048576,cpu=1.04%,gpu=0%) | BRAVE(status=MEASURED,procs=11,priv_end=301334528,ws_end=575238144,growth=-1802240,cpu=33.85%,gpu=0%)
+[C:10_blank] HELIX(status=MEASURED,procs=11,priv_end=375644160,ws_end=514543616,growth=970752,cpu=5.21%,gpu=2.18%) | BRAVE(status=MEASURED,procs=16,priv_end=471019520,ws_end=794681344,growth=70922240,cpu=59.46%,gpu=4.86%)
+[D:5_real_sites] HELIX(status=MEASURED,procs=8,priv_end=1546608640,ws_end=1579507712,growth=590934016,cpu=309.37%,gpu=4.17%) | BRAVE(status=MEASURED,procs=13,priv_end=1162375168,ws_end=1558577152,growth=284278784,cpu=320.13%,gpu=1.12%)
+[E:10_real_sites] HELIX(status=MEASURED,procs=13,priv_end=3291553792,ws_end=2539622400,growth=1424351232,cpu=514.02%,gpu=11.28%) | BRAVE(status=MEASURED,procs=19,priv_end=1753665536,ws_end=2241970176,growth=216182784,cpu=409.45%,gpu=3.99%)
+[F:js_heavy] HELIX(status=MEASURED,procs=1,priv_end=177512448,ws_end=120807424,growth=8404992,cpu=6.25%,gpu=0.16%) | BRAVE(status=MEASURED,procs=7,priv_end=234688512,ws_end=417046528,growth=-577536,cpu=49.95%,gpu=0.02%)
+[G:long_scroll] HELIX(status=MEASURED,procs=1,priv_end=196022272,ws_end=131497984,growth=26644480,cpu=3.64%,gpu=0%) | BRAVE(status=MEASURED,procs=7,priv_end=254451712,ws_end=430362624,growth=1499136,cpu=36.4%,gpu=0%)
+[H:youtube_720p_local] HELIX(status=MEASURED,procs=4,priv_end=686018560,ws_end=608985088,growth=38899712,cpu=51.93%,gpu=2.86%) | BRAVE(status=MEASURED,procs=8,priv_end=711720960,ws_end=898236416,growth=226291712,cpu=110.08%,gpu=1.19%)
+[I:youtube_1080p_local] HELIX(status=MEASURED,procs=4,priv_end=677564416,ws_end=598061056,growth=149028864,cpu=181.25%,gpu=0.21%) | BRAVE(status=MEASURED,procs=10,priv_end=583024640,ws_end=794673152,growth=197959680,cpu=209.17%,gpu=0%)
+[J:5_tabs_plus_video] HELIX(status=MEASURED,procs=9,priv_end=729235456,ws_end=786857984,growth=-20291584,cpu=81.19%,gpu=0.19%) | BRAVE(status=MEASURED,procs=15,priv_end=690462720,ws_end=1036451840,growth=138502144,cpu=118.53%,gpu=0.87%)
+[K:10_tabs_plus_video] HELIX(status=MEASURED,procs=14,priv_end=830275584,ws_end=1019068416,growth=-17694720,cpu=18.71%,gpu=0.39%) | BRAVE(status=MEASURED,procs=18,priv_end=652865536,ws_end=1115082752,growth=97153024,cpu=67.21%,gpu=0%)
+[L:devtools_open] status=NOT_TESTED note=Requires manual/UI DevTools drawer open (F12) + Brave DevTools parity
+[M:vietnamese_ime] status=NOT_TESTED note=Requires interactive Vietnamese IME composition (Telex/VNI/TSF)

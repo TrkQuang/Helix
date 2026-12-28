@@ -1,0 +1,63 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 3.06s
+At line:12 char:1
++ cargo test --manifest-path crates/helix-sandbox/Cargo.toml --offline  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 3.06s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs 
+(target\debug\build\helix-sandbox/76c49b78e70c4052\out\helix_sandbox-76c49b78e70c4052.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\sandbox_probe.rs 
+(target\debug\build\helix-sandbox/dd9ff9e954ccc224\out\sandbox_probe-dd9ff9e954ccc224.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\appcontainer_negative.rs 
+(target\debug\build\helix-sandbox/63dad3da8e57d9a2\out\appcontainer_negative-63dad3da8e57d9a2.exe)
+
+running 2 tests
+test win_negative::spawn_fails_closed_for_missing_executable ... ok
+test win_negative::appcontainer_denies_unauthorized_fs_pipe_network_process_and_allows_scoped_temp ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+
+     Running tests\appcontainer_profile_and_token.rs 
+(target\debug\build\helix-sandbox/030ec3eff1b424d2\out\appcontainer_profile_and_token-030ec3eff1b424d2.exe)
+
+running 4 tests
+test win_tests::rejects_invalid_profile_names ... ok
+test win_tests::browser_process_is_not_in_appcontainer ... ok
+test win_tests::refuses_profile_deletion_while_child_alive ... ok
+test win_tests::spawns_real_appcontainer_child_and_verifies_kernel_token ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests\detailed_memory_profiler.rs 
+(target\debug\build\helix-sandbox/2fdf0b86ef042c9b\out\detailed_memory_profiler-2fdf0b86ef042c9b.exe)
+
+running 1 test
+test detailed_memory_reports_exact_private_ws_handles_and_threads ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\windows_sandbox_enforcement.rs 
+(target\debug\build\helix-sandbox/d81542d14f741c58\out\windows_sandbox_enforcement-d81542d14f741c58.exe)
+
+running 1 test
+test windows_job_object_configures_honestly_and_queries_memory ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests helix_sandbox
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

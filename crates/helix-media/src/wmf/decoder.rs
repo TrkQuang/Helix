@@ -36,6 +36,17 @@ pub struct DecodedVideoFrame {
     pub bgra: Vec<u8>,
 }
 
+/// Result of decoding one video frame with optional A/V deadline awareness.
+pub enum PacedVideoFrame {
+    /// Frame decoded and copied into a reusable BGRA8 buffer.
+    Frame(DecodedVideoFrame),
+    /// Frame arrived later than the drop threshold; skipped the 8.29 MiB BGRA8 copy + alpha pass.
+    DroppedLate {
+        /// Presentation timestamp in milliseconds for honest sync telemetry.
+        pts_ms: u64,
+    },
+}
+
 /// Decoded interleaved 32-bit float PCM audio chunk emitted by [`WmfSourceDecoder`].
 pub struct DecodedAudioChunk {
     /// Presentation timestamp in milliseconds.
@@ -362,6 +373,19 @@ impl WmfSourceDecoder {
 
     /// Decodes the next video frame, returning `Ok(None)` at end-of-stream.
     pub fn read_next_video_frame(&mut self) -> Result<Option<DecodedVideoFrame>, MediaError> {
+        match self.read_next_video_frame_paced(None, f64::NEG_INFINITY)? {
+            Some(PacedVideoFrame::Frame(frame)) => Ok(Some(frame)),
+            Some(PacedVideoFrame::DroppedLate { .. }) | None => Ok(None),
+        }
+    }
+
+    /// Decodes the next video frame, skipping the contiguous BGRA8 copy and alpha-fill pass
+    /// when `ref_clock_ms` is known and the sample is already past `late_drop_threshold_ms`.
+    pub fn read_next_video_frame_paced(
+        &mut self,
+        ref_clock_ms: Option<f64>,
+        late_drop_threshold_ms: f64,
+    ) -> Result<Option<PacedVideoFrame>, MediaError> {
         if !self.metadata.has_video {
             return Ok(None);
         }
@@ -390,13 +414,19 @@ impl WmfSourceDecoder {
                 continue;
             };
             let pts_ms = (ts_100ns.max(0) / 10_000) as u64;
+            if let Some(clk_ms) = ref_clock_ms {
+                let drift_ms = (pts_ms as f64) - clk_ms;
+                if drift_ms.is_finite() && drift_ms < late_drop_threshold_ms {
+                    return Ok(Some(PacedVideoFrame::DroppedLate { pts_ms }));
+                }
+            }
             let bgra = self.extract_bgra_frame(&sample)?;
-            return Ok(Some(DecodedVideoFrame {
+            return Ok(Some(PacedVideoFrame::Frame(DecodedVideoFrame {
                 width: self.metadata.width,
                 height: self.metadata.height,
                 pts_ms,
                 bgra,
-            }));
+            })));
         }
     }
 

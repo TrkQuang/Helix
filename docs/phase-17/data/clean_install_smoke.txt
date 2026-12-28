@@ -1,0 +1,46 @@
+=== HELIX BROWSER PHASE 17 CLEAN INSTALL SMOKE TEST ===
+TIMESTAMP_UTC=2026-12-28T12:43:03Z
+SETUP_EXE=C:\GiaThuanFile\Helix\helix\dist\HelixSetup-x64.exe
+INSTALL_DIR=C:\Users\lamgi\AppData\Local\Temp\helix-p17-smoke-install-11948-fa9c99d6
+SHORTCUT_DIR=C:\Users\lamgi\AppData\Local\Temp\helix-p17-smoke-shortcuts-11948-fa9c99d6
+PROFILE_DIR=C:\Users\lamgi\AppData\Local\Temp\helix-p17-smoke-profile-11948-fa9c99d6
+REG_PREFIX=Software\HelixSmokeTest17
+
+VERIFY_EXIT=0
+VERIFY_OUT=HELIXSFX_VALID=true offset=407040 len=123388805 sha256=217f048952ddddef5d5701abe460f603190f65c08debfe8f2afa4e2977dee9b6
+INSTALL_EXIT=0
+INSTALL_OUT=INSTALLED=true files=5 bytes=123795698 estimated_kb=120895 dir="C:\Users\lamgi\AppData\Local\Temp\helix-p17-smoke-install-11948-fa9c99d6" shortcut="C:\Users\lamgi\AppData\Local\Temp\helix-p17-smoke-shortcuts-11948-fa9c99d6\Helix Browser.lnk" reg_prefix="Software\HelixSmokeTest17" default_browser=true desktop_shortcut=false
+MISSING_INSTALLED_FILES=0
+SHORTCUT_EXISTS=True
+REG_UNINSTALL_EXISTS=True
+REG_DISPLAY_NAME=Helix Browser
+REG_DISPLAY_VERSION=0.17.0-beta
+REG_INSTALL_LOCATION=C:\Users\lamgi\AppData\Local\Temp\helix-p17-smoke-install-11948-fa9c99d6
+REG_NO_MODIFY=1
+REG_NO_REPAIR=1
+REG_ESTIMATED_SIZE_KB=120895
+REG_STARTMENUINTERNET_EXISTS=True
+REG_CLASS_HELIXURL_EXISTS=True
+REG_CLASS_HELIXHTML_EXISTS=True
+REG_REGISTERED_APP_VALUE=Software\HelixSmokeTest17\Clients\StartMenuInternet\Helix\Capabilities
+LAUNCH_PID=404
+LAUNCH_ALIVE=True
+LAUNCH_CONHOST_CHILDREN=0
+IPC_SECOND_EXIT=0
+IPC_SECOND_TIMED_OUT=False
+IPC_SECOND_ELAPSED_MS=183
+IPC_ROOT_TREE_COUNT=3
+IPC_ROOT_STILL_ALIVE=True
+IPC_EXTRA_ROOT_COUNT=0
+CLOSE_MAIN_WINDOW_SENT=True
+CLOSE_CLEAN_EXIT=True
+LEFTOVER_PROCESSES=0
+UNINSTALL_EXIT=0
+UNINSTALL_OUT=UNINSTALLED=true dir="C:\Users\lamgi\AppData\Local\Temp\helix-p17-smoke-install-11948-fa9c99d6" shortcut="C:\Users\lamgi\AppData\Local\Temp\helix-p17-smoke-shortcuts-11948-fa9c99d6\Helix Browser.lnk" reg_prefix="Software\HelixSmokeTest17" immediate_clean=true
+LEFTOVER_INSTALL_DIR_EXISTS=False
+LEFTOVER_FILES=0
+LEFTOVER_SHORTCUTS=0
+LEFTOVER_REG_ROOT=0
+
+OVERALL_STATUS=PASS
+FAILURES=none

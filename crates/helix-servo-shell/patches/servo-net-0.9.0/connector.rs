@@ -378,7 +378,9 @@ pub fn create_tls_config(
     );
     // TODO: After <https://github.com/rustls/rustls-platform-verifier/pull/204> is merged,
     // `dangerous` can be removed.
-    rustls::ClientConfig::builder()
+    rustls::ClientConfig::builder_with_provider(CRYPTO_PROVIDER_CACHE.clone())
+        .with_safe_default_protocol_versions()
+        .expect("rustls default protocol versions")
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(verifier))
         .with_no_client_auth()
@@ -506,7 +508,10 @@ impl CertificateVerificationOverrideVerifier {
                     }
                 },
             }
-            rustls::client::WebPkiServerVerifier::builder(root_store.into())
+            rustls::client::WebPkiServerVerifier::builder_with_provider(
+                root_store.into(),
+                CRYPTO_PROVIDER_CACHE.clone(),
+            )
                 .build()
                 .expect("Could not initialize platform certificate verifier.")
                 as Arc<dyn ServerCertVerifier>

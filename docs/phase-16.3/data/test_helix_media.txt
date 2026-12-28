@@ -1,0 +1,26 @@
+﻿cargo :    Compiling helix-media v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-media)
+At line:14 char:1
++ cargo test --manifest-path crates/helix-media/Cargo.toml --lib --offl ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling he...es\helix-media):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.99s
+     Running unittests src\lib.rs 
+(crates\helix-media\target\debug\build\helix-media/b70e5e71559da90c\out\helix_media-b70e5e71559da90c.exe)
+
+running 11 tests
+test broker::tests::idle_broker_shutdown_is_bounded_and_idempotent ... ok
+test limits::tests::video_dimension_bounds_enforced ... ok
+test protocol::tests::rejects_invalid_tag_oversized_chunk_and_bad_token_hex ... ok
+test protocol::tests::command_and_event_roundtrip ... ok
+test broker::tests::rewrite_helpers_remap_command_and_event_player_ids ... ok
+test protocol::tests::rejects_oversized_frame_header_before_alloc ... ok
+test limits::tests::frame_buffer_pool_is_bounded_and_reclaims ... ok
+test codec::tests::can_play_type_distinguishes_container_and_codecs ... ok
+test broker::tests::join_thread_bounded_returns_true_when_thread_exits_in_time ... ok
+test broker::tests::renderer_bridge_rejects_unowned_destroy_and_privileged_commands ... ok
+test broker::tests::join_thread_bounded_stops_waiting_after_timeout ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+

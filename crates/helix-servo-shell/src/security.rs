@@ -34,12 +34,23 @@ impl HelixNavigationGate {
         if trimmed.is_empty() {
             return NavigationDecision::Deny(String::from("empty URL"));
         }
+        if trimmed.chars().any(char::is_control) {
+            return NavigationDecision::Deny(String::from(
+                "URL contains disallowed control characters",
+            ));
+        }
         if trimmed.eq_ignore_ascii_case(NEW_TAB_URL) {
             return NavigationDecision::InternalPage;
         }
         // Check explicit dangerous schemes before generic URL parsing so diagnostics are clear.
         let lower = trimmed.to_ascii_lowercase();
-        for forbidden in ["javascript:", "vbscript:", "data:text/html"] {
+        for forbidden in [
+            "javascript:",
+            "vbscript:",
+            "data:text/html",
+            "data:application/xhtml+xml",
+            "data:image/svg+xml",
+        ] {
             if lower.starts_with(forbidden) {
                 return NavigationDecision::Deny(format!("scheme '{forbidden}' is blocked"));
             }
@@ -52,6 +63,9 @@ impl HelixNavigationGate {
             return NavigationDecision::Deny(err.to_string());
         }
         if parsed.is_file() {
+            if let Err(reason) = validate_local_file_url_syntax(trimmed) {
+                return NavigationDecision::Deny(reason.to_owned());
+            }
             if let Err(err) = self.policy.file_access.validate_file_url(&parsed) {
                 return NavigationDecision::Deny(err.to_string());
             }
@@ -67,23 +81,26 @@ impl HelixNavigationGate {
 
 /// Windows reserved device basenames that must never be used directly as download filenames.
 const RESERVED_WINDOWS_NAMES: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5",
+    "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
+    "LPT9",
 ];
 
 /// Executable or script extensions flagged as dangerous when downloading files on Windows.
 const DANGEROUS_DOWNLOAD_EXTENSIONS: &[&str] = &[
-    "exe", "msi", "bat", "cmd", "ps1", "vbs", "js", "hta", "scr", "lnk", "jar", "dll",
+    "exe", "msi", "msp", "msc", "com", "pif", "cpl", "reg", "bat", "cmd", "ps1", "psm1", "psd1",
+    "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "scr", "scf", "lnk", "jar", "dll",
 ];
 
 /// Maximum character length preserved by [`sanitize_download_filename`].
 const MAX_DOWNLOAD_FILENAME_CHARS: usize = 180;
 
-/// Checks whether `ch` is a Unicode bidirectional control character used for extension spoofing.
-const fn is_bidi_control(ch: char) -> bool {
+/// Checks whether `ch` is a Unicode bidirectional control or zero-width character used for
+/// extension spoofing.
+const fn is_bidi_or_zero_width_control(ch: char) -> bool {
     matches!(
         ch,
-        '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
     )
 }
 
@@ -106,7 +123,7 @@ pub fn sanitize_download_filename(raw: &str) -> String {
 
     let mut cleaned = String::with_capacity(base.len().min(MAX_DOWNLOAD_FILENAME_CHARS));
     for ch in base.chars() {
-        if ch.is_control() || is_bidi_control(ch) {
+        if ch.is_control() || is_bidi_or_zero_width_control(ch) {
             continue;
         }
         if matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
@@ -175,15 +192,58 @@ pub fn is_dangerous_download_extension(filename: &str) -> bool {
         .any(|dangerous| ext.eq_ignore_ascii_case(dangerous))
 }
 
+/// Rejects `file://` URLs targeting remote UNC hosts, Windows device namespaces, or NUL bytes
+/// before touching the filesystem (`std::fs::canonicalize`).
+fn validate_local_file_url_syntax(raw: &str) -> Result<(), &'static str> {
+    if raw.contains('\0') {
+        return Err("NUL byte in file:// URL is blocked");
+    }
+    let lower_norm = raw.to_ascii_lowercase().replace('\\', "/");
+    if lower_norm.starts_with("file:////") {
+        return Err("UNC or Windows device file:// path is blocked");
+    }
+    if lower_norm.contains("%00") {
+        return Err("NUL byte in file:// URL is blocked");
+    }
+    let parsed = url::Url::parse(raw).map_err(|_| "malformed file:// URL")?;
+    if parsed.scheme() != "file" {
+        return Err("not a file:// URL");
+    }
+    if let Some(host) = parsed.host_str() {
+        if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+            return Err("remote UNC file:// host is blocked");
+        }
+    }
+    let path_norm = parsed
+        .path()
+        .to_ascii_lowercase()
+        .replace("%5c", "/")
+        .replace('\\', "/");
+    if path_norm.starts_with("//")
+        || path_norm.contains("//./")
+        || path_norm.contains("//?/")
+        || path_norm.starts_with("/./")
+        || path_norm.starts_with("/?/")
+    {
+        return Err("UNC or Windows device file:// path is blocked");
+    }
+    Ok(())
+}
+
 /// Evaluates whether a `file://` URL is explicitly allowed under `policy`.
 ///
-/// Always returns `false` for non-`file://` URLs, malformed URLs, [`helix_network::FileAccessPolicy::Disabled`],
-/// nonexistent paths, and paths escaping configured `AllowedRoots`.
+/// Always returns `false` for non-`file://` URLs, malformed URLs, UNC/device paths, NUL smuggling,
+/// [`helix_network::FileAccessPolicy::Disabled`], nonexistent paths, and paths escaping configured
+/// `AllowedRoots`.
 pub fn is_file_url_allowed(raw_url: &str, policy: &SchemePolicy) -> bool {
-    let Ok(parsed) = HelixUrl::parse(raw_url.trim()) else {
+    let trimmed = raw_url.trim();
+    let Ok(parsed) = HelixUrl::parse(trimmed) else {
         return false;
     };
     if !parsed.is_file() {
+        return false;
+    }
+    if validate_local_file_url_syntax(trimmed).is_err() {
         return false;
     }
     policy.file_access.validate_file_url(&parsed).is_ok()

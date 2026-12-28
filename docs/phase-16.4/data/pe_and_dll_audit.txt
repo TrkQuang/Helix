@@ -1,0 +1,10 @@
+FILE=C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\target\release\helix-servo.exe
+SIZE_BYTES=122291712
+LAST_WRITE_UTC=2026-12-28T07:50:05.6922201Z
+MACHINE=0x8664 (0x8664=AMD64)
+SUBSYSTEM=2 (2=Windows GUI)
+DLL_COUNT=42
+DLLS=advapi32.dll, api-ms-win-core-synch-l1-2-0.dll, api-ms-win-core-winrt-error-l1-1-0.dll, api-ms-win-crt-convert-l1-1-0.dll, api-ms-win-crt-environment-l1-1-0.dll, api-ms-win-crt-filesystem-l1-1-0.dll, api-ms-win-crt-heap-l1-1-0.dll, api-ms-win-crt-locale-l1-1-0.dll, api-ms-win-crt-math-l1-1-0.dll, api-ms-win-crt-runtime-l1-1-0.dll, api-ms-win-crt-stdio-l1-1-0.dll, api-ms-win-crt-string-l1-1-0.dll, api-ms-win-crt-time-l1-1-0.dll, api-ms-win-crt-utility-l1-1-0.dll, bcrypt.dll, bcryptprimitives.dll, combase.dll, comdlg32.dll, crypt32.dll, d3d11.dll, dbghelp.dll, dwmapi.dll, dxgi.dll, GDI32.dll, imm32.dll, KERNEL32.dll, mfplat.dll, mfreadwrite.dll, MSVCP140.dll, ntdll.dll, ole32.dll, oleaut32.dll, OPENGL32.dll, propsys.dll, psapi.dll, shell32.dll, USER32.dll, userenv.dll, uxtheme.dll, VCRUNTIME140.dll, VCRUNTIME140_1.dll, ws2_32.dll
+FORBIDDEN_DLL_HITS=0
+BOTTLES_COUNT=0
+BOTTLES_LEAKED=0

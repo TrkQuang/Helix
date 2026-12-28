@@ -1,0 +1,10 @@
+﻿CONHOST_CHILDREN_OF_GUI=0
+LOGICAL_CPUS=12
+min  alive  pids  act_cpu%  idle_cpu%  priv_MiB  ws_MiB  delta_priv_MiB
+  0   True     7      0.00       0.00    1023.2  1100.1            0.00
+  1   True     7      0.10       0.15    1008.0  1096.1          -15.12
+  2   True     7      0.08       0.23    1008.2  1096.2          -14.96
+  3   True     7      0.03       0.11     973.6  1089.2          -49.54
+  4   True     7      0.05       0.16     974.0  1089.5          -49.21
+  5   True     7      0.15       0.15     974.6  1090.7          -48.52
+EXITED_EARLY=False EXIT_CODE= CLEAN_EXIT=True LEFTOVER_PROCESSES=0

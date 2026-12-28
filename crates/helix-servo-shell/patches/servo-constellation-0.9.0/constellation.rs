@@ -1015,6 +1015,10 @@ where
         {
             warn!("Double-setting an event loop for {site_key:?} in {webview_id:?}");
         }
+        crate::event_loop::sync_webview_content_pids(
+            webview_id,
+            &browsing_context_group.borrow().event_loops,
+        );
     }
 
     fn get_event_loop_for_new_pipeline(
@@ -1090,6 +1094,9 @@ where
         }
 
         let event_loop = EventLoop::spawn(self, is_private)?;
+        if let Some(pid) = event_loop.process_pid() {
+            crate::event_loop::record_webview_content_pid(&webview_id, pid);
+        }
         if let Some(key) = site_key {
             self.set_event_loop(&event_loop, key.clone(), &webview_id);
             if is_same_site_process_reuse_enabled() {
@@ -3709,6 +3716,7 @@ where
             .send(ConstellationToEmbedderMsg::WebViewClosed(webview_id));
 
         // Step 5. Remove traversable from the user agent's top-level traversable set.
+        crate::event_loop::remove_webview_content_pids(&webview_id);
         if let Some(mut webview) = self.webviews.remove(&webview_id) {
             // Any queued history traversal requests are never going to finish at this point,
             // so notify the embedder that they are now finished.

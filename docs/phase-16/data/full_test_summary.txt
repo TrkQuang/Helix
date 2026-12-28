@@ -1,0 +1,2358 @@
+﻿=== TEST: lib ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling servo-paint v0.9.0 
+(C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\patches\servo-paint-0.9.0)
+   Compiling helix-media v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-media)
+   Compiling servo v0.9.0
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 20s
+     Running unittests src\lib.rs (target\debug\deps\helix_servo_shell-9c19c03f99289c1b.exe)
+
+running 13 tests
+test input::tests::address_bar_captures_typing_and_content_receives_when_focused ... ok
+test input::tests::pointer_translates_content_coords_and_shields_chrome_regions ... ok
+test input::tests::shortcuts_never_leak_to_web_content ... ok
+test memory_profiler::tests::series_summary_computes_median_and_p95 ... ok
+test metrics::tests::json_serialization_escapes_titles_and_reports_nulls_honestly ... ok
+test security::tests::blocks_dangerous_and_disallowed_schemes ... ok
+test tabs::tests::manages_1_2_5_10_tabs_independently ... ok
+test tabs::tests::independent_history_tracking_per_tab ... ok
+test security::tests::allows_http_https_about_blank_and_newtab ... ok
+test tabs::tests::suppresses_stale_events_after_close_and_handles_close_all ... ok
+test chrome::tests::embedded_helix_icons_decode ... ok
+test chrome::tests::ntp_renders_helix_hero_logo ... ok
+test memory_profiler::tests::sample_tree_reads_self_process_without_unsafe ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+EXIT=0
+=== TEST: frame_lifecycle ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 13s
+     Running tests\frame_lifecycle.rs (target\debug\deps\frame_lifecycle-da42b99ecf99410a.exe)
+
+running 4 tests
+test frame_lifecycle_rejects_closed_tab_navigation_and_events ... ok
+test frame_lifecycle_tracks_generation_and_transitions ... ok
+test live_sync::cli_multiprocess_appcontainer_synchronized_screenshot ... SCREENSHOT_META={"source":"servo_take_screenshot","capture_ms":43,"width":480,"height":278,"navigation_generation":1,"frame_state":"presented"}
+ok
+test live_sync::live_servo_frame_sync_and_100_iteration_stress ... surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+STATIC cap=320x160 src=servo_take_screenshot ms=126 gen=1 top=(16, 185, 129) bot=(220, 38, 38) bg=(220, 38, 38)
+RAPID_NAV committed_url=http://127.0.0.1:49707/red gen=5 fgen=5 committed=9 px=(225, 29, 72) src=servo_take_screenshot 
+ms=29
+STRESS_100_OK iterations=100 servo_sync=100 fallback=0 avg_cap_ms=27.6 max_cap_ms=50 total_ms=5803
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.21s
+
+
+EXIT=0
+=== TEST: lifecycle_stress ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 01s
+     Running tests\lifecycle_stress.rs (target\debug\deps\lifecycle_stress-d02ddbac499e56b6.exe)
+
+running 3 tests
+test live_servo::live_servo_stress_tabs_resize_invalid_urls_and_shutdown ... surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+ok
+test stress_rapid_10_tab_switching_and_security_gate ... ok
+test stress_rapid_create_destroy_and_stale_events ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.99s
+
+
+EXIT=0
+=== TEST: media_av_sync_regression ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.40s
+     Running tests\media_av_sync_regression.rs (target\debug\deps\media_av_sync_regression-1602e40766c4b461.exe)
+
+running 11 tests
+test old_audio_sample_rejection ... OLD_AUDIO_SAMPLE_REJECTION_OK gen=3->4
+ok
+test old_frame_generation_rejection ... ok
+test rapid_seek_stress ... RAPID_SEEK_STRESS acks=12/12
+ok
+test repeated_pause_resume_sync ... REPEATED_PAUSE_RESUME_OK decoded=90 dropped=0 underruns=5 med=22.4ms p95=261.1ms max=366.0ms
+ok
+test seek_after_media_process_restart ... SEEK_AFTER_RESTART dead=18816 new=3104 done=true
+ok
+test seek_after_resume ... SEEK_AFTER_RESUME done=true eos=true
+ok
+test seek_during_audio_buffering ... SEEK_DURING_BUFFERING done=true dropped=0 underruns=0
+ok
+test seek_end_resync ... SEEK_END_OK seek_done=true eos=true
+ok
+test seek_loop_resync_30s ... SEEK_LOOP_30S loop=2 elapsed=4.0s decoded=90 dropped=0 underruns=0 avg=22.5ms med=22.9ms p95=30.9ms max=33.5ms slope=-1.467ms/s priv=104.11MB
+SEEK_LOOP_30S loop=3 elapsed=7.0s decoded=180 dropped=0 underruns=0 avg=23.2ms med=23.6ms p95=31.9ms max=34.1ms slope=0.350ms/s priv=106.14MB
+SEEK_LOOP_30S loop=4 elapsed=10.0s decoded=270 dropped=0 underruns=0 avg=22.8ms med=23.0ms p95=31.6ms max=45.5ms slope=-0.195ms/s priv=110.43MB
+SEEK_LOOP_30S loop=5 elapsed=13.0s decoded=360 dropped=0 underruns=0 avg=22.9ms med=23.1ms p95=31.6ms max=45.5ms slope=-0.042ms/s priv=110.43MB
+SEEK_LOOP_30S loop=6 elapsed=16.0s decoded=450 dropped=0 underruns=0 avg=22.6ms med=22.7ms p95=31.5ms max=45.5ms slope=-0.128ms/s priv=110.43MB
+SEEK_LOOP_30S loop=7 elapsed=19.1s decoded=540 dropped=0 underruns=0 avg=22.4ms med=22.5ms p95=31.2ms max=45.5ms slope=-0.142ms/s priv=110.43MB
+SEEK_LOOP_30S loop=8 elapsed=22.1s decoded=630 dropped=0 underruns=0 avg=22.1ms med=22.2ms p95=30.9ms max=45.5ms slope=-0.164ms/s priv=114.46MB
+SEEK_LOOP_30S loop=9 elapsed=25.1s decoded=720 dropped=0 underruns=0 avg=21.9ms med=21.9ms p95=30.7ms max=45.5ms slope=-0.166ms/s priv=116.47MB
+SEEK_LOOP_30S loop=10 elapsed=28.1s decoded=810 dropped=0 underruns=0 avg=21.6ms med=21.7ms p95=30.8ms max=45.5ms slope=-0.176ms/s priv=118.74MB
+SEEK_LOOP_30S loop=11 elapsed=31.2s decoded=900 dropped=0 underruns=0 avg=21.3ms med=21.4ms p95=30.6ms max=45.5ms slope=-0.175ms/s priv=118.73MB
+SEEK_LOOP_30S_SUMMARY loops=11 last_pos=0.68s decoded=900 dropped=0 underruns=0 med=21.4ms p95=30.6ms max=45.5ms slope=-0.175ms/s priv_min=104.11MB priv_max=118.74MB
+ok
+test seek_middle_resync ... SEEK_MIDDLE_OK seek_pos=Some(1.5) post_frame_pts_ms=Some(2066)
+ok
+test seek_while_paused ... SEEK_WHILE_PAUSED frame=true done=true playing=false
+ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 194.94s
+
+
+EXIT=0
+=== TEST: media_codec_validation ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.14s
+     Running tests\media_codec_validation.rs (target\debug\deps\media_codec_validation-a5cd618dafd02a9b.exe)
+
+running 1 test
+test stage_d_real_codec_decode_and_malformed_containers ... CODEC_CAPS sandboxed_probe=true pid=12668
+  CAP key=h264 support=probably hw=false detail=H.264 / AVC: 1 SW MFT (no HW MFT)
+  CAP key=vp8 support=probably hw=false detail=VP8: 1 SW MFT (no HW MFT)
+  CAP key=vp9 support=probably hw=false detail=VP9: 1 SW MFT (no HW MFT)
+  CAP key=av1 support= hw=false detail=AV1: no MFT registered on host
+  CAP key=aac support=probably hw=false detail=AAC: 1 SW MFT (no HW MFT)
+  CAP key=mp3 support=probably hw=false detail=MP3: 1 SW MFT (no HW MFT)
+  CAP key=pcm support=probably hw=false detail=Native PCM/WAV parser + WASAPI
+  CAP key=opus support=probably hw=false detail=Opus: 1 SW MFT (no HW MFT)
+  CAP key=vorbis support=probably hw=false detail=Vorbis: 1 SW MFT (no HW MFT)
+  CAP key=mp4 support=probably hw=false detail=WMF MPEG-4 byte stream handler (IMFSourceReader)
+  CAP key=webm support=maybe hw=false detail=Requires OS WebMediaExtensions/VP9 byte-stream verification
+REAL_DECODE MP4_H264_AAC_480p: OK size=31870B 854x480 dur=Some(1002)ms decoded=30 dropped=0 hw=true init=298.6ms first_frame=369.5ms
+REAL_DECODE MP4_H264_AAC_720p: OK size=44978B 1280x720 dur=Some(1002)ms decoded=30 dropped=0 hw=true init=282.8ms first_frame=359.2ms
+REAL_DECODE MP4_H264_AAC_1080p: OK size=64530B 1920x1080 dur=Some(1002)ms decoded=30 dropped=0 hw=true init=272.3ms first_frame=374.7ms
+REAL_DECODE WAV_PCM_48K: OK size=96044B rate=48000 ch=2 dur=Some(500)ms
+REAL_DECODE MP3_MINIMAL: size=12510B meta=audio=true rate=44100 ch=2 eos=true err=None
+CONTAINER_PROBE WEBM_HEADER_ONLY: err=Some("media decoder error: SourceReader hw=The Media format is recognized but is invalid. (0xC00D3E8C), sw=Operation aborted (0x80004004)")
+CONTAINER_PROBE OGG_OPUS_HEADER_ONLY: err=Some("media decoder error: SourceReader hw=The media stream cannot process any more samples because there are no more samples in the stream. (0xC00D3E84), sw=Operation aborted (0x80004004)")
+MALFORMED_SAFE empty_stream: err=media decoder error: SourceReader hw=The byte stream type of the given URL is unsupported. (0xC00D36C4), sw=Operation aborted (0x80004004)
+MALFORMED_SAFE truncated_mp4_256b: err=media decoder error: SourceReader hw=The operation on the current offset is not permitted. (0xC00D36E5), sw=Operation aborted (0x80004004)
+MALFORMED_SAFE corrupt_moov_mp4: err=media decoder error: SourceReader hw=The byte stream type of the given URL is unsupported. (0xC00D36C4), sw=Operation aborted (0x80004004)
+MALFORMED_SAFE truncated_wav_20b: err=media decoder error: SourceReader hw=The byte stream type of the given URL is unsupported. (0xC00D36C4), sw=Operation aborted (0x80004004)
+MALFORMED_SAFE random_garbage: err=media decoder error: SourceReader hw=The byte stream type of the given URL is unsupported. (0xC00D36C4), sw=Operation aborted (0x80004004)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.09s
+
+
+EXIT=0
+=== TEST: media_d3d11_shared_texture ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.94s
+     Running tests\media_d3d11_shared_texture.rs (target\debug\deps\media_d3d11_shared_texture-b34956469e4e861d.exe)
+
+running 9 tests
+test adapter_mismatch_and_multi_adapter_rtx3050_intel_uhd ... DXGI_ADAPTER [0] "NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 vram=3962MB sw=false
+DXGI_ADAPTER [1] "Intel(R) UHD Graphics" luid=0x11119 vram=128MB sw=false
+DXGI_ADAPTER [2] "Microsoft Basic Render Driver" luid=0x110b9 vram=0MB sw=true
+ADAPTER_MISMATCH_REJECTED_OK "NVIDIA GeForce RTX 3050 Laptop GPU" (0xfee3) != "Intel(R) UHD Graphics" (0x11119)
+ok
+test cross_process_low_il_utility_to_browser_shared_nt_handle_transfer ... CROSS_PROC_LOW_IL_SHARED_OK util_pid=10088 il=0x1000 luid=0xfee3 gen=7 pixel_rgb=(191,191,191)
+ok
+test device_removed_check_and_keyed_mutex_timeout ... KEYED_MUTEX_TIMEOUT_AND_DEVICE_CHECK_OK err=media decoder error: IDXGIKeyedMutex(producer): WAIT_TIMEOUT after 30ms for key=1
+ok
+test invalid_handle_rejection ... INVALID_HANDLE_REJECTION_OK
+ok
+test nv12_bt601_vs_bt709_and_limited_vs_full_color_matrix ... NV12_COLOR_MATRIX bt601_limited: rgb=(245,97,1)
+NV12_COLOR_MATRIX bt709_limited: rgb=(255,106,0)
+NV12_COLOR_MATRIX bt709_full: rgb=(241,106,9)
+ok
+test producer_consumer_stress_and_texture_lifecycle_1000 ... TEXTURE_LIFECYCLE_1000_OK vram_delta=+0.02MB
+ok
+test resource_release_after_utility_crash ... RESOURCE_RELEASE_AFTER_CRASH_OK dead_pid=13836
+ok
+test shared_texture_create_and_import_bgra8_and_nv12 ... D3D11_DEVICES adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3
+SHARED_TEX_OK format=Bgra8 320x180
+SHARED_TEX_OK format=Nv12 320x180
+ok
+test wmf_nv12_real_decode_to_shared_texture_and_gpu_color_conversion ... WMF_NV12_SHARED_OK 480p: 854x480 frames=5 via_dxgi_vram=5/5 cs=Bt709 range=Limited y_stride=854
+WMF_NV12_SHARED_OK 720p: 1280x720 frames=5 via_dxgi_vram=5/5 cs=Bt709 range=Limited y_stride=1280
+WMF_NV12_SHARED_OK 1080p: 1920x1080 frames=5 via_dxgi_vram=5/5 cs=Bt709 range=Limited y_stride=1920
+ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.93s
+
+
+EXIT=0
+=== TEST: media_gpu_sync_and_recovery_p14_3 ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.55s
+     Running tests\media_gpu_sync_and_recovery_p14_3.rs 
+(target\debug\deps\media_gpu_sync_and_recovery_p14_3-10fc6b00f9c39f94.exe)
+
+running 4 tests
+test gpu_device_recreation_10_and_adapter_mismatch ... STAGE_E_DEVICE_RECREATION_10_OK luid=0xfee3
+ok
+test gpu_handoffs_1000_and_resize_50_cycles ... STAGE_E_HANDOFF_1000_RESIZE_50_OK elapsed_ms=421.8 vram_delta_mb=32.21
+ok
+test gpu_keyed_mutex_raw_hresult_timeout_and_stale_generation ... ok
+test gpu_utility_crash_recovery_20_and_bridge_isolation ... STAGE_E_CRASH_RECOVERY_20_OK bridge_rejected=true
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.96s
+
+
+EXIT=0
+=== TEST: media_hardening_security ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.73s
+     Running tests\media_hardening_security.rs (target\debug\deps\media_hardening_security-e215223ea968d805.exe)
+
+running 4 tests
+test av_sync_clock_drift_stats_and_buffer_pool_limits ... ok
+test deterministic_ipc_protocol_fuzz_2500_inputs_zero_panics ... FUZZ_2500_OK: cmd_accepted=267 evt_accepted=200
+ok
+test ipc_replay_duplicate_player_and_invalid_field_rejection ... REPLAY_AUTH_RESULT: Ok(Error { player_id: 0, message: "duplicate AuthHello rejected; closing session" })
+MEDIA UTILITY ERROR: unauthorized media IPC peer: duplicate AuthHello replay attempt
+DUP_CREATE_PLAYER_REJECTED: duplicate player_id 1 already exists
+ok
+test live_low_il_sandbox_token_and_self_security_probe ... KERNEL_INSPECT pid=4080 il=0x1000 restricted=true in_job=true appcontainer=false strict=false no_child=false enabled_privs=["SeChangeNotifyPrivilege"]
+SELF_SECURITY_PROBE win_temp_blocked=true user_profile_blocked=true parent_open_blocked=true child_spawn_blocked=true il=0x1000 restricted=true in_job=true detail=il=0x1000 restricted=true in_job=true strict=true no_child=true win_temp_write_blocked=true user_profile_write_blocked=true user_profile_read_blocked=true parent_open_all_access_blocked=true child_spawn_blocked=true enabled_privs=["SeChangeNotifyPrivilege"]
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.04s
+
+
+EXIT=0
+=== TEST: media_idle_ttl_p14_3 ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.70s
+     Running tests\media_idle_ttl_p14_3.rs (target\debug\deps\media_idle_ttl_p14_3-89fc4f411b70d6fd.exe)
+
+running 4 tests
+test active_player_never_interrupted_past_ttl ... STAGE_H_ACTIVE_PROTECTED_OK pid=8868
+ok
+test crash_during_ttl_recovers_cleanly ... STAGE_H_CRASH_DURING_TTL_OK
+ok
+test idle_startup_zero_spawn_and_zero_bytes ... STAGE_H_IDLE_STARTUP_OK
+ok
+test recycle_after_close_and_immediate_reopen ... STAGE_H_RECYCLE_REOPEN_OK pid1=17624 pid2=17468 recycles=1
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.84s
+
+
+EXIT=0
+=== TEST: media_lifecycle_stress ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.49s
+     Running tests\media_lifecycle_stress.rs (target\debug\deps\media_lifecycle_stress-e67a5ff3b960ab44.exe)
+
+running 1 test
+test lifecycle_100_cycles_bounded_memory_and_crash_recovery_low_il ... STRESS_BASELINE pid=Some(11472) priv=66.03MB ws=57.96MB
+STRESS_CYCLE  10/100 pid=Some(11472) priv=72.62MB ws=68.76MB elapsed=5.4s
+STRESS_CYCLE  20/100 pid=Some(11472) priv=77.66MB ws=80.51MB elapsed=11.1s
+STRESS_CYCLE  30/100 pid=Some(11472) priv=76.22MB ws=70.50MB elapsed=17.3s
+STRESS_CYCLE  40/100 pid=Some(11472) priv=78.53MB ws=77.88MB elapsed=23.0s
+STRESS_CYCLE  50/100 pid=Some(11472) priv=87.73MB ws=89.74MB elapsed=28.5s
+STRESS_CYCLE  60/100 pid=Some(11472) priv=87.22MB ws=89.21MB elapsed=33.6s
+STRESS_CYCLE  70/100 pid=Some(11472) priv=88.49MB ws=88.57MB elapsed=39.3s
+STRESS_CYCLE  80/100 pid=Some(11472) priv=86.27MB ws=88.01MB elapsed=44.8s
+STRESS_CYCLE  90/100 pid=Some(11472) priv=111.00MB ws=97.11MB elapsed=50.3s
+STRESS_CYCLE 100/100 pid=Some(11472) priv=111.89MB ws=93.49MB elapsed=55.7s
+STRESS_100_DONE baseline=66.03MB after=84.19MB peak=111.89MB growth=+18.16MB after_ws=83.11MB elapsed=56.0s
+CRASH_RECOVERY_OK dead_pid=11472 new_pid=20440 il=0x1000 restricted=true in_job=true crashes=1
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 59.96s
+
+
+EXIT=0
+=== TEST: media_memory_and_security_p14_2 ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.05s
+     Running tests\media_memory_and_security_p14_2.rs 
+(target\debug\deps\media_memory_and_security_p14_2-0b76964a81186d8a.exe)
+
+running 3 tests
+test five_mixed_stability_under_512mib_hard_cap ... FIVE_MIXED_OK pid=4296->Some(4296) peak_priv=409.57MB peak_ws=236.02MB after_close=315.62MB limit=512MB frames=[25, 45, 45, 45, 45]
+ok
+test frame_slot_ring_lifecycle_backpressure_and_generation_retire ... ok
+test unauthorized_handle_command_rejected_from_renderer_bridge ... BRIDGE_PRIVILEGED_CMD_REJECTED_OK
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.61s
+
+
+EXIT=0
+=== TEST: media_poc_integration ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.76s
+     Running tests\media_poc_integration.rs (target\debug\deps\media_poc_integration-47d0effc44be793e.exe)
+
+running 2 tests
+MP4_POC_OK: init=206.1ms first_frame=331.7ms audio_start=47.6ms decoded=50 dropped=0 underruns=0 avg_drift=22.8ms 
+hw=true
+test real_mp4_and_wav_playback_pause_seek_stop_and_cleanup ... ok
+MEDIA UTILITY ERROR: unauthorized media IPC peer: AuthHello rejected by media utility process
+MEDIA UTILITY ERROR: media limit exceeded for ipc_frame_bytes: 16781312 > 1048608
+MEDIA UTILITY ERROR: invalid media IPC message: unknown command tag 0xfe
+test security_negative_tests_auth_malformed_limits_and_crash_recovery ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.85s
+
+
+EXIT=0
+=== TEST: media_sandbox_logonsid_p14_3 ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.61s
+     Running tests\media_sandbox_logonsid_p14_3.rs 
+(target\debug\deps\media_sandbox_logonsid_p14_3-de9ee49ffc584bed.exe)
+
+running 2 tests
+test logon_sid_format_and_pipe_roundtrip ... STAGE_F_LOGON_SID=S-1-5-5-0-70086501
+STAGE_F_LOGONSID_PIPE_OK pid=14512
+ok
+test restricted_low_il_probe_and_dxva_480p_720p_1080p_wasapi ... STAGE_F_PROBE pid=20304 il=0x1000 restricted=true in_job=true privs=1 win_temp_w=true user_w=true user_r=true parent_open=true child_spawn=true detail=il=0x1000 restricted=true in_job=true strict=true no_child=true win_temp_write_blocked=true user_profile_write_blocked=true user_profile_read_blocked=true parent_open_all_access_blocked=true child_spawn_blocked=true enabled_privs=["SeChangeNotifyPrivilege"]
+STAGE_F_DECODE_480p gpu_frames=3 cpu_frames=0 err=None
+STAGE_F_DECODE_720p gpu_frames=3 cpu_frames=0 err=None
+STAGE_F_DECODE_1080p gpu_frames=3 cpu_frames=0 err=None
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.95s
+
+
+EXIT=0
+=== TEST: media_servo_web ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.89s
+     Running tests\media_servo_web.rs (target\debug\deps\media_servo_web-cb9307d8480244a4.exe)
+
+running 1 test
+ELAPSED=4.9779621s
+STDOUT:
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU 
+(discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the 
+`declare_surfman!()` macro at the root of your crate.
+PROBE_JSON={"canH264":"probably","canAv1":"","canMp3":"probably","canWav":"probably","mse":false,"eme":false,"meta":tru
+e,"playing":true,"pausedOk":true,"seekOk":true,"w":854,"h":480,"dur":2.005,"t":0.619875}
+SCREENSHOT_META={"source":"servo_take_screenshot","capture_ms":9,"width":800,"height":418,"navigation_generation":1,"fr
+ame_state":"presented"}
+GPU_MEDIA_STATS={"active_pools":0,"in_use_slots":0,"gpu_frames_ready":0,"gpu_frames_presented":0,"cpu_fallback_frames":
+0,"cpu_readback_frames":35}
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=1054.42 elapsed_ms=4622.32 private_B=224669696 
+ws_B=140922880
+  tab-1 status=complete url=http://127.0.0.1:51182/ title="Helix Media Test" hist=1 back=false fwd=false
+screenshot=C:\Users\shuut\AppData\Local\Temp\helix-phase14-tests\web_video_render.png
+
+STDERR:
+
+test servo_appcontainer_video_can_play_type_decode_and_render ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.24s
+
+
+EXIT=0
+=== TEST: network_loading ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.33s
+     Running tests\network_loading.rs (target\debug\deps\network_loading-a01b31b788ae6ef0.exe)
+
+running 2 tests
+test net_suite::network_ipv6_loopback_and_live_https ... IPV6_PROBE=PROBE_JSON=IPv6 OK:v6
+HTTPS_PROBE=PROBE_JSON=IANA-managed Reserved Domains|
+ok
+test net_suite::network_redirects_chunked_gzip_range_streaming_and_abort ... NET_PROBE=PROBE_JSON={"r301":"200:REDIRECT","r307":"200:REDIRECT","chunked":"hello-world","gzip":"GZIP_OK_PAYLOAD","range":"206:0123456789","stream":"3:A:B:C","abort":"AbortError","done":true}
+ACCEPT_ENCODING=Accept-Encoding: gzip, deflate, br, zstd
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.59s
+
+
+EXIT=0
+=== TEST: origin_isolation_sop ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.09s
+     Running tests\origin_isolation_sop.rs (target\debug\deps\origin_isolation_sop-3564b549d86b0262.exe)
+
+running 4 tests
+test win_sop_tests::cross_port_and_localhost_tabs_get_distinct_appcontainer_renderers ... ok
+test win_sop_tests::cross_scheme_http_and_https_get_distinct_appcontainer_renderers ... ok
+test win_sop_tests::same_origin_tabs_reuse_single_appcontainer_renderer ... ok
+test win_sop_tests::sop_dom_postmessage_storage_cookie_and_opaque_iframes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.47s
+
+
+EXIT=0
+=== TEST: phase15_browser_runtime ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 07s
+     Running tests\phase15_browser_runtime.rs (target\debug\deps\phase15_browser_runtime-452850784eae2e9c.exe)
+
+running 13 tests
+test atomic_write_replaces_existing_file_cleanly ... ok
+test bookmarks_store_toggle_dedup_and_atomic_persistence ... ok
+test browser_settings_clamps_zoom_and_builds_search_urls ... ok
+test chrome_bookmark_zoom_find_and_omnibox_routing ... ok
+test downloads_store_tracks_lifecycle_warning_and_bounds ... ok
+test history_store_enforces_1000_bound_and_searches_newest_first ... ok
+test keyboard_shortcuts_complete_matrix_never_leaks ... ok
+test private_mode_writes_zero_files_or_directories ... ok
+test session_snapshot_excludes_private_tabs_and_remaps_active_index ... ok
+test tab_registry_closed_stack_is_bounded_and_skips_newtab ... ok
+test tab_registry_crash_and_recovery_syncs_chrome_flags ... ok
+test tab_registry_duplicate_reorder_restore_and_private_exclusion ... ok
+test tsv_escaping_round_trips_control_chars_and_unicode ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+EXIT=0
+=== TEST: phase15_media_stability ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.39s
+     Running tests\phase15_media_stability.rs (target\debug\deps\phase15_media_stability-ded84ced347f4654.exe)
+
+running 5 tests
+test av_sync_clock_post_seek_discontinuity_and_generation_invariants ... ok
+test av_sync_clock_thresholds_and_bounded_window ... ok
+test codec_can_play_type_honest_matrix ... ok
+test wasapi_eof_flag_semantics_and_reset ... ok
+test wasapi_eof_underrun_accounting_truth_table ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+EXIT=0
+=== TEST: phase15_memory_attribution ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 16s
+     Running tests\phase15_memory_attribution.rs (target\debug\deps\phase15_memory_attribution-e8aea75460be4ff5.exe)
+
+running 6 tests
+test attribution_math_matches_phase14_3_10_plus_1_shape ... ok
+test bounded_sample_log_and_utf8_truncation_never_panic ... ok
+test cmdline_role_detection_separates_media_renderer_gpu_and_other ... ok
+test idle_recovery_delta_handles_reclaim_leak_and_extreme_bounds ... ok
+test json_escaping_and_csv_columns_stay_well_formed ... ok
+test unqueried_gpu_counters_report_na_in_markdown_and_false_in_json ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+EXIT=0
+=== TEST: phase15_security_network ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 05s
+     Running tests\phase15_security_network.rs (target\debug\deps\phase15_security_network-8bb97f7922f8e987.exe)
+
+running 5 tests
+test dangerous_download_extension_classifier_covers_all_windows_risks ... ok
+test navigation_gate_and_file_url_policy_enforce_strict_containment ... ok
+test sanitize_download_filename_strips_traversal_reserved_and_control_chars ... ok
+test win_media_security_tests::logon_sid_format_sddl_validation_and_dual_pipe_pid_verification ... ok
+test win_media_security_tests::self_security_report_semantics_and_wire_compat_are_unambiguous ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+EXIT=0
+=== TEST: phase15_web_compat ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.14s
+     Running tests\phase15_web_compat.rs (target\debug\deps\phase15_web_compat-86cad63f1a8c4920.exe)
+
+running 1 test
+test phase15_web_compat::phase15_web_compat_matrix ... COMPAT_MATRIX_JSON={"html":{"malformedRecovery":"PASS","forms":"PASS","template":"PASS","customElements":"PASS","shadowDom":"PASS","iframe":"PASS","svg":"PASS","canvas2d":"PASS"},"css":{"flexbox":"PASS:dx=108","grid":"PASS:dx=108","sticky":"PASS","transforms":"PASS:matrix(1, 0, 0, 1, 24, 0)","animations":"PASS","containerQueries":"UNSUPPORTED:color=rgb(220, 38, 38)","mediaQueries":"PASS","filter":"PASS:blur(2px)","backdropFilter":"PASS:blur(4px)","selectors":{"has":"UNSUPPORTED:SyntaxError","is":"PASS","where":"PASS"},"responsiveViewport":"PASS:inner=1280x718,box=640"},"js":{"promises":"PASS","asyncAwait":"PASS","timers":"PASS","mutationObserver":"PASS","intersectionObserver":"PASS","resizeObserver":"PASS","requestAnimationFrame":"PASS","webWorker":"PASS","domEvents":"PASS","esModules":"PASS","dynamicImport":"PASS"},"apis":{"secureContext":true,"fetch":"PASS","streams":"PASS","blob":"PASS","fileReader":"PASS","indexedDB":"PASS","webCrypto":"UNSUPPORTED:no-crypto-subtle","url":"PASS","localStorage":"PASS","sessionStorage":"PASS","history":"PASS","webgl":"UNSUPPORTED:no-webgl-context"}}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.59s
+
+
+EXIT=0
+=== TEST: phase16_cli_profile ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 59.17s
+     Running tests\phase16_cli_profile.rs (target\debug\deps\phase16_cli_profile-33a7d3291580a266.exe)
+
+running 11 tests
+test cli_help_and_version_text_cover_phase16_flags ... ok
+test cli_parses_new_window_and_new_tab_variants ... ok
+test cli_parses_user_data_dir_and_rejects_missing_or_empty ... ok
+test cli_preserves_existing_flags_and_rejects_invalid_inputs ... ok
+test default_and_resolve_profile_dir_contract ... ok
+test private_mode_performs_zero_disk_writes_and_skips_dir_creation ... ok
+test runtime_ux_tabs_zoom_find_bookmarks_downloads_and_omnibox ... ok
+test session_restore_and_new_window_or_new_tab_precedence ... ok
+test subprocess_cli_help_version_invalid_and_no_bottles_leak ... ok
+test tab_registry_bounds_destroyed_tombstones ... ok
+test user_data_dir_profiles_are_strictly_isolated ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.79s
+
+
+EXIT=0
+=== TEST: phase16_media_mse ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.04s
+     Running tests\phase16_media_mse.rs (target\debug\deps\phase16_media_mse-63875fe37e9ad4b6.exe)
+
+running 4 tests
+test honest_codec_and_mse_eme_drm_matrix ... P16_CODEC_PROBE video/mp4; codecs="avc1.42E01E, mp4a.40.2" => "probably"
+P16_CODEC_PROBE audio/mp4; codecs="mp4a.40.2" => "probably"
+P16_CODEC_PROBE audio/wav => "probably"
+P16_CODEC_PROBE video/webm => "maybe"
+P16_CODEC_PROBE video/webm; codecs="vp8, vorbis" => "maybe"
+P16_CODEC_PROBE video/webm; codecs="vp9, opus" => "maybe"
+P16_CODEC_PROBE audio/ogg; codecs="opus" => "maybe"
+P16_CODEC_PROBE video/mp4; codecs="av01.0.04M.08" => ""
+ok
+test malformed_input_fails_gracefully_and_recovers ... ok
+test multi_video_concurrent_pause_resume_seek_and_cleanup ... ok
+test real_mp4_480p_720p_1080p_and_wav_decode ... P16_MEDIA_DECODE 480p: 854x480 decoded=30 dropped=0 hw=true eos=true
+P16_MEDIA_DECODE 720p: 1280x720 decoded=30 dropped=0 hw=true eos=true
+P16_MEDIA_DECODE 1080p: 1920x1080 decoded=30 dropped=0 hw=true eos=true
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.21s
+
+
+EXIT=0
+=== TEST: phase16_memory_perf ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 56.52s
+     Running tests\phase16_memory_perf.rs (target\debug\deps\phase16_memory_perf-19d10b87d8e0e025.exe)
+
+running 5 tests
+test bounded_sample_log_evicts_oldest_and_computes_peak_and_growth_slope ... ok
+test churn_scenario_label_and_gpu_formatter_are_accurate ... ok
+test memory_attribution_sums_across_all_five_roles_and_recompute_matches ... ok
+test private_bytes_and_working_set_reported_separately_in_markdown_json_csv ... ok
+test soak_series_stats_handles_empty_single_flat_reclaim_and_unqueried_gpu ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+EXIT=0
+=== TEST: phase16_security_regression ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 32s
+     Running tests\phase16_security_regression.rs (target\debug\deps\phase16_security_regression-8f24eeff137ed4e3.exe)
+
+running 8 tests
+test download_sanitization_blocks_ads_reserved_names_traversal_and_spoofing ... ok
+test file_url_blocks_unc_shares_device_paths_nul_and_traversal ... ok
+test scheme_gate_blocks_dangerous_obfuscated_and_data_schemes ... ok
+test tab_crash_recovery_and_bounded_tracking_invariants ... ok
+test win_phase16_security::appcontainer_profile_and_host_token_invariants ... ok
+test win_phase16_security::media_utility_sandbox_enforces_low_il_job_and_isolation_probes ... ok
+test win_phase16_security::rejects_invalid_sddl_sids_and_unauthorized_pipe_clients ... ok
+test win_phase16_security::rejects_malformed_and_oversized_ipc_frames_and_payloads ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+
+
+EXIT=0
+=== TEST: phase16_web_compat ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.67s
+     Running tests\phase16_web_compat.rs (target\debug\deps\phase16_web_compat-3956a72bfa8a7722.exe)
+
+running 1 test
+test phase16_web_compat::phase16_web_compat_and_bottles_isolation ... PHASE16_COMPAT_JSON={"html":{"malformedRecovery":"PASS","forms":"PASS","template":"PASS","customElements":"PASS","shadowDom":"PASS","svg":"PASS","canvas2d":"PASS"},"css":{"flexbox":"PASS","grid":"PASS","sticky":"PASS","transforms":"PASS","animations":"PASS","filter":"PASS","backdropFilter":"PASS","webkitTextFillColor":"PASS","hasSelector":"UNSUPPORTED:SyntaxError","containerQueries":"UNSUPPORTED:color=rgb(220, 38, 38)"},"js":{"intersectionObserver":"PASS","resizeObserver":"PASS","requestIdleCallback":"UNSUPPORTED:missing","webAnimations":"FAIL","esModules":"PASS","dynamicImport":"PASS"},"apis":{"secureContext":true,"fetch":"PASS","streams":"PASS","indexedDB":"PASS","broadcastChannel":"PASS","cacheApi":"FAIL:TypeError:cache.put is not a function","serviceWorker":"PENDING","webCrypto":"UNSUPPORTED:no-crypto-subtle","webAssembly":"PASS","localStorage":"PASS","sessionStorage":"PASS","webgl":"UNSUPPORTED:no-webgl-context","mediaSource":"UNSUPPORTED:missing"}}
+PHASE16_COMPAT_NORMAL_JSON={"html":{"malformedRecovery":"PASS","forms":"PASS","template":"PASS","customElements":"PASS","shadowDom":"PASS","svg":"PASS","canvas2d":"PASS"},"css":{"flexbox":"PASS","grid":"PASS","sticky":"PASS","transforms":"PASS","animations":"PASS","filter":"PASS","backdropFilter":"PASS","webkitTextFillColor":"PASS","hasSelector":"UNSUPPORTED:SyntaxError","containerQueries":"UNSUPPORTED:color=rgb(220, 38, 38)"},"js":{"intersectionObserver":"PASS","resizeObserver":"PASS","requestIdleCallback":"UNSUPPORTED:missing","webAnimations":"FAIL","esModules":"PASS","dynamicImport":"PASS"},"apis":{"secureContext":true,"fetch":"PASS","streams":"PASS","indexedDB":"PASS","broadcastChannel":"PASS","cacheApi":"FAIL:TypeError:cache.put is not a function","serviceWorker":"PENDING","webCrypto":"UNSUPPORTED:no-crypto-subtle","webAssembly":"PASS","localStorage":"PASS","sessionStorage":"PASS","webgl":"UNSUPPORTED:no-webgl-context","mediaSource":"UNSUPPORTED:missing"}}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.97s
+
+
+EXIT=0
+=== TEST: sandbox_crash_recovery ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.13s
+     Running tests\sandbox_crash_recovery.rs (target\debug\deps\sandbox_crash_recovery-a4941c3f055466f9.exe)
+
+running 1 test
+test win_crash_recovery::killing_one_appcontainer_content_process_preserves_browser_and_sibling_tab ... SUCCESS: The process with PID 13696 has been terminated.
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.03s
+
+
+EXIT=0
+=== TEST: web_platform_apis ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.03s
+     Running tests\web_platform_apis.rs (target\debug\deps\web_platform_apis-ea49a538880030ea.exe)
+
+running 3 tests
+test web_api_suite::media_codec_capabilities_probe ... MEDIA_PROBE=PROBE_JSON={"mp4H264":"probably","webmVp9":"maybe","av1":"","mp3":"probably","oggOpus":"maybe","mediaSource":false,"eme":false}
+ok
+test web_api_suite::private_browsing_cli_isolates_cookies_and_storage ... PRIVATE_ISOLATION_PROBE=PROBE_JSON={"hdr":"NONE","doc":"","ls":null}
+ok
+test web_api_suite::web_platform_apis_full_matrix ... API_RESULT_MAIN=PROBE_JSON={"esm":{"esm":123,"dynImport":"DYN_OK"},"sync":{"shadowDom":true,"customElements":true,"template":true,"structuredClone":true,"urlParams":true,"textEncoder":true,"perfNow":true,"history":"/pushed->/replaced","cssFlex":104,"cssGrid":102,"cssSticky":"sticky","cssTransform":"matrix(1, 0, 0, 1, 20, 0)","cssAspectRatio":50,"cssContainerColor":"rgb(255, 0, 0)","cssBackdrop":"blur(4px)","cssAnimation":"pulse","localStorage":true,"sessionStorage":true,"crossOriginIsolated":false,"hasSharedArrayBuffer":false,"hasRequestIdleCallback":false},"async":{"cryptoSha256":"MISSING","fileReader":"FR_OK","taskOrder":"micro,macro","cacheApi":"ERR:TypeError: c.put is not a function","sse":"SSE_OK","ws":"WS_ECHO"}}
+CONTAINER_QUERY_MATCHED=false
+API_RESULT_CSP=PROBE_JSON=true
+API_RESULT_COOP=PROBE_JSON={"coi":false,"sab":false}
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.25s
+
+
+EXIT=0
+=== TEST: wpt_compat ===
+cargo.exe : warning: use of deprecated associated function `rustls::ClientConfig::builder`: use 
+`builder_with_provider()` instead
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: use of...ider()` instead:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.71s
+     Running tests\wpt_compat.rs (target\debug\deps\wpt_compat-2a9d7f9e94cad71b.exe)
+
+running 4 tests
+test wpt_suite::wpt_cors_csp_and_referrer_enforcement ... WPT_RESULT[CORS_Referrer]=PROBE_JSON={"noCorsBlocked":true,"allowCorsText":"OPEN","preflightText":"PF_OK"}
+WPT_RESULT[CSP]=PROBE_JSON=false
+ok
+test wpt_suite::wpt_dom_geometry_observers_scheduling_and_apis ... WPT_RESULT[CoreAPIs]=PROBE_JSON={"visState":"visible","hidden":false,"checkVis":"undefined","idleCb":"undefined","rectW":120,"rectH":60,"clientRects":1,"adoptedSS":true,"fontFace":true,"visualVp":true,"secureCtx":true,"roFired":true,"moFired":true,"rafFired":true,"evOrder":"cap,tgt,bub","abortOk":true,"urlOk":true,"fdOk":true,"textOk":true,"blobOk":true,"fileOk":true,"wsType":"function","mcOk":true,"bcOk":true,"fetchOk":true,"order":"sync,micro,timer"}
+ok
+test wpt_suite::wpt_intersection_observer_behavior ... WPT_RESULT[IntersectionObserver]=PROBE_JSON={"defined":true,"synErr":"SyntaxError","rngErr":"RangeError","initialSeen":true,"initialIntersecting":true,"initialRatio":1,"hasRects":true,"hasTime":true,"farSeen":true,"farIntersecting":false,"rootSeen":true,"rootIntersecting":false,"takeRecordsLen":0,"unobsOk":true,"discOk":true}
+ok
+test wpt_suite::wpt_storage_and_indexeddb_under_appcontainer ... WPT_RESULT[Storage_IDB]=PROBE_JSON={"ls":"v","ss":"w","idbType":"object","idbOpen":"ok:ok_val","idbErr":null}
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.26s
+
+
+EXIT=0
+=== TEST: helix-media-lib ===
+cargo.exe : error: current package believes it's in a workspace when it's not:
+At line:28 char:12
++     $out = & cargo @cargoArgs 2>&1 | Out-String
++            ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (error: current ... when it's not::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+current:   C:\Users\shuut\Documents\HelixEngine\crates\helix-media\Cargo.toml
+workspace: C:\Users\shuut\Documents\HelixEngine\Cargo.toml
+
+this may be fixable by adding `crates\helix-media` to the `workspace.members` array of the manifest located at: 
+C:\Users\shuut\Documents\HelixEngine\Cargo.toml
+Alternatively, to keep it out of the workspace, add the package to the `workspace.exclude` array, or add an empty 
+`[workspace]` table to the package's manifest.
+
+EXIT=101
+=== GRAND_TOTAL_PASSED=135 GRAND_TOTAL_FAILED=0 GRAND_TOTAL_IGNORED=0 FAILED_TARGETS=helix-media-lib(exit=101,fail=0) ===
+
+
+=== TEST: helix-media (via -p helix-media) ===
+cargo : error: package ID specification `helix-media` did not match any packages
+At line:15 char:8
++ $out = cargo test -p helix-media --lib -- --nocapture 2>&1 | Out-Stri ...
++        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (error: package ...ch any packages:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+EXIT=101

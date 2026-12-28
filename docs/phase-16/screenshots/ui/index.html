@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helix · Đối chiếu giao diện Phase 16</title>
+<style>
+:root { color-scheme:dark; font:16px/1.55 "Segoe UI Variable","Segoe UI",Arial,sans-serif; background:#15141b; color:#f6f5fb; accent-color:#b194ff }
+body {max-width:1400px; margin:auto; padding:2.5vw}
+header,nav,footer {display:flex; flex-wrap:wrap; gap:12px; align-items:center}
+h1 {margin:0 auto 0 0; font-size:1.55rem; font-weight:600}
+p,footer {color:#c1bfce}
+nav {margin:1.5rem 0 .85rem}
+a {color:#b194ff}
+select,button {font:inherit; color:inherit; background:#25242d; padding:.45rem .8rem; border:1px solid #524d66; border-radius:.55rem}
+button:hover,select:hover {background:#383643}
+:focus-visible {outline:2px solid #b194ff; outline-offset:3px}
+figure {margin:0; position:relative; overflow:hidden; background:#1e1d26; outline:1px solid #413f50; border-radius:8px}
+img {display:block; width:100%}
+#old {position:absolute; inset:0; clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#divider {position:absolute; left:var(--split); top:0; bottom:0; width:2px; background:#b194ff}
+[hidden]{display:none}
+#comparison {display:flex; gap:.75rem; align-items:center; margin-left:auto}
+#comparison[hidden]{display:none}
+input {width:min(23vw,260px)}
+footer {margin:1rem 0; font-size:.9rem}
+footer a:first-of-type {margin-left:auto}
+</style>
+<header><h1>Helix Browser · Phase 16</h1><a href="../../PHASE-16-UI-UX-REPORT.md">Báo cáo kiểm thử</a></header>
+<p>Ảnh cửa sổ Helix trên Windows ở 125% DPI. Kéo thanh trượt để so sánh ảnh trước và sau khi thiết kế lại. Ngoài example.org, các trang mẫu được phục vụ từ máy cục bộ.</p>
+<nav aria-label="Chọn ảnh">
+<button id="prev" aria-label="Ảnh trước">←</button>
+<select id="state" aria-label="Trạng thái cửa sổ"></select>
+<button id="next" aria-label="Ảnh tiếp">→</button>
+<label id="comparison">Trước <input id="split" type="range" min="0" max="100" value="45" aria-label="Tỷ lệ hiển thị ảnh trước"> Sau</label>
+</nav>
+<figure id="pair"><img id="current" alt=""><img id="old" alt=""><div id="divider"></div></figure>
+<footer><span id="detail" aria-live="polite"></span><a id="log">Dữ liệu đo</a><a id="native">Ảnh gốc</a></footer>
+<script>
+const items = {
+empty:"Tab mới", website:"Trang bài viết", https:"HTTPS · example.org", five:"5 tab", ten:"10 tab", overflow:"22 tab", focused:"Chọn địa chỉ",
+autocomplete:"Gợi ý", menu:"Menu chính", shields:"Helix Shields", downloads:"Tải xuống", bookmarks:"Dấu trang", settings:"Cài đặt",
+appearance:"Giao diện", light:"Sáng sau khi mở lại", dark:"Tối", private:"Riêng tư", dpi:"Điều hướng ở 125%", resize:"Thu nhỏ cửa sổ",
+history:"Lịch sử", context:"Menu tab", switch:"Chuyển tab", keyboard:"Tiêu điểm menu", settings_keyboard:"Cài đặt bằng bàn phím",
+find:"Tìm trong trang", zoom:"Thu phóng", scroll:"Cuộn trang", drag:"Kéo tab", pinned:"Ghim tab", duplicate:"Nhân đôi tab",
+others:"Đóng các tab khác", right:"Đóng các tab bên phải", restore:"Mở lại tab", narrow:"Shields thu gọn", back:"Quay lại", forward:"Tiến tới",
+escape:"Đóng gợi ý", complete:"Mở trang từ gợi ý", fullscreen:"Toàn màn hình F11", f11:"Trở lại từ toàn màn hình", cpu:"Dự phòng CPU",
+settings_focus:"Tiêu điểm cài đặt", records:"Bản ghi tải xuống mẫu", viewport:"Kích thước viewport sau resize", timings:"Đo lặp thao tác"
+};
+const compare = new Set(["empty","website","focused","autocomplete","shields","dpi","switch","resize","https","viewport","timings"]);
+const el = id=>document.getElementById(id);
+const state = el("state");
+for (const [id,name] of Object.entries(items)) state.add(new Option(name,id));
+function select(delta=0){
+  state.selectedIndex=(state.selectedIndex+delta+state.length)%state.length;
+  const id=state.value, has=compare.has(id);
+  el("old").hidden=el("divider").hidden=el("comparison").hidden=!has;
+  if(has){el("old").src="before_"+id+".png";el("old").alt=items[id]+" trước khi thiết kế lại"}
+  el("current").alt=items[id];
+  el("current").src=el("native").href=id+".png";
+  el("log").href="../../data/ui/"+id+".json";
+  el("detail").textContent=(state.selectedIndex+1)+" / "+state.length+" · "+items[id];
+}
+el("split").oninput=()=>el("pair").style.setProperty("--split",el("split").value+"%");
+el("prev").onclick=()=>select(-1);
+el("next").onclick=()=>select(1);
+state.onchange=()=>select();
+el("split").oninput();select();
+</script>
+</html>

@@ -1,0 +1,289 @@
+﻿cargo : warning: constant `TOOLTIP_DELAY_MS` is never used
+At line:14 char:1
++ cargo test --manifest-path crates/helix-servo-shell/Cargo.toml --lib  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: consta...` is never used:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> src\chrome\design.rs:37:18
+   |
+37 | pub(crate) const TOOLTIP_DELAY_MS: u64 = 550;
+   |                  ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: multiple variants are never constructed
+   --> src\chrome\design.rs:781:5
+    |
+762 | pub(crate) enum Icon {
+    |                 ---- variants in this enum
+...
+781 |     ZoomOut,
+    |     ^^^^^^^
+782 |     Download,
+    |     ^^^^^^^^
+783 |     History,
+784 |     Settings,
+    |     ^^^^^^^^
+...
+789 |     Check,
+    |     ^^^^^
+...
+792 |     Copy,
+    |     ^^^^
+793 |     Trash,
+794 |     Folder,
+    |     ^^^^^^
+795 |     Tab,
+    |     ^^^
+796 |     More,
+    |     ^^^^
+797 |     Alert,
+798 |     Helix,
+    |     ^^^^^
+    |
+    = note: `Icon` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during 
+dead code analysis
+
+warning: variants `Typed`, `Search`, `History`, and `Bookmark` are never constructed
+  --> src\chrome\nav.rs:28:5
+   |
+27 | enum Kind {
+   |      ---- variants in this enum
+28 |     Typed,
+   |     ^^^^^
+29 |     Search,
+   |     ^^^^^^
+30 |     History,
+   |     ^^^^^^^
+31 |     Bookmark,
+   |     ^^^^^^^^
+   |
+   = note: `Kind` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during 
+dead code analysis
+
+warning: methods `drag_address` and `update_suggestions` are never used
+   --> src\chrome\nav.rs:442:19
+    |
+399 | impl BrowserChromeState {
+    | ----------------------- methods in this implementation
+...
+442 |     pub(crate) fn drag_address(&mut self, win_w: f32, x: f32) {
+    |                   ^^^^^^^^^^^^
+...
+619 |     pub(crate) fn update_suggestions(&mut self, profile: &UserProfileStore, win_h: f32) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: function `is_web_url` is never used
+   --> src\chrome\nav.rs:771:4
+    |
+771 | fn is_web_url(raw: &str) -> bool {
+    |    ^^^^^^^^^^
+
+warning: multiple methods are never used
+   --> src\chrome\panels.rs:87:8
+    |
+ 86 | impl Panel {
+    | ---------- methods in this implementation
+ 87 |     fn add(
+    |        ^^^
+...
+102 |     fn group(&mut self) {
+    |        ^^^^^
+...
+107 |     fn link(&mut self, icon: Icon, label: &str, hint: &str, page: Page) {
+    |        ^^^^
+...
+110 |     fn key(&mut self, icon: Icon, label: &str, hint: &str, key: Shortcut) {
+    |        ^^^
+...
+113 |     pub fn build(
+    |            ^^^^^
+...
+656 |     pub fn selected(&self) -> Option<ChromeAction> {
+    |            ^^^^^^^^
+...
+659 |     pub fn scroll(&mut self, down: bool, w: f32, h: f32) {
+    |            ^^^^^^
+...
+673 |     pub fn step_focus(&mut self, down: bool, w: f32, h: f32) {
+    |            ^^^^^^^^^^
+
+warning: methods `move_focus`, `activate_focus`, and `popup` are never used
+   --> src\chrome\surface.rs:210:19
+    |
+  5 | impl BrowserChromeState {
+    | ----------------------- methods in this implementation
+...
+210 |     pub(crate) fn move_focus(&mut self, forward: bool, w: f32, h: f32) {
+    |                   ^^^^^^^^^^
+...
+234 |     pub(crate) fn activate_focus(&mut self, w: f32, h: f32) -> Option<ChromeAction> {
+    |                   ^^^^^^^^^^^^^^
+...
+317 |     pub(crate) fn popup(&self, w: f32, h: f32) -> Option<UiRect> {
+    |                   ^^^^^
+
+warning: method `drag_address` is never used
+   --> src\chrome\nav.rs:442:19
+    |
+399 | impl BrowserChromeState {
+    | ----------------------- method in this implementation
+...
+442 |     pub(crate) fn drag_address(&mut self, win_w: f32, x: f32) {
+    |                   ^^^^^^^^^^^^
+
+warning: `helix-servo-shell` (lib) generated 7 warnings
+warning: `helix-servo-shell` (lib test) generated 4 warnings (3 duplicates)
+   Compiling helix-servo-shell v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.44s
+     Running unittests src\lib.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shell/ce68cfa855aedea7\out\h
+elix_servo_shell-ce68cfa855aedea7.exe)
+
+running 28 tests
+test chrome::design::tests::chrome_foreground_contrast ... ok
+test chrome::shields::tests::shields_hit_targets_are_ordered_and_contained_when_compact ... ok
+test chrome::devtools::placeholder_security_tests::single_pass_prevents_chained_placeholder_injection ... ok
+test chrome::nav::tests::editing_moves_by_utf8_boundaries_and_replaces_the_selection ... ok
+test chrome::nav::tests::no_completion_for_dangerous_schemes_or_cancelled_edits ... ok
+test chrome::nav::tests::toolbar_and_popup_are_bounded_across_window_sizes ... ok
+test ime::tests::floor_char_boundary_handles_multibyte_vietnamese ... ok
+test chrome::nav::tests::real_local_results_are_debounced_deduplicated_and_navigable ... ok
+test ime::tests::one_shot_commit_guard_only_drops_single_composition_echo ... ok
+test ime::tests::web_ime_rect_roundtrip_and_clear_on_blur ... ok
+test input::tests::address_bar_captures_typing_and_content_receives_when_focused ... ok
+test input::tests::pointer_translates_content_coords_and_shields_chrome_regions ... ok
+test input::tests::shortcuts_never_leak_to_web_content ... ok
+test memory_profiler::tests::series_summary_computes_median_and_p95 ... ok
+test metrics::tests::json_serialization_escapes_titles_and_reports_nulls_honestly ... ok
+test chrome::strip::tests::active_tab_stays_visible_through_overflow_and_rapid_switches ... ok
+test tabs::tests::independent_history_tracking_per_tab ... ok
+test security::tests::blocks_dangerous_and_disallowed_schemes ... ok
+test tabs::tests::manages_1_2_5_10_tabs_independently ... ok
+test security::tests::allows_http_https_about_blank_and_newtab ... ok
+test tabs::tests::pin_drag_restore_and_close_do_not_change_tab_identity ... ok
+test tabs::tests::suppresses_stale_events_after_close_and_handles_close_all ... ok
+test memory_profiler::tests::sample_tree_reads_self_process_without_unsafe ... ok
+test chrome::tests::embedded_helix_icons_decode ... ok
+test chrome::design::tests::windows_ui_font_order_and_advances ... ok
+test chrome::design::tests::labels_are_clipped_and_proportional_at_monitor_scales ... ok
+test chrome::design::tests::icon_masks_have_coverage ... ok
+test chrome::tests::ntp_renders_helix_hero_logo ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests\phase16_2_devtools_native.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shell/d071bec0
+a178a500\out\phase16_2_devtools_native-d071bec0a178a500.exe)
+
+running 8 tests
+test filename_sanitization_conflict_numbering_and_scheme_blocking ... ok
+test devtools_state_isolation_caps_ime_json_and_narrow_layout ... ok
+test private_mode_writes_zero_tsv_files_to_disk ... ok
+test streaming_download_matches_exact_bytes_and_persists_tsv ... ok
+test chunked_transfer_encoding_and_conflict_numbering ... ok
+test resume_restarts_cleanly_when_server_replies_200_instead_of_206 ... ok
+test cancel_removes_temp_file_and_retry_recovers_from_failure ... ok
+test pause_and_resume_with_206_range_and_if_range ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running tests\phase16_2_ime_input.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shell/853edc50c06c13
+6e\out\phase16_2_ime_input-853edc50c06c136e.exe)
+
+running 8 tests
+test escape_cancel_restores_original_text_without_blur ... ok
+test backspace_or_arrow_navigation_cancels_preedit_cleanly ... ok
+test focus_and_tab_switches_cancel_composition_safely ... ok
+test selection_replacement_and_paste_display_with_preedit ... ok
+test vk_packet_vietnamese_and_processkey_fallback ... ok
+test vni_phrases_in_chrome_inputs_address_find_and_devtools ... ok
+test orphan_wm_char_emoji_and_vietnamese_direct_commits ... ok
+test all_eight_vietnamese_phrases_telex_and_vni_web_no_duplicates ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\phase16_2_scroll_typo.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shell/47b70ba06614
+b95b\out\phase16_2_scroll_typo-47b70ba06614b95b.exe)
+
+running 9 tests
+test scrollbar_query_and_scroll_target_js_are_safe ... ok
+test scrollbar_metrics_from_json_valid_and_edge_cases ... ok
+test typography_srgb_gamma_blend_and_baseline_snapping ... ok
+test scrollbar_visibility_min_thumb_and_hover_expansion ... ok
+test wheel_delta_touchpad_pixel_delta_passes_through ... ok
+test wheel_delta_default_3_lines_across_dpi_scales ... ok
+test wheel_delta_custom_lines_zero_and_pagescroll ... ok
+test scrollbar_drag_math_track_page_step_and_dpi_hit_test ... ok
+test typography_vietnamese_nfc_and_nfd_render_across_dpi_and_themes ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+     Running tests\phase16_3_controls_and_context_menu.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shel
+l/b3bb53620d1ded3c\out\phase16_3_controls_and_context_menu-b3bb53620d1ded3c.exe)
+
+running 6 tests
+test color_picker_selects_swatch_and_cancels_outside ... ok
+test address_bar_and_tab_context_menus_reflect_state ... ok
+test context_menu_keyboard_nav_skips_disabled_and_clamps_to_viewport ... ok
+test select_dropdown_supports_optgroup_headers_and_selection ... ok
+test simple_dialog_pins_origin_and_handles_alert_confirm_prompt ... ok
+test web_context_menu_builds_contextual_items_for_link_image_selection_and_page ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\phase16_3_shields_privacy_ui.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shell/41677
+536cbb4736a\out\phase16_3_shields_privacy_ui-41677536cbb4736a.exe)
+
+running 3 tests
+test clear_time_range_cutoffs_and_defaults ... ok
+test ntp_prefs_formatters_and_shortcuts_reference ... ok
+test sidebar_has_five_real_tabs_and_navigates_bookmarks ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\phase16_3_tabs_bookmarks_userdata.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shell/
+af5291ec0111f90e\out\phase16_3_tabs_bookmarks_userdata-af5291ec0111f90e.exe)
+
+running 6 tests
+test search_engine_includes_brave_and_roundtrips ... ok
+test history_group_by_day_remove_and_purge_since ... ok
+test tab_groups_mute_and_session_v2_roundtrip ... ok
+test bookmarks_v2_folders_and_netscape_html_roundtrip ... ok
+test extra_stores_roundtrip_and_safe_permission_defaults ... ok
+test private_mode_never_writes_any_store_to_disk ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\phase16_cli_profile.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shell/c5b50a1ee47e30
+22\out\phase16_cli_profile-c5b50a1ee47e3022.exe)
+
+running 11 tests
+test cli_help_and_version_text_cover_phase16_flags ... ok
+test cli_parses_user_data_dir_and_rejects_missing_or_empty ... ok
+test cli_parses_new_window_and_new_tab_variants ... ok
+test cli_preserves_existing_flags_and_rejects_invalid_inputs ... ok
+test default_and_resolve_profile_dir_contract ... ok
+test runtime_ux_tabs_zoom_find_bookmarks_downloads_and_omnibox ... ok
+test private_mode_performs_zero_disk_writes_and_skips_dir_creation ... ok
+test tab_registry_bounds_destroyed_tombstones ... ok
+test session_restore_and_new_window_or_new_tab_precedence ... ok
+test user_data_dir_profiles_are_strictly_isolated ... ok
+test subprocess_cli_help_version_invalid_and_no_bottles_leak ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running tests\phase16_native_ui.rs (crates\helix-servo-shell\target\debug\build\helix-servo-shell/0fd91932afea0065
+\out\phase16_native_ui-0fd91932afea0065.exe)
+
+running 8 tests
+test live_load_state_changes_the_reload_action_and_crash_indicator ... ok
+test ctrl_k_and_ctrl_l_route_to_the_editor_and_escape_restores_the_url ... ok
+test overflow_close_and_restore_use_registry_indices_after_reorder ... ok
+test toolbar_hits_stay_distinct_for_large_counts_zoom_and_compact_windows ... ok
+test invalid_and_legacy_settings_fall_back_without_resetting_valid_fields ... ok
+test changing_theme_survives_reopening_the_same_profile ... ok
+test private_theme_changes_neither_import_nor_overwrite_normal_preferences ... ok
+test dpi_and_theme_change_chrome_pixels_without_painting_into_web_content ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+

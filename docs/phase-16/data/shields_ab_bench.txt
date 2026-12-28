@@ -1,0 +1,26 @@
+﻿=== PHASE 16 SHIELDS CONTROLLED A/B BENCHMARK (SCENARIOS A-I) ===
+TIMESTAMP_UTC=2026-12-26T13:57:14Z
+EXE=C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\target\release\helix-servo.exe
+FIRST_PARTY_ORIGIN=http://127.0.0.1:18715 AD_TRACKER_ORIGIN=http://127.0.0.1:18716
+MODE=-M --headless --private --user-data-dir <temp> --width 1280 --height 800
+YOUTUBE_NOTE=HTML shell and essential endpoint check only; MSE/EME/DRM playback is NOT claimed here.
+
+[A_DISABLED_AD_HEAVY] exit=0 status=complete priv_B=228581376 ws_B=119898112 cpu=N/A rules=0 load_ms=0 eval=27 blocked=0 cos=0 med_us=0.9 p95_us=21.5 srv_hits=23(ads=11,trk=5,pg=2,as=1,tp=4) textLen=210 elems=30 console_err=0 bottles_leaked=False
+[B_DEFAULT_BUNDLED_AD_HEAVY] exit=0 status=head_parsed priv_B=223223808 ws_B=104800256 cpu=1.6% rules=112 load_ms=2 eval=26 blocked=5 cos=1 med_us=7.6 p95_us=133.6 srv_hits=18(ads=9,trk=5,pg=0,as=0,tp=4) textLen=157 elems=31 console_err=0 bottles_leaked=False
+[C_MULTI_LIST_AD_HEAVY] exit=0 status=head_parsed priv_B=226050048 ws_B=120918016 cpu=0% rules=2681 load_ms=7 eval=26 blocked=5 cos=1 med_us=12.7 p95_us=128.9 srv_hits=18(ads=9,trk=5,pg=0,as=0,tp=4) textLen=157 elems=31 console_err=0 bottles_leaked=False
+[D_5TABS_AD_HEAVY_OFF] exit=0 status=complete priv_B=231768064 ws_B=122781696 cpu=0% rules=0 load_ms=0 eval=135 blocked=0 cos=0 med_us=1 p95_us=13.5 srv_hits=112(ads=53,trk=25,pg=9,as=5,tp=20) textLen=210 elems=30 console_err=0 bottles_leaked=False
+[D_5TABS_AD_HEAVY_ON] exit=0 status=head_parsed priv_B=226770944 ws_B=122458112 cpu=1.6% rules=123 load_ms=1 eval=130 blocked=25 cos=5 med_us=9.1 p95_us=47.2 srv_hits=90(ads=45,trk=25,pg=0,as=0,tp=20) textLen=157 elems=31 console_err=0 bottles_leaked=False
+[E_JS_HEAVY_OFF] exit=0 status=complete priv_B=207855616 ws_B=116580352 cpu=0% rules=0 load_ms=0 eval=16 blocked=0 cos=0 med_us=1.5 p95_us=22.1 srv_hits=15(ads=6,trk=8,pg=1,as=0,tp=0) textLen=2948 elems=610 console_err=0 bottles_leaked=False
+[E_JS_HEAVY_ON] exit=0 status=complete priv_B=208261120 ws_B=117485568 cpu=1.6% rules=123 load_ms=0 eval=16 blocked=1 cos=1 med_us=7.6 p95_us=86.8 srv_hits=14(ads=6,trk=8,pg=0,as=0,tp=0) textLen=2948 elems=611 console_err=0 bottles_leaked=False
+[F_IMAGE_GRID_OFF] exit=0 status=complete priv_B=248213504 ws_B=123457536 cpu=1.6% rules=0 load_ms=0 eval=35 blocked=0 cos=0 med_us=1.5 p95_us=12.5 srv_hits=8(ads=4,trk=2,pg=0,as=0,tp=2) textLen=162 elems=51 console_err=0 bottles_leaked=False
+[F_IMAGE_GRID_ON] exit=0 status=complete priv_B=249286656 ws_B=123768832 cpu=1.6% rules=123 load_ms=1 eval=35 blocked=2 cos=1 med_us=3.7 p95_us=24.7 srv_hits=6(ads=2,trk=2,pg=0,as=0,tp=2) textLen=162 elems=52 console_err=0 bottles_leaked=False
+[G_YOUTUBE_OFF] exit=0 status=complete priv_B=281690112 ws_B=147927040 cpu=148.4% rules=0 load_ms=0 eval=56 blocked=0 cos=0 med_us=2 p95_us=13.5 srv_hits=N/A textLen=0 elems=1181 console_err=0 bottles_leaked=False
+[G_YOUTUBE_ON] exit=0 status=complete priv_B=254717952 ws_B=143306752 cpu=81.2% rules=112 load_ms=0 eval=51 blocked=1 cos=1 med_us=9.8 p95_us=343.8 srv_hits=N/A textLen=0 elems=1316 console_err=0 bottles_leaked=False
+[H_LIST_OVERHEAD_DEFAULT] exit=0 status=head_parsed priv_B=222973952 ws_B=119771136 cpu=1.6% rules=112 load_ms=0 eval=26 blocked=5 cos=1 med_us=8.5 p95_us=131.3 srv_hits=18(ads=9,trk=5,pg=0,as=0,tp=4) textLen=157 elems=31 console_err=0 bottles_leaked=False
+[H_LIST_OVERHEAD_AB_SMALL] exit=0 status=head_parsed priv_B=225148928 ws_B=122884096 cpu=0% rules=123 load_ms=1 eval=26 blocked=5 cos=1 med_us=6.4 p95_us=65 srv_hits=18(ads=9,trk=5,pg=0,as=0,tp=4) textLen=157 elems=31 console_err=0 bottles_leaked=False
+[H_LIST_OVERHEAD_MULTI_2K] exit=0 status=head_parsed priv_B=225742848 ws_B=122269696 cpu=0% rules=2681 load_ms=3 eval=26 blocked=5 cos=1 med_us=7.4 p95_us=83.5 srv_hits=18(ads=9,trk=5,pg=0,as=0,tp=4) textLen=157 elems=31 console_err=0 bottles_leaked=False
+[I_IDLE_15S_AFTER_FILTER_OFF] exit=0 status=complete priv_B=230309888 ws_B=121143296 cpu=1.6% rules=0 load_ms=0 eval=27 blocked=0 cos=0 med_us=1.8 p95_us=26.5 srv_hits=23(ads=11,trk=5,pg=2,as=1,tp=4) textLen=210 elems=30 console_err=0 bottles_leaked=False
+[I_IDLE_15S_AFTER_FILTER_ON] exit=0 status=head_parsed priv_B=225447936 ws_B=120668160 cpu=0% rules=123 load_ms=1 eval=26 blocked=5 cos=1 med_us=8.9 p95_us=77.4 srv_hits=18(ads=9,trk=5,pg=0,as=0,tp=4) textLen=157 elems=31 console_err=0 bottles_leaked=False
+
+BOTTLES_LEAKED_SCENARIOS=0
+

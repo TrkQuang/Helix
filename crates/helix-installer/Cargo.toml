@@ -1,0 +1,38 @@
+[workspace]
+
+[package]
+name = "helix-installer"
+version = "0.17.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Helix Engine Contributors"]
+repository = "https://github.com/TrkQuang/Helix"
+description = "Self-extracting user-scope Windows installer and uninstaller for Helix Browser (zero Servo dependencies, pure safe Rust)."
+
+[[bin]]
+name = "helix-installer"
+path = "src/main.rs"
+
+[dependencies]
+helix-sandbox = { path = "../helix-sandbox" }
+ring = "0.17"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+
+[profile.release]
+opt-level = 3
+debug = false
+strip = "symbols"
+lto = "thin"
+codegen-units = 1
+panic = "abort"

@@ -1,0 +1,37 @@
+# Phase 16.4 Live GTX 1650 Media Benchmark (verbatim output)
+# Note: media_benchmark.exe generates synthetic 1080p@30fps H.264+AAC fixtures (no 1080p60 fixture on disk).
+# Also note: --seek-loop-secs does NOT call broker.configure_gpu_target(...), so it exercises the BGRA8 CPU readback path.
+
+=== RUN 1: crates\helix-servo-shell\target\release\media_benchmark.exe --d3d11-bench ===
+=== PHASE 14.2 D3D11 5-PIPELINE COMPARISON (adapter="NVIDIA GeForce GTX 1650", luid=0xfb19) ===
+ADAPTER [0] "NVIDIA GeForce GTX 1650" luid=0xfb19 vram=3935MB sw=false
+ADAPTER [1] "AMD Radeon(TM) Graphics" luid=0xece6 vram=495MB sw=false
+ADAPTER [2] "Microsoft Basic Render Driver" luid=0xfa9e vram=0MB sw=true
+| Res | Pipeline | Frames | Med ms | P95 ms | Min ms | Max ms | FPS | Copy BW MiB/s | GPU Ded MB | GPU Shr MB |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 480p | A: BGRA8 CPU (HW) | 30 | 18.46 | 27.65 | 5.25 | 39.34 | 56.8 | 46.9 | 31.99 | 25.75 |
+| 480p | E: Software CPU | 30 | 11.96 | 21.71 | 5.45 | 22.08 | 79.3 | 46.9 | 12.39 | 1.45 |
+| 480p | B: NV12 Shared (vram=30/30) | 30 | 1.45 | 5.04 | 0.59 | 8.60 | 210.7 | 17.6 | 29.48 | 32.85 |
+| 480p | C: NV12+GPU VP (shared) | 30 | 3.92 | 11.71 | 1.28 | 76.83 | 144.5 | 0.0 | 40.18 | 46.85 |
+| 480p | D: BGRA8 Shared sync | 30 | 0.20 | 3.60 | 0.10 | 4.58 | 1778.3 | 46.9 | 32.59 | 22.29 |
+| 720p | A: BGRA8 CPU (HW) | 30 | 23.45 | 50.12 | 9.63 | 60.05 | 38.5 | 105.5 | 70.09 | 56.00 |
+| 720p | E: Software CPU | 30 | 26.49 | 46.87 | 17.88 | 48.14 | 35.0 | 105.5 | 32.59 | 22.29 |
+| 720p | B: NV12 Shared (vram=30/30) | 30 | 1.50 | 14.34 | 0.41 | 17.52 | 223.6 | 39.6 | 65.98 | 43.20 |
+| 720p | C: NV12+GPU VP (shared) | 30 | 3.19 | 15.19 | 1.06 | 64.12 | 147.4 | 0.0 | 87.12 | 51.76 |
+| 720p | D: BGRA8 Shared sync | 30 | 0.17 | 2.14 | 0.11 | 10.89 | 1475.2 | 105.5 | 75.03 | 27.20 |
+| 1080p | A: BGRA8 CPU (HW) | 30 | 47.64 | 68.35 | 33.09 | 81.91 | 20.1 | 237.3 | 147.81 | 81.46 |
+| 1080p | E: Software CPU | 30 | 58.61 | 129.15 | 43.98 | 142.25 | 14.9 | 237.3 | 75.03 | 27.20 |
+| 1080p | B: NV12 Shared (vram=30/30) | 30 | 1.75 | 5.71 | 0.29 | 6.34 | 281.2 | 89.0 | 143.12 | 60.57 |
+| 1080p | C: NV12+GPU VP (shared) | 30 | 3.52 | 11.07 | 1.33 | 74.00 | 154.6 | 0.0 | 187.10 | 69.76 |
+| 1080p | D: BGRA8 Shared sync | 30 | 0.41 | 6.90 | 0.12 | 9.94 | 957.8 | 237.3 | 167.84 | 42.20 |
+
+=== RUN 2: crates\helix-servo-shell\target\release\media_benchmark.exe --seek-loop-secs 15 --soak-res 1080p ===
+=== PHASE 16 MEDIA SEEK-LOOP SOAK (15s, 1080p 1920x1080 H.264+AAC loop, synthetic=1920x1080@30fps,3.0s, bytes=151924, pid=6684) ===
+| Elapsed s | Util Priv MB | Util WS MB | Util WS Priv MB | CPU % | GPU Ded MB | GPU Shr MB | Threads | Handles | Decoded | Dropped | Underruns | Med Drift ms | P95 Drift ms | Max Drift ms | Slope ms/s | Loops |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 3.14 | 12.20 | 1.94 | 0.0 | N/A | N/A | 4 | 204 | 0 | 0 | 0 | 0.0 | 0.0 | 0.0 | 0.000 | 1 |
+| 10 | 231.22 | 131.27 | 100.95 | 63.7 | 102.59 | 0.00 | 25 | 777 | 180 | 98 | 0 | 49.1 | 85.9 | 101.8 | -0.725 | 3 |
+| 15 | 231.99 | 131.96 | 101.64 | 71.0 | 103.32 | 0.00 | 25 | 777 | 360 | 198 | 0 | 48.7 | 86.4 | 102.4 | -0.431 | 5 |
+SOAK_SUMMARY res=1080p width=1920 height=1080 elapsed_s=15.1 start_priv_mb=3.14 end_priv_mb=231.99 peak_priv_mb=231.99 delta_priv_mb=+228.85 growth_mb_per_min=+911.70 start_ws_mb=12.20 end_ws_mb=131.96 peak_ws_mb=131.96 delta_ws_mb=+119.76 peak_ws_priv_mb=101.64 delta_ws_priv_mb=+99.70 peak_threads=25 peak_handles=777 peak_gpu_ded_mb=103.32 peak_gpu_shr_mb=0.00 decoded=360 dropped=198 underruns=0 loops=5 hw_decode=true p95_drift_ms=86.4 max_drift_ms=102.4 errors=0
+SOAK_DONE start_pid=6684 end_pid=6684 loops=5
+SOAK_CLEAN_SHUTDOWN running=false

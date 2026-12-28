@@ -1,0 +1,7 @@
+BOTTLES_BEFORE=7 BOTTLES_AFTER=7 BOTTLES_LEAKED=0
+CASE=scroll_typo.png EXIT=0 SHOT=0B INIT='SY=0|IH=677|DPR=1.25|I=|T=|C= — Helix' FINAL='SY=108|IH=677|DPR=1.25|I=|T=|C= — Helix' ERR=
+CASE=ime_web_input.png EXIT=0 SHOT=0B INIT='SY=0|IH=677|DPR=1.25|I=|T=|C= — Helix' FINAL='SY=0|IH=677|DPR=1.25|I=xin chào tiếng Việt Nguyễn Văn A |T=|C= — Helix' ERR=
+CASE=devtools_f12.png EXIT=0 SHOT=0B INIT='SY=0|IH=677|DPR=1.25|I=|T=|C= — Helix' FINAL='SY=0|IH=417|DPR=1.25|I=|T=|C= — Helix' ERR=
+CASE=fullscreen_f11.png EXIT=0 SHOT=0B INIT='SY=0|IH=677|DPR=1.25|I=|T=|C= — Helix' FINAL='SY=0|IH=864|DPR=1.25|I=|T=|C= — Helix' ERR=
+CASE=fullscreen_restored.png EXIT=0 SHOT=0B INIT='SY=0|IH=677|DPR=1.25|I=|T=|C= — Helix' FINAL='SY=0|IH=677|DPR=1.25|I=|T=|C= — Helix' ERR=
+CASE=ime_address.png EXIT=0 SHOT=0B INIT='SY=0|IH=677|DPR=1.25|I=|T=|C= — Helix' FINAL='SY=432|IH=677|DPR=1.25|I=|T=|C= — Helix' ERR=

@@ -1,0 +1,26 @@
+{
+  "case": "viewport",
+  "private_mode": false,
+  "tab_count": 1,
+  "window_ms": 1145.0,
+  "dpi": 120,
+  "initial_viewport": "1120 / 614 / 1.25 \u2014 Helix",
+  "private_B": 248446976,
+  "working_set_B": 128098304,
+  "sampled_s": 0.709,
+  "messages": 1,
+  "cpu_single_core_pct": 4.41,
+  "title": "1120 / 614 / 1.25 \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 4.13,
+  "png": [
+    1050,
+    725
+  ],
+  "sha256": "57a70a46a878b227c36c82d6c81a9729560f694b85d185b3be6173419bf0e00e",
+  "viewport_sub_scanlines_sha256": "1396499f0e5ab79c0691bf9d3943234d5e3bb3001ceed3413613b7c32a59aabf",
+  "tabs_at_exit": [
+    "tab-1"
+  ],
+  "exe_sha256": "850c6e39b87d8b2e14c5a622ba89d39ab6071f60d769951f234c99078e4df62a"
+}

@@ -1,0 +1,151 @@
+﻿=== helix-servo.exe (SIZE=115422208 bytes) ===
+Microsoft (R) COFF/PE Dumper Version 14.44.35230.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\target\release\helix-servo.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    kernel32.dll
+    ntdll.dll
+    oleaut32.dll
+    bcryptprimitives.dll
+    api-ms-win-core-synch-l1-2-0.dll
+    mfplat.dll
+    advapi32.dll
+    bcrypt.dll
+    ole32.dll
+    combase.dll
+    dxgi.dll
+    d3d11.dll
+    mfreadwrite.dll
+    propsys.dll
+    psapi.dll
+    crypt32.dll
+    api-ms-win-core-winrt-error-l1-1-0.dll
+    userenv.dll
+    gdi32.dll
+    user32.dll
+    ws2_32.dll
+    shell32.dll
+    OPENGL32.dll
+    uxtheme.dll
+    imm32.dll
+    dwmapi.dll
+    dbghelp.dll
+    MSVCP140.dll
+    VCRUNTIME140.dll
+    VCRUNTIME140_1.dll
+    api-ms-win-crt-string-l1-1-0.dll
+    api-ms-win-crt-math-l1-1-0.dll
+    api-ms-win-crt-heap-l1-1-0.dll
+    api-ms-win-crt-utility-l1-1-0.dll
+    api-ms-win-crt-time-l1-1-0.dll
+    api-ms-win-crt-runtime-l1-1-0.dll
+    api-ms-win-crt-stdio-l1-1-0.dll
+    api-ms-win-crt-convert-l1-1-0.dll
+    api-ms-win-crt-environment-l1-1-0.dll
+    api-ms-win-crt-filesystem-l1-1-0.dll
+    api-ms-win-crt-locale-l1-1-0.dll
+
+  Summary
+
+       38000 .data
+      2E3000 .pdata
+     1940000 .rdata
+       5E000 .reloc
+      C49000 .rodata
+        8000 .rsrc
+     4517000 .text
+
+=== media_benchmark.exe (SIZE=700416 bytes) ===
+Microsoft (R) COFF/PE Dumper Version 14.44.35230.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\target\release\media_benchmark.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    kernel32.dll
+    oleaut32.dll
+    api-ms-win-core-synch-l1-2-0.dll
+    mfplat.dll
+    advapi32.dll
+    psapi.dll
+    bcrypt.dll
+    ole32.dll
+    mfreadwrite.dll
+    dxgi.dll
+    d3d11.dll
+    propsys.dll
+    bcryptprimitives.dll
+    ntdll.dll
+    combase.dll
+    KERNEL32.dll
+    VCRUNTIME140.dll
+    api-ms-win-crt-math-l1-1-0.dll
+    api-ms-win-crt-string-l1-1-0.dll
+    api-ms-win-crt-runtime-l1-1-0.dll
+    api-ms-win-crt-stdio-l1-1-0.dll
+    api-ms-win-crt-locale-l1-1-0.dll
+    api-ms-win-crt-heap-l1-1-0.dll
+
+  Summary
+
+        1000 .data
+        6000 .pdata
+       25000 .rdata
+        1000 .reloc
+       81000 .text
+
+=== memory_benchmark.exe (SIZE=33022976 bytes) ===
+Microsoft (R) COFF/PE Dumper Version 14.44.35230.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\target\release\memory_benchmark.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    kernel32.dll
+    ntdll.dll
+    bcryptprimitives.dll
+    advapi32.dll
+    psapi.dll
+    api-ms-win-core-synch-l1-2-0.dll
+    ws2_32.dll
+    dbghelp.dll
+    MSVCP140.dll
+    VCRUNTIME140.dll
+    VCRUNTIME140_1.dll
+    api-ms-win-crt-math-l1-1-0.dll
+    api-ms-win-crt-string-l1-1-0.dll
+    api-ms-win-crt-time-l1-1-0.dll
+    api-ms-win-crt-heap-l1-1-0.dll
+    api-ms-win-crt-runtime-l1-1-0.dll
+    api-ms-win-crt-stdio-l1-1-0.dll
+    api-ms-win-crt-environment-l1-1-0.dll
+    api-ms-win-crt-convert-l1-1-0.dll
+    api-ms-win-crt-utility-l1-1-0.dll
+    api-ms-win-crt-filesystem-l1-1-0.dll
+    api-ms-win-crt-locale-l1-1-0.dll
+
+  Summary
+
+        D000 .data
+       45000 .pdata
+      71D000 .rdata
+       14000 .reloc
+      C49000 .rodata
+      BB9000 .text
+
+FORBIDDEN_DLL_HITS=0 ()
+

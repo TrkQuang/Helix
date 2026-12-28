@@ -1,0 +1,11 @@
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+[2026-12-26T14:41:39Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T14:41:40Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+GUI_SCREENSHOT_META={"backend":"gpu-wgl-d3d11","width":1400,"height":850,"path":"C:/Users/shuut/AppData/Local/Temp/helix-ui-vj_qw59i/before_dpi.png"}
+[2026-12-26T14:41:42Z WARN  profile_traits::mem] Error communicating with the memory profiler thread: SerializationError("Error in IO: The pipe is being closed. (os error -2147024664).")
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=17 init_ms=661.87 elapsed_ms=3479.13 private_B=272564224 ws_B=124481536
+  tab-1 status=complete url=http://127.0.0.1:63779/0 title="Field notes" hist=2 back=true fwd=false
+screenshot=C:\Users\shuut\AppData\Local\Temp\helix-ui-vj_qw59i\before_dpi.png
+SHIELDS_STATS={"evaluated_requests":2,"blocked_requests":0,"cosmetic_injections":2,"active_rule_count":112,"engine_load_ms":0,"median_match_us":54.10,"p95_match_us":54.10,"blocked_by_type":{},"blocked_by_site":{}}

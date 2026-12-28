@@ -1,0 +1,28 @@
+﻿=== PHASE 16 SHIELDS SOAK: MIXED_WORKLOAD_SHIELDS_180S (strict 180s, checkpoints T=0/60/120/180s) ===
+Timestamp: 2026-12-26 21:10:48 +07:00
+Shields: ENABLED (default bundled lists, --private)
+Tabs: http://127.0.0.1:18715/site_1.html | http://localhost:18715/site_2.html | http://127.0.0.1:18718/site_3.html | http://localhost:18718/site_4.html | http://127.0.0.1:18715/site_5.html | http://127.0.0.1:18715/video_480p.html
+MixedInteractions: True
+Note: HOSTS_CORE_RULES includes '0.0.0.0 localhost'; main-frame navigations are never blocked.
+T=0s (actual=0s): procs=6 priv=407.25MB ws=399.45MB ws_priv=147.75MB cpu=N/A threads=178 handles=2922 roles={browser(n=1):priv=260.1MB,ws=136.1MB, media(n=1):priv=90.6MB,ws=96MB, renderer(n=4):priv=56.6MB,ws=167.3MB} [browser(pid=15096):priv=260.1MB,ws=136.1MB,ws_priv=81.8MB; renderer(pid=19720):priv=14.8MB,ws=41.8MB,ws_priv=9MB; renderer(pid=8520):priv=14MB,ws=40.7MB,ws_priv=7.9MB; renderer(pid=4132):priv=13.4MB,ws=41.9MB,ws_priv=7.3MB; renderer(pid=7152):priv=14.3MB,ws=42.8MB,ws_priv=8.1MB; media(pid=18764):priv=90.6MB,ws=96MB,ws_priv=33.7MB]
+T=60s (actual=60.3s): procs=6 priv=395.84MB ws=404.28MB ws_priv=151.45MB cpu=3.1% threads=154 handles=2892 roles={browser(n=1):priv=245.3MB,ws=137MB, media(n=1):priv=94.3MB,ws=100MB, renderer(n=4):priv=56.2MB,ws=167.3MB} [browser(pid=15096):priv=245.3MB,ws=137MB,ws_priv=81.8MB; renderer(pid=19720):priv=14.8MB,ws=42MB,ws_priv=8.9MB; renderer(pid=8520):priv=13.9MB,ws=40.6MB,ws_priv=7.8MB; renderer(pid=4132):priv=13.3MB,ws=41.9MB,ws_priv=7.3MB; renderer(pid=7152):priv=14.2MB,ws=42.8MB,ws_priv=8.1MB; media(pid=18764):priv=94.3MB,ws=100MB,ws_priv=37.6MB]
+T=120s (actual=120.1s): procs=6 priv=395.47MB ws=289.34MB ws_priv=36.52MB cpu=1.5% threads=152 handles=2888 roles={browser(n=1):priv=244.9MB,ws=81.1MB, media(n=1):priv=94.3MB,ws=65.2MB, renderer(n=4):priv=56.2MB,ws=143MB} [browser(pid=15096):priv=244.9MB,ws=81.1MB,ws_priv=25.9MB; renderer(pid=19720):priv=14.8MB,ws=35.1MB,ws_priv=2MB; renderer(pid=8520):priv=13.9MB,ws=33.3MB,ws_priv=0.5MB; renderer(pid=4132):priv=13.3MB,ws=38.9MB,ws_priv=4.3MB; renderer(pid=7152):priv=14.2MB,ws=35.7MB,ws_priv=1MB; media(pid=18764):priv=94.3MB,ws=65.2MB,ws_priv=2.9MB]
+T=180s (actual=180s): procs=6 priv=374.36MB ws=273.51MB ws_priv=N/A cpu=1.4% threads=147 handles=2881 roles={browser(n=1):priv=223.9MB,ws=69.9MB, media(n=1):priv=94.2MB,ws=66MB, renderer(n=4):priv=56.2MB,ws=137.6MB} [browser(pid=15096):priv=223.9MB,ws=69.9MB,ws_priv=N/A; renderer(pid=19720):priv=14.7MB,ws=34.6MB,ws_priv=N/A; renderer(pid=8520):priv=13.9MB,ws=33.1MB,ws_priv=N/A; renderer(pid=4132):priv=13.3MB,ws=35MB,ws_priv=N/A; renderer(pid=7152):priv=14.2MB,ws=34.8MB,ws_priv=N/A; media(pid=18764):priv=94.2MB,ws=66MB,ws_priv=N/A]
+MIXED_INTERACTIONS: hwnd_found=True posted_messages=33 target_messages=33 (PostMessage to own HWND only; zero focus hijack)
+EXIT_CODE=0 TIMED_OUT=False BOTTLES_LEAKED=False
+SHIELDS_SUMMARY: present=True rules=112 load_ms=0 eval=12 blocked=0 cosmetic=6 median_us=39.3 p95_us=62.5
+--- HELIX STDOUT ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+GPU_MEDIA_STATS={"active_pools":0,"in_use_slots":0,"gpu_frames_ready":91,"gpu_frames_presented":93,"cpu_fallback_frames":0,"cpu_readback_frames":0}
+Closed Helix Servo shell: tabs=6 webviews=6 contexts=1 frames=311 init_ms=969.19 elapsed_ms=190975.47 private_B=234754048 ws_B=73670656
+  tab-1 status=complete url=http://127.0.0.1:18715/site_1.html title="Local Ordinary Site 1" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://localhost:18715/site_2.html title="Local Ordinary Site 2" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:18718/site_3.html title="Local Ordinary Site 3" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://localhost:18718/site_4.html title="Local Ordinary Site 4" hist=1 back=false fwd=false
+  tab-5 status=complete url=http://127.0.0.1:18715/site_5.html title="Local Ordinary Site 5" hist=1 back=false fwd=false
+  tab-6 status=complete url=http://127.0.0.1:18715/video_480p.html title="Helix P16 Video 480p" hist=1 back=false fwd=false
+SHIELDS_STATS={"evaluated_requests":12,"blocked_requests":0,"cosmetic_injections":6,"active_rule_count":112,"engine_load_ms":0,"median_match_us":39.30,"p95_match_us":62.50,"blocked_by_type":{},"blocked_by_site":{}}
+SOAK_SUMMARY MIXED_WORKLOAD_SHIELDS_180S: samples=4 priv=407.25->374.36MB (peak=407.25MB delta=-32.89MB slope=-10.96MB/min) ws=399.45->273.51MB (peak=404.28MB delta=-125.94MB) peak_ws_priv=151.45MB peak_procs=6 peak_threads=178 peak_handles=2922
+

@@ -70,10 +70,31 @@ pub struct ServoShellConfig {
     pub lifecycle_test: bool,
     /// Optional JavaScript probe expression evaluated on the active tab after load in headless mode.
     pub probe_js: Option<String>,
+    /// Print verbose diagnostics to stdout/stderr even in GUI mode (`--verbose` or `HELIX_LOG`).
+    pub verbose: bool,
     /// Print timestamped resource-request and load-status traces to stderr (bounded).
     pub trace_resources: bool,
     /// Enable private browsing storage/cookie isolation for this session.
     pub private_browsing: bool,
+    /// Launch an ephemeral Guest profile session (`--guest`; implies `private_browsing`).
+    pub guest_mode: bool,
+    /// Optional explicit multi-profile identifier (`--profile <id>`).
+    pub profile_id: Option<String>,
+    /// Opt-in encrypted Password Vault enabled flag (default `false`).
+    pub password_manager_enabled: bool,
+    /// Optional explicit profile directory (`--user-data-dir <dir>`).
+    ///
+    /// When `None`, the shell resolves the OS default (`%LOCALAPPDATA%\HelixBrowser\Default`
+    /// on Windows). Ignored for writes when `private_browsing` is `true`.
+    pub user_data_dir: Option<PathBuf>,
+    /// Start a clean new browser window session without restoring prior tabs (`--new-window`).
+    pub new_window: bool,
+    /// Enable native Helix Shields ad/tracker blocking and cosmetic filtering (default `true`).
+    pub shields_enabled: bool,
+    /// Extra local EasyList/hosts-format filter list files loaded into Helix Shields.
+    pub shields_extra_lists: Vec<PathBuf>,
+    /// Hosts initially allowlisted in Helix Shields (in-memory in `--private` mode).
+    pub shields_allow_hosts: Vec<String>,
     /// Browser-level navigation security policy.
     pub security_policy: SchemePolicy,
 }
@@ -96,8 +117,17 @@ impl Default for ServoShellConfig {
             allow_unsandboxed_dev_only: false,
             lifecycle_test: false,
             probe_js: None,
+            verbose: false,
             trace_resources: false,
             private_browsing: false,
+            guest_mode: false,
+            profile_id: None,
+            password_manager_enabled: false,
+            user_data_dir: None,
+            new_window: false,
+            shields_enabled: true,
+            shields_extra_lists: Vec::new(),
+            shields_allow_hosts: Vec::new(),
             security_policy: SchemePolicy::browser_default(),
         }
     }
@@ -280,6 +310,18 @@ pub struct ServoTab {
     pub is_private: bool,
     /// True once the tab has been closed (prevents stale updates).
     pub destroyed: bool,
+    /// True when Memory Saver discarded the tab's `WebView` to reclaim RAM (reloaded on click).
+    pub discarded: bool,
+    /// True when this tab is muted by the user (blocks audio output).
+    pub muted: bool,
+    /// True when this tab is currently playing audio/media.
+    pub playing_audio: bool,
+    /// True when this tab has dirty form input (prevents Memory Saver from discarding it).
+    pub has_form_input: bool,
+    /// Optional tab group identifier (`TabRegistry::groups`).
+    pub group_id: Option<u64>,
+    /// Saved vertical scroll position (CSS px) restored after a Memory Saver reload.
+    pub saved_scroll_y_px: i32,
 }
 
 impl ServoTab {
@@ -294,13 +336,16 @@ impl ServoTab {
     }
 
     fn new_with_privacy(id: ServoTabId, initial_url: &str, is_private: bool) -> Self {
-        let is_internal = initial_url.eq_ignore_ascii_case("helix://newtab");
+        let internal_kind = crate::diagnostics_page::InternalPageKind::from_url(initial_url);
+        let is_internal = internal_kind.is_some();
         let nav = ServoNavigationState {
             url: initial_url.to_owned(),
-            title: if is_internal {
-                String::from("Th\u{1ebb} m\u{1edb}i")
-            } else {
-                String::new()
+            title: match internal_kind {
+                Some(crate::diagnostics_page::InternalPageKind::NewTab) => {
+                    String::from("Th\u{1ebb} m\u{1edb}i")
+                }
+                Some(kind) => String::from(kind.title()),
+                None => String::new(),
             },
             load_status: TabLoadStatus::Idle,
             can_go_back: false,
@@ -323,6 +368,12 @@ impl ServoTab {
             crash_count: 0,
             is_private,
             destroyed: false,
+            discarded: false,
+            muted: false,
+            playing_audio: false,
+            has_form_input: false,
+            group_id: None,
+            saved_scroll_y_px: 0,
         }
     }
 }
@@ -402,12 +453,158 @@ pub enum ServoTabEvent {
         /// Message body.
         message: String,
     },
-    /// File download requested (not yet implemented in Phase 13.1).
+    /// Subresource request blocked by Helix Shields.
+    ShieldsBlocked {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Blocked resource URL.
+        url: String,
+        /// Normalized resource type label (`script`, `image`, `fetch`, etc.).
+        resource_type: String,
+        /// Matching filter rule text, when provided by the engine.
+        rule: Option<String>,
+    },
+    /// File download requested (fallback when streaming download is unavailable).
     DownloadUnsupported {
         /// Originating tab.
         tab_id: ServoTabId,
         /// Target URL.
         url: String,
+    },
+    /// Resource request telemetry emitted for the DevTools Network panel.
+    NetworkEvent {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// HTTP method (`GET`, `POST`, etc.).
+        method: String,
+        /// Requested URL.
+        url: String,
+        /// Normalized resource type label.
+        resource_type: String,
+        /// True when cancelled by Helix Shields.
+        blocked: bool,
+        /// Matching filter rule text when blocked.
+        rule: Option<String>,
+        /// Relative launch timestamp in milliseconds.
+        timestamp_ms: u64,
+    },
+    /// Page entered or exited HTML Fullscreen API state.
+    FullscreenChanged {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// True when page entered fullscreen.
+        is_fullscreen: bool,
+    },
+    /// Servo requested showing or hiding the platform IME for a focused editable element.
+    ImeControlChanged {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Target caret rectangle `(x, y, width, height)` in device pixels, or `None` when hidden.
+        rect: Option<(i32, i32, i32, i32)>,
+    },
+    /// Hover status text (typically link URL) changed on a tab.
+    HoverUrlChanged {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Target URL or status string, or `None` when pointer left the link.
+        url: Option<String>,
+    },
+    /// Tab animation state changed (used to drive event-loop wake cadence).
+    AnimatingChanged {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// True while CSS/JS/RAF animations are active in this tab.
+        animating: bool,
+    },
+    /// Authenticated loopback Servo DevTools server started.
+    DevToolsServerStarted {
+        /// Loopback listening port (`127.0.0.1:<port>`).
+        port: u16,
+    },
+    /// Servo requested showing a web content context menu.
+    ContextMenuRequested {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key for `hide_embedder_control` / response.
+        control_key: u64,
+        /// Anchor `(x, y)` in device pixels relative to web content.
+        pos_phys: (i32, i32),
+        /// True when target is inside an `<a>` link.
+        is_link: bool,
+        /// Link URL when `is_link` is true.
+        link_url: Option<String>,
+        /// True when target is an `<img>`.
+        is_image: bool,
+        /// Image URL when `is_image` is true.
+        image_url: Option<String>,
+        /// True when target is editable text.
+        is_editable: bool,
+        /// True when target has active text selection.
+        has_selection: bool,
+    },
+    /// Servo requested showing a `<select>` dropdown popup.
+    SelectRequested {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key for response.
+        control_key: u64,
+        /// Element rect `(x, y, w, h)` in device pixels relative to web content.
+        rect_phys: (i32, i32, i32, i32),
+        /// Flattened `<optgroup>` / `<option>` rows `(option_id, label, is_disabled, indented, selected)`.
+        rows: Vec<(Option<usize>, String, bool, bool, bool)>,
+    },
+    /// Servo requested showing a JS `alert()`, `confirm()`, or `prompt()` dialog.
+    SimpleDialogRequested {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key for response.
+        control_key: u64,
+        /// Dialog kind: `0=alert`, `1=confirm`, `2=prompt`.
+        kind: u8,
+        /// Requesting page origin (displayed prominently for anti-spoofing).
+        origin: String,
+        /// Message text from web script.
+        message: String,
+        /// Default value for `prompt()`.
+        default_value: String,
+    },
+    /// Servo requested opening a native OS file picker (`<input type="file">`).
+    FilePickerRequested {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key for response.
+        control_key: u64,
+        /// Whether multiple files may be picked.
+        multiple: bool,
+        /// Whether directory selection was requested.
+        select_directory: bool,
+        /// Allowed file extensions (without leading dot).
+        extensions: Vec<String>,
+    },
+    /// Servo requested showing a `<input type="color">` picker.
+    ColorPickerRequested {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key for response.
+        control_key: u64,
+        /// Element rect `(x, y, w, h)` in device pixels relative to web content.
+        rect_phys: (i32, i32, i32, i32),
+        /// Initial RGB color.
+        rgb: (u8, u8, u8),
+    },
+    /// Servo requested showing an HTML `title` tooltip.
+    TooltipChanged {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Tooltip text (`None` when dismissed).
+        text: Option<String>,
+    },
+    /// Servo dismissed a previously opened non-IME embedder control.
+    EmbedderControlHidden {
+        /// Originating tab.
+        tab_id: ServoTabId,
+        /// Correlation key matching the control that was closed.
+        control_key: u64,
     },
 }
 
@@ -499,4 +696,284 @@ pub struct ShellRunReport {
     pub console_lines: Vec<String>,
     /// Denied navigation messages.
     pub denied_navigations: Vec<String>,
+    /// JSON-serialized Helix Shields telemetry snapshot emitted on exit when `servo-engine` is enabled.
+    pub shields_stats_json: Option<String>,
+}
+
+/// Parsed command-line action for the `helix-servo` executable.
+#[derive(Clone, Debug)]
+pub enum CliAction {
+    /// Print CLI usage help and exit with status `0`.
+    Help,
+    /// Print version and `servo-engine` status and exit with status `0`.
+    Version,
+    /// Run the isolated media utility subprocess entry point.
+    MediaProcess {
+        /// Named pipe endpoint passed by the broker.
+        pipe_name: String,
+        /// Hex-encoded session authentication token.
+        token_hex: String,
+    },
+    /// Probe live Windows Media Foundation codec capabilities.
+    ProbeMedia,
+    /// Run the Servo multiprocess content subprocess entry point.
+    ContentProcess {
+        /// IPC bootstrap token passed by the constellation.
+        token: String,
+    },
+    /// Launch a browser window or headless shell session.
+    Run(Box<ServoShellConfig>),
+}
+
+/// Formats the `--version` / `-V` output string for `helix-servo`.
+pub fn format_version_text() -> String {
+    format!(
+        "helix-servo {} (servo-engine={})",
+        env!("CARGO_PKG_VERSION"),
+        crate::window::is_servo_engine_compiled()
+    )
+}
+
+/// Formats the `--help` / `-h` usage text covering all Phase 16 CLI flags.
+pub fn format_help_text() -> String {
+    format!(
+        "{}\n\
+         Usage: helix-servo [url] [--tab <url>]... [--new-tab [url]]... [--new-window]\n\
+         \x20      [--user-data-dir <dir>] [--profile <id>] [--guest] [--private] [--headless] [--cpu-render]\n\
+         \x20      [--multiprocess|-M] [--no-sandbox-dev-only] [--width|-w W] [--height H]\n\
+         \x20      [--auto-close-ms MS] [--timeout-ms MS] [--screenshot|-o <file.png>]\n\
+         \x20      [--metrics-json <file.json>] [--allow-file-root <dir>]\n\
+         \x20      [--lifecycle-test] [--trace-resources] [--verbose] [--probe-js <expr>]\n\
+         \x20      [--disable-shields] [--shields-list <path>] [--shields-allow <host>]\n\
+         \x20      [--probe-media] [--version|-V] [--help|-h]\n\
+         Internal process entry points:\n\
+         \x20      --media-process <pipe> <token_hex>\n\
+         \x20      --content-process <token>",
+        format_version_text()
+    )
+}
+
+fn next_flag_value<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, String> {
+    *i += 1;
+    args.get(*i)
+        .map(String::as_str)
+        .ok_or_else(|| format!("Missing value for {flag}"))
+}
+
+fn parse_positive_u32(val: &str, flag: &str) -> Result<u32, String> {
+    let parsed = val
+        .parse::<u32>()
+        .map_err(|_| format!("Invalid {flag}: {val}"))?;
+    if parsed == 0 {
+        return Err(format!("Invalid {flag}: 0 (must be >= 1)"));
+    }
+    Ok(parsed)
+}
+
+/// Parses `helix-servo` CLI arguments (excluding `argv[0]`) into a [`CliAction`].
+///
+/// Leaves `ServoShellConfig::initial_urls` empty when no positional URL, `--tab`,
+/// or `--new-tab` flag is provided so interactive launches can restore the previous
+/// session unless `--new-window` or `--private` is set.
+///
+/// # Errors
+/// Returns a human-readable message describing any missing value, invalid number,
+/// or unrecognized flag.
+#[allow(clippy::too_many_lines)]
+pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
+    if let Some(pos) = args.iter().position(|a| a == "--media-process") {
+        let (Some(pipe_name), Some(token_hex)) = (args.get(pos + 1), args.get(pos + 2)) else {
+            return Err(String::from(
+                "Usage: helix-servo --media-process <pipe> <token_hex>",
+            ));
+        };
+        return Ok(CliAction::MediaProcess {
+            pipe_name: pipe_name.clone(),
+            token_hex: token_hex.clone(),
+        });
+    }
+    if args.iter().any(|a| a == "--probe-media") {
+        return Ok(CliAction::ProbeMedia);
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--content-process") {
+        let Some(token) = args.get(pos + 1) else {
+            return Err(String::from("Missing IPC token for --content-process"));
+        };
+        return Ok(CliAction::ContentProcess {
+            token: token.clone(),
+        });
+    }
+
+    let mut cfg = ServoShellConfig::default();
+    let mut tabs: Vec<String> = Vec::new();
+    let mut end_of_flags = false;
+    let mut i = 0_usize;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if end_of_flags {
+            tabs.push(arg.to_owned());
+            i += 1;
+            continue;
+        }
+        if arg == "--" {
+            end_of_flags = true;
+            i += 1;
+            continue;
+        }
+        if let Some(dir) = arg.strip_prefix("--user-data-dir=") {
+            if dir.trim().is_empty() {
+                return Err(String::from("Empty value for --user-data-dir"));
+            }
+            cfg.user_data_dir = Some(PathBuf::from(dir));
+            i += 1;
+            continue;
+        }
+        if let Some(path) = arg.strip_prefix("--shields-list=") {
+            if path.trim().is_empty() {
+                return Err(String::from("Empty value for --shields-list"));
+            }
+            cfg.shields_extra_lists.push(PathBuf::from(path));
+            i += 1;
+            continue;
+        }
+        if let Some(host) = arg.strip_prefix("--shields-allow=") {
+            if host.trim().is_empty() {
+                return Err(String::from("Empty value for --shields-allow"));
+            }
+            cfg.shields_allow_hosts.push(host.to_owned());
+            i += 1;
+            continue;
+        }
+        if let Some(pid) = arg.strip_prefix("--profile=") {
+            if pid.trim().is_empty() {
+                return Err(String::from("Empty value for --profile"));
+            }
+            cfg.profile_id = Some(pid.trim().to_owned());
+            i += 1;
+            continue;
+        }
+        match arg {
+            "--help" | "-h" => return Ok(CliAction::Help),
+            "--version" | "-V" => return Ok(CliAction::Version),
+            "--tab" => {
+                let v = next_flag_value(args, &mut i, "--tab")?;
+                tabs.push(v.to_owned());
+            }
+            "--new-tab" => match args.get(i + 1) {
+                Some(next) if !next.starts_with('-') && !next.is_empty() => {
+                    i += 1;
+                    tabs.push(next.clone());
+                }
+                _ => tabs.push(String::from(crate::chrome::NEW_TAB_URL)),
+            },
+            "--new-window" => cfg.new_window = true,
+            "--user-data-dir" => {
+                let v = next_flag_value(args, &mut i, "--user-data-dir")?;
+                if v.trim().is_empty() {
+                    return Err(String::from("Empty value for --user-data-dir"));
+                }
+                cfg.user_data_dir = Some(PathBuf::from(v));
+            }
+            "--headless" => {
+                cfg.headless = true;
+                cfg.rendering_mode = RenderingMode::CpuSoftware;
+            }
+            "--cpu-render" => cfg.rendering_mode = RenderingMode::CpuSoftware,
+            "--private" => cfg.private_browsing = true,
+            "--guest" => {
+                cfg.guest_mode = true;
+                cfg.private_browsing = true;
+            }
+            "--profile" => {
+                let v = next_flag_value(args, &mut i, "--profile")?;
+                if v.trim().is_empty() {
+                    return Err(String::from("Empty value for --profile"));
+                }
+                cfg.profile_id = Some(v.trim().to_owned());
+            }
+            "--disable-shields" => cfg.shields_enabled = false,
+            "--shields-list" => {
+                let v = next_flag_value(args, &mut i, "--shields-list")?;
+                if v.trim().is_empty() {
+                    return Err(String::from("Empty value for --shields-list"));
+                }
+                cfg.shields_extra_lists.push(PathBuf::from(v));
+            }
+            "--shields-allow" => {
+                let v = next_flag_value(args, &mut i, "--shields-allow")?;
+                if v.trim().is_empty() {
+                    return Err(String::from("Empty value for --shields-allow"));
+                }
+                cfg.shields_allow_hosts.push(v.to_owned());
+            }
+            "--lifecycle-test" => cfg.lifecycle_test = true,
+            "--verbose" => cfg.verbose = true,
+            "--trace-resources" => cfg.trace_resources = true,
+            "--probe-js" => {
+                let v = next_flag_value(args, &mut i, "--probe-js")?;
+                cfg.probe_js = Some(v.to_owned());
+            }
+            "--multiprocess" | "-M" => cfg.enable_multiprocess = true,
+            "--no-sandbox-dev-only" => {
+                cfg.enable_sandbox = false;
+                cfg.allow_unsandboxed_dev_only = true;
+            }
+            "--width" | "-w" => {
+                let v = next_flag_value(args, &mut i, "--width")?;
+                cfg.width = parse_positive_u32(v, "--width")?;
+            }
+            "--height" => {
+                let v = next_flag_value(args, &mut i, "--height")?;
+                cfg.height = parse_positive_u32(v, "--height")?;
+            }
+            "--auto-close-ms" => {
+                let v = next_flag_value(args, &mut i, "--auto-close-ms")?;
+                let n = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("Invalid --auto-close-ms: {v}"))?;
+                cfg.auto_close_after_ms = Some(n);
+            }
+            "--timeout-ms" => {
+                let v = next_flag_value(args, &mut i, "--timeout-ms")?;
+                let n = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("Invalid --timeout-ms: {v}"))?;
+                cfg.load_timeout_ms = n;
+            }
+            "--screenshot" | "--output" | "-o" => {
+                let v = next_flag_value(args, &mut i, "--screenshot")?;
+                cfg.screenshot_path = Some(PathBuf::from(v));
+            }
+            "--metrics-json" => {
+                let v = next_flag_value(args, &mut i, "--metrics-json")?;
+                cfg.metrics_json_path = Some(PathBuf::from(v));
+            }
+            "--allow-file-root" => {
+                let v = next_flag_value(args, &mut i, "--allow-file-root")?;
+                let mut policy = SchemePolicy::browser_default();
+                policy.file_access = helix_network::FileAccessPolicy::allow_directory(v);
+                cfg.security_policy = policy;
+            }
+            other if !other.starts_with('-') => tabs.push(other.to_owned()),
+            other => return Err(format!("Unknown argument: {other}")),
+        }
+        i += 1;
+    }
+
+    cfg.initial_urls = tabs;
+    Ok(CliAction::Run(Box::new(cfg)))
+}
+
+/// Computes the canonical single-instance IPC key shared by `main.rs` forwarding
+/// and `window.rs` server binding.
+///
+/// Keying off `(root_dir, profile_id)` (defaulting `None`/blank to `"default"`)
+/// guarantees both launch stages derive the exact same Named Pipe name even before
+/// `profiles.tsv` exists on disk, while keeping distinct `--profile <id>` sessions isolated.
+pub fn single_instance_key(root_dir: &std::path::Path, profile_id: Option<&str>) -> String {
+    let id = profile_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    helix_sandbox::single_instance::profile_instance_key(&root_dir.join("profiles").join(id))
 }

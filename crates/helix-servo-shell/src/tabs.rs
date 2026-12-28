@@ -1,8 +1,8 @@
 //! Multi-tab registry with independent state, history mirror, and stale-event suppression.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 
-use crate::chrome::{BrowserChromeState, TabUiInfo, NEW_TAB_TITLE, NEW_TAB_URL};
+use crate::chrome::{BrowserChromeState, TabIcon, TabUiInfo, NEW_TAB_TITLE, NEW_TAB_URL};
 
 use crate::types::{
     FrameLifecycleState, ServoTab, ServoTabEvent, ServoTabId, TabLoadStatus, TabRunSummary,
@@ -10,6 +10,8 @@ use crate::types::{
 
 /// Maximum number of recently closed non-private tabs remembered for restore (`Ctrl+Shift+T`).
 pub const MAX_CLOSED_TABS: usize = 25;
+/// Maximum number of destroyed tab tombstones retained for stale-event suppression.
+pub const MAX_DESTROYED_TAB_TOMBSTONES: usize = 1024;
 
 /// Metadata snapshot of a recently closed non-private tab.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,13 +24,42 @@ pub struct ClosedTabEntry {
     pub index: usize,
 }
 
+/// Metadata for a user-created tab group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabGroupMeta {
+    /// Stable monotonic group identifier.
+    pub id: u64,
+    /// Display name.
+    pub name: String,
+    /// RGB accent color.
+    pub color_rgb: (u8, u8, u8),
+    /// True when the group is collapsed in the tab strip.
+    pub collapsed: bool,
+}
+
+/// Curated accent colors cycled when creating new tab groups.
+pub const TAB_GROUP_COLORS: &[(u8, u8, u8)] = &[
+    (0xB1, 0x94, 0xFF), // Helix Purple
+    (0x3B, 0x82, 0xF6), // Blue
+    (0x10, 0xB9, 0x81), // Emerald
+    (0xF5, 0x9E, 0x0B), // Amber
+    (0xEC, 0x48, 0x99), // Rose
+];
+
 /// Manages ordered browser tabs, active tab selection, and tombstones for destroyed tabs.
 #[derive(Clone, Debug)]
 pub struct TabRegistry {
     next_id: u64,
+    next_group_id: u64,
     tabs: Vec<ServoTab>,
+    groups: HashMap<u64, TabGroupMeta>,
+    // All pinned tabs form a contiguous prefix. Identifiers survive reorders.
+    pinned: usize,
+    favicons: HashMap<ServoTabId, TabIcon>,
     active_index: usize,
     destroyed_ids: HashSet<ServoTabId>,
+    destroyed_order: VecDeque<ServoTabId>,
+    blocked_counts: HashMap<ServoTabId, u64>,
     closed_stack: Vec<ClosedTabEntry>,
     total_created: u64,
     total_closed: u64,
@@ -45,13 +76,24 @@ impl TabRegistry {
     pub fn new() -> Self {
         Self {
             next_id: 1,
+            next_group_id: 1,
             tabs: Vec::new(),
+            groups: HashMap::new(),
+            pinned: 0,
+            favicons: HashMap::new(),
             active_index: 0,
             destroyed_ids: HashSet::new(),
+            destroyed_order: VecDeque::new(),
+            blocked_counts: HashMap::new(),
             closed_stack: Vec::new(),
             total_created: 0,
             total_closed: 0,
         }
+    }
+
+    /// Returns `true` if the tab at `index` belongs to the leading pinned prefix.
+    pub const fn is_pinned_index(&self, index: usize) -> bool {
+        index < self.pinned
     }
 
     /// Creates a new tab starting at `initial_url`, optionally activating it immediately.
@@ -103,7 +145,7 @@ impl TabRegistry {
         dup.nav.can_go_back = src.nav.can_go_back;
         dup.nav.can_go_forward = src.nav.can_go_forward;
         dup.nav.is_internal_page = src.nav.is_internal_page;
-        let insert_idx = pos + 1;
+        let insert_idx = (pos + 1).max(self.pinned);
         self.tabs.insert(insert_idx, dup);
         self.total_created += 1;
         if activate {
@@ -114,11 +156,36 @@ impl TabRegistry {
         Some(new_id)
     }
 
-    /// Reorders the tab at `from_idx` to `to_idx`, keeping the same active tab selected.
+    /// Number of leading tabs pinned for the current window session.
+    pub const fn pinned_count(&self) -> usize {
+        self.pinned
+    }
+
+    /// Toggle a live tab's pin while preserving the selected tab and web views.
+    pub fn toggle_pin(&mut self, id: ServoTabId) -> bool {
+        let Some(index) = self.tabs.iter().position(|t| t.id == id) else {
+            return false;
+        };
+        if index < self.pinned {
+            self.reorder_tab(index, self.pinned - 1);
+            self.pinned -= 1;
+        } else {
+            self.reorder_tab(index, self.pinned);
+            self.pinned += 1;
+        }
+        true
+    }
+
+    /// Reorders within the source tab's group, keeping the same active tab selected.
     pub fn reorder_tab(&mut self, from_idx: usize, to_idx: usize) -> bool {
         if from_idx >= self.tabs.len() || to_idx >= self.tabs.len() {
             return false;
         }
+        let to_idx = if from_idx < self.pinned {
+            to_idx.min(self.pinned - 1)
+        } else {
+            to_idx.max(self.pinned)
+        };
         if from_idx == to_idx {
             return true;
         }
@@ -142,6 +209,10 @@ impl TabRegistry {
             return (false, self.active_tab_id());
         };
         let mut removed = self.tabs.remove(pos);
+        if pos < self.pinned {
+            self.pinned -= 1;
+        }
+        self.favicons.remove(&id);
         if !removed.is_private
             && !removed.nav.url.trim().is_empty()
             && !removed.nav.url.eq_ignore_ascii_case(NEW_TAB_URL)
@@ -156,7 +227,8 @@ impl TabRegistry {
             });
         }
         removed.destroyed = true;
-        self.destroyed_ids.insert(id);
+        self.blocked_counts.remove(&id);
+        self.record_destroyed(id);
         self.total_closed += 1;
 
         if self.tabs.is_empty() {
@@ -194,7 +266,7 @@ impl TabRegistry {
         if !entry.title.is_empty() {
             tab.nav.title = entry.title;
         }
-        let insert_idx = entry.index.min(self.tabs.len());
+        let insert_idx = entry.index.clamp(self.pinned, self.tabs.len());
         self.tabs.insert(insert_idx, tab);
         self.total_created += 1;
         self.set_active_index(insert_idx);
@@ -306,6 +378,17 @@ impl TabRegistry {
         self.tabs.is_empty()
     }
 
+    fn record_destroyed(&mut self, id: ServoTabId) {
+        if self.destroyed_ids.insert(id) {
+            self.destroyed_order.push_back(id);
+            while self.destroyed_order.len() > MAX_DESTROYED_TAB_TOMBSTONES {
+                if let Some(oldest) = self.destroyed_order.pop_front() {
+                    self.destroyed_ids.remove(&oldest);
+                }
+            }
+        }
+    }
+
     /// True if `id` was previously closed and must ignore stale engine callbacks.
     pub fn is_destroyed(&self, id: ServoTabId) -> bool {
         self.destroyed_ids.contains(&id)
@@ -321,6 +404,16 @@ impl TabRegistry {
         self.total_closed
     }
 
+    /// Number of blocked requests recorded for `id` on its current top-level navigation.
+    pub fn tab_blocked_count(&self, id: ServoTabId) -> u64 {
+        self.blocked_counts.get(&id).copied().unwrap_or(0)
+    }
+
+    /// Resets the blocked-request counter for `id` to zero.
+    pub fn reset_tab_blocked_count(&mut self, id: ServoTabId) {
+        self.blocked_counts.remove(&id);
+    }
+
     /// Advances the navigation generation for `id` and resets its frame state to `Navigating`.
     ///
     /// Returns the new generation number, or `None` if the tab does not exist or is destroyed.
@@ -328,6 +421,8 @@ impl TabRegistry {
         if self.is_destroyed(id) {
             return None;
         }
+        self.blocked_counts.remove(&id);
+        self.favicons.remove(&id);
         let tab = self.get_mut(id)?;
         tab.navigation_generation = tab.navigation_generation.saturating_add(1);
         tab.frame_state = FrameLifecycleState::Navigating;
@@ -361,6 +456,7 @@ impl TabRegistry {
     /// Applies a [`ServoTabEvent`] to the matching live tab.
     ///
     /// Returns `false` if the event targeted a destroyed or unknown tab (stale-event guard).
+    #[allow(clippy::too_many_lines)]
     pub fn apply_event(&mut self, event: &ServoTabEvent) -> bool {
         let target_id = match event {
             ServoTabEvent::UrlChanged { tab_id, .. }
@@ -372,134 +468,263 @@ impl TabRegistry {
             | ServoTabEvent::Closed { tab_id }
             | ServoTabEvent::Crashed { tab_id, .. }
             | ServoTabEvent::ConsoleMessage { tab_id, .. }
-            | ServoTabEvent::DownloadUnsupported { tab_id, .. } => *tab_id,
+            | ServoTabEvent::DownloadUnsupported { tab_id, .. }
+            | ServoTabEvent::ShieldsBlocked { tab_id, .. }
+            | ServoTabEvent::NetworkEvent { tab_id, .. }
+            | ServoTabEvent::FullscreenChanged { tab_id, .. }
+            | ServoTabEvent::ImeControlChanged { tab_id, .. }
+            | ServoTabEvent::HoverUrlChanged { tab_id, .. }
+            | ServoTabEvent::AnimatingChanged { tab_id, .. }
+            | ServoTabEvent::ContextMenuRequested { tab_id, .. }
+            | ServoTabEvent::SelectRequested { tab_id, .. }
+            | ServoTabEvent::SimpleDialogRequested { tab_id, .. }
+            | ServoTabEvent::FilePickerRequested { tab_id, .. }
+            | ServoTabEvent::ColorPickerRequested { tab_id, .. }
+            | ServoTabEvent::TooltipChanged { tab_id, .. }
+            | ServoTabEvent::EmbedderControlHidden { tab_id, .. } => *tab_id,
             ServoTabEvent::NewTabRequested { parent_tab_id, .. } => *parent_tab_id,
+            ServoTabEvent::DevToolsServerStarted { .. } => return true,
         };
         if self.is_destroyed(target_id) {
             return false;
         }
-        let Some(tab) = self.get_mut(target_id) else {
-            return false;
-        };
-        match event {
-            ServoTabEvent::UrlChanged { url, .. } => {
-                tab.nav.is_internal_page = url.eq_ignore_ascii_case(NEW_TAB_URL);
-                tab.nav.url.clone_from(url);
-            }
-            ServoTabEvent::TitleChanged { title, .. } => {
-                tab.nav.title = title.clone().unwrap_or_default();
-            }
-            ServoTabEvent::LoadStatusChanged { status, .. } => {
-                match status {
-                    TabLoadStatus::Failed(ref msg) => {
-                        tab.nav.last_error = Some(msg.clone());
-                        if tab.frame_state != FrameLifecycleState::Crashed {
-                            tab.frame_state = FrameLifecycleState::Idle;
-                        }
+        let mut reset_blocked = false;
+        let mut inc_blocked = false;
+        {
+            let Some(tab) = self.get_mut(target_id) else {
+                return false;
+            };
+            match event {
+                ServoTabEvent::UrlChanged { url, .. } => {
+                    let prev_host = extract_url_host(&tab.nav.url);
+                    let next_host = extract_url_host(url);
+                    let is_internal = url.eq_ignore_ascii_case(NEW_TAB_URL);
+                    if is_internal || prev_host != next_host {
+                        reset_blocked = true;
                     }
-                    TabLoadStatus::Started => {
-                        tab.nav.last_error = None;
-                        if tab.frame_state != FrameLifecycleState::Navigating {
-                            tab.navigation_generation = tab.navigation_generation.saturating_add(1);
-                            tab.frame_state = FrameLifecycleState::Navigating;
-                        }
-                    }
-                    TabLoadStatus::HeadParsed => {
-                        if tab.frame_state != FrameLifecycleState::Crashed {
-                            tab.frame_state = FrameLifecycleState::Navigating;
-                        }
-                    }
-                    TabLoadStatus::Complete => {
-                        if tab.frame_state != FrameLifecycleState::Crashed {
-                            if tab.frame_ready_generation >= tab.navigation_generation
-                                && tab.committed_frames > 0
-                            {
-                                tab.frame_state = FrameLifecycleState::FrameCommitted;
-                            } else {
-                                tab.frame_state = FrameLifecycleState::WaitingForPaint;
+                    tab.nav.is_internal_page = is_internal;
+                    tab.nav.url.clone_from(url);
+                }
+                ServoTabEvent::TitleChanged { title, .. } => {
+                    tab.nav.title = title.clone().unwrap_or_default();
+                }
+                ServoTabEvent::LoadStatusChanged { status, .. } => {
+                    match status {
+                        TabLoadStatus::Failed(ref msg) => {
+                            tab.nav.last_error = Some(msg.clone());
+                            if tab.frame_state != FrameLifecycleState::Crashed {
+                                tab.frame_state = FrameLifecycleState::Idle;
                             }
                         }
+                        TabLoadStatus::Started => {
+                            tab.nav.last_error = None;
+                            if tab.frame_state != FrameLifecycleState::Navigating {
+                                tab.navigation_generation =
+                                    tab.navigation_generation.saturating_add(1);
+                                tab.frame_state = FrameLifecycleState::Navigating;
+                            }
+                        }
+                        TabLoadStatus::HeadParsed => {
+                            if tab.frame_state != FrameLifecycleState::Crashed {
+                                tab.frame_state = FrameLifecycleState::Navigating;
+                            }
+                        }
+                        TabLoadStatus::Complete => {
+                            if tab.frame_state != FrameLifecycleState::Crashed {
+                                if tab.frame_ready_generation >= tab.navigation_generation
+                                    && tab.committed_frames > 0
+                                {
+                                    tab.frame_state = FrameLifecycleState::FrameCommitted;
+                                } else {
+                                    tab.frame_state = FrameLifecycleState::WaitingForPaint;
+                                }
+                            }
+                        }
+                        TabLoadStatus::Idle => {}
                     }
-                    TabLoadStatus::Idle => {}
+                    tab.nav.load_status = status.clone();
                 }
-                tab.nav.load_status = status.clone();
-            }
-            ServoTabEvent::HistoryChanged {
-                entries, current, ..
-            } => {
-                tab.nav.can_go_back = *current > 0 && !entries.is_empty();
-                tab.nav.can_go_forward = *current + 1 < entries.len();
-                tab.nav.history_entries.clone_from(entries);
-                tab.nav.history_index = *current;
-            }
-            ServoTabEvent::NavigationDenied { url, reason, .. } => {
-                tab.nav.last_error = Some(format!("blocked '{url}': {reason}"));
-                tab.nav.load_status = TabLoadStatus::Failed(reason.clone());
-                tab.frame_state = FrameLifecycleState::Idle;
-            }
-            ServoTabEvent::Crashed { reason, .. } => {
-                tab.crash_count += 1;
-                tab.nav.last_error = Some(format!("renderer crashed: {reason}"));
-                tab.nav.load_status = TabLoadStatus::Failed(reason.clone());
-                tab.frame_state = FrameLifecycleState::Crashed;
-            }
-            ServoTabEvent::FrameReady { .. } => {
-                tab.committed_frames = tab.committed_frames.saturating_add(1);
-                tab.frame_ready_generation = tab.navigation_generation;
-                if tab.frame_state != FrameLifecycleState::Crashed {
-                    tab.frame_state = FrameLifecycleState::FrameCommitted;
+                ServoTabEvent::HistoryChanged {
+                    entries, current, ..
+                } => {
+                    tab.nav.can_go_back = *current > 0 && !entries.is_empty();
+                    tab.nav.can_go_forward = *current + 1 < entries.len();
+                    tab.nav.history_entries.clone_from(entries);
+                    tab.nav.history_index = *current;
                 }
+                ServoTabEvent::NavigationDenied { url, reason, .. } => {
+                    tab.nav.last_error = Some(format!("blocked '{url}': {reason}"));
+                    tab.nav.load_status = TabLoadStatus::Failed(reason.clone());
+                    tab.frame_state = FrameLifecycleState::Idle;
+                }
+                ServoTabEvent::Crashed { reason, .. } => {
+                    tab.crash_count += 1;
+                    tab.nav.last_error = Some(format!("renderer crashed: {reason}"));
+                    tab.nav.load_status = TabLoadStatus::Failed(reason.clone());
+                    tab.frame_state = FrameLifecycleState::Crashed;
+                }
+                ServoTabEvent::FrameReady { .. } => {
+                    tab.committed_frames = tab.committed_frames.saturating_add(1);
+                    tab.frame_ready_generation = tab.navigation_generation;
+                    if tab.frame_state != FrameLifecycleState::Crashed {
+                        tab.frame_state = FrameLifecycleState::FrameCommitted;
+                    }
+                }
+                ServoTabEvent::ShieldsBlocked { .. } => {
+                    inc_blocked = true;
+                }
+                ServoTabEvent::NewTabRequested { .. }
+                | ServoTabEvent::Closed { .. }
+                | ServoTabEvent::ConsoleMessage { .. }
+                | ServoTabEvent::DownloadUnsupported { .. }
+                | ServoTabEvent::NetworkEvent { .. }
+                | ServoTabEvent::FullscreenChanged { .. }
+                | ServoTabEvent::ImeControlChanged { .. }
+                | ServoTabEvent::HoverUrlChanged { .. }
+                | ServoTabEvent::AnimatingChanged { .. }
+                | ServoTabEvent::ContextMenuRequested { .. }
+                | ServoTabEvent::SelectRequested { .. }
+                | ServoTabEvent::SimpleDialogRequested { .. }
+                | ServoTabEvent::FilePickerRequested { .. }
+                | ServoTabEvent::ColorPickerRequested { .. }
+                | ServoTabEvent::TooltipChanged { .. }
+                | ServoTabEvent::EmbedderControlHidden { .. }
+                | ServoTabEvent::DevToolsServerStarted { .. } => {}
             }
-            ServoTabEvent::NewTabRequested { .. }
-            | ServoTabEvent::Closed { .. }
-            | ServoTabEvent::ConsoleMessage { .. }
-            | ServoTabEvent::DownloadUnsupported { .. } => {}
+        }
+        if reset_blocked {
+            self.blocked_counts.remove(&target_id);
+        }
+        if inc_blocked {
+            let entry = self.blocked_counts.entry(target_id).or_insert(0);
+            *entry = entry.saturating_add(1);
         }
         true
     }
 
+    #[cfg(feature = "servo-engine")]
+    pub(crate) fn set_favicon(&mut self, id: ServoTabId, image: Option<TabIcon>) {
+        if let Some(image) = image.filter(|_| self.get(id).is_some()) {
+            self.favicons.insert(id, image);
+        } else {
+            self.favicons.remove(&id);
+        }
+    }
+
+    /// Creates a new tab group with the given name and optional color, returning its ID.
+    pub fn create_group(&mut self, name: &str, color_rgb: Option<(u8, u8, u8)>) -> u64 {
+        let id = self.next_group_id;
+        self.next_group_id = self.next_group_id.saturating_add(1);
+        let fallback = TAB_GROUP_COLORS[(id as usize - 1) % TAB_GROUP_COLORS.len()];
+        let safe_name: String = if name.trim().is_empty() {
+            format!("Group {id}")
+        } else {
+            name.trim().chars().take(32).collect()
+        };
+        self.groups.insert(
+            id,
+            TabGroupMeta {
+                id,
+                name: safe_name,
+                color_rgb: color_rgb.unwrap_or(fallback),
+                collapsed: false,
+            },
+        );
+        id
+    }
+
+    /// Renames an existing tab group.
+    pub fn rename_group(&mut self, group_id: u64, new_name: &str) -> bool {
+        let Some(g) = self.groups.get_mut(&group_id) else {
+            return false;
+        };
+        if !new_name.trim().is_empty() {
+            g.name = new_name.trim().chars().take(32).collect();
+        }
+        true
+    }
+
+    /// Updates a group's accent color.
+    pub fn set_group_color(&mut self, group_id: u64, rgb: (u8, u8, u8)) -> bool {
+        let Some(g) = self.groups.get_mut(&group_id) else {
+            return false;
+        };
+        g.color_rgb = rgb;
+        true
+    }
+
+    /// Toggles collapsed state of a group; returns the new collapsed boolean.
+    pub fn toggle_group_collapsed(&mut self, group_id: u64) -> Option<bool> {
+        let g = self.groups.get_mut(&group_id)?;
+        g.collapsed = !g.collapsed;
+        Some(g.collapsed)
+    }
+
+    /// Assigns tab `tab_id` to `group_id` (`None` removes it from any group).
+    pub fn assign_tab_group(&mut self, tab_id: ServoTabId, group_id: Option<u64>) -> bool {
+        if let Some(gid) = group_id {
+            if !self.groups.contains_key(&gid) {
+                return false;
+            }
+        }
+        let Some(tab) = self.get_mut(tab_id) else {
+            return false;
+        };
+        tab.group_id = group_id;
+        true
+    }
+
+    /// Returns metadata for a tab group.
+    pub fn group(&self, group_id: u64) -> Option<&TabGroupMeta> {
+        self.groups.get(&group_id)
+    }
+
+    /// Returns all defined tab groups sorted by ID.
+    pub fn groups(&self) -> Vec<&TabGroupMeta> {
+        let mut out: Vec<_> = self.groups.values().collect();
+        out.sort_by_key(|g| g.id);
+        out
+    }
+
+    /// Toggles the mute flag on tab `tab_id`, returning the new state.
+    pub fn toggle_mute(&mut self, tab_id: ServoTabId) -> Option<bool> {
+        let tab = self.get_mut(tab_id)?;
+        tab.muted = !tab.muted;
+        Some(tab.muted)
+    }
+
     /// Synchronizes all live tab metadata into Helix's [`BrowserChromeState`].
     pub fn sync_chrome(&self, chrome: &mut BrowserChromeState) {
-        chrome.tabs = self
-            .tabs
-            .iter()
-            .map(|t| {
-                let is_new_tab = t.nav.is_internal_page;
-                let title = if t.nav.title.is_empty() {
-                    if is_new_tab {
-                        String::from(NEW_TAB_TITLE)
-                    } else {
-                        t.nav.url.clone()
-                    }
-                } else {
-                    t.nav.title.clone()
-                };
-                let badge = if is_new_tab {
-                    String::from("H")
-                } else {
-                    t.nav
-                        .url
-                        .strip_prefix("https://")
-                        .or_else(|| t.nav.url.strip_prefix("http://"))
-                        .and_then(|s| s.chars().next())
-                        .map_or_else(|| String::from("?"), |c| c.to_ascii_uppercase().to_string())
-                };
-                let accent = if t.nav.url.starts_with("https://") {
-                    helix_core::Color::rgb(0x38, 0xbd, 0x7e)
-                } else {
-                    helix_core::Color::rgb(0xe8, 0x5d, 0x3f)
-                };
-                TabUiInfo {
-                    id: t.id.0,
-                    title,
-                    url: t.nav.url.clone(),
-                    is_loading: t.nav.load_status.is_loading(),
-                    is_new_tab,
-                    accent,
-                    badge,
-                }
-            })
-            .collect();
+        // Reuse title and URL storage across event-loop polls, especially during media playback.
+        chrome.tabs.resize_with(self.tabs.len(), TabUiInfo::default);
+        for (index, (ui, tab)) in chrome.tabs.iter_mut().zip(&self.tabs).enumerate() {
+            ui.id = tab.id.0;
+            ui.is_new_tab = tab.nav.is_internal_page;
+            let title = if ui.is_new_tab {
+                NEW_TAB_TITLE
+            } else if tab.nav.title.is_empty() {
+                &tab.nav.url
+            } else {
+                &tab.nav.title
+            };
+            if ui.title != title {
+                title.clone_into(&mut ui.title);
+            }
+            if ui.url != tab.nav.url {
+                ui.url.clone_from(&tab.nav.url);
+            }
+            ui.is_loading = tab.nav.load_status.is_loading();
+            ui.pinned = index < self.pinned;
+            ui.is_private = tab.is_private;
+            ui.crashed = tab.frame_state == FrameLifecycleState::Crashed;
+            ui.muted = tab.muted;
+            ui.group_id = tab.group_id;
+            ui.group_color = tab
+                .group_id
+                .and_then(|gid| self.groups.get(&gid))
+                .map(|g| g.color_rgb);
+            ui.favicon = self.favicons.get(&tab.id).cloned();
+        }
 
         chrome.active_tab = self.active_index.min(chrome.tabs.len().saturating_sub(1));
         if let Some(active) = self.active_tab() {
@@ -510,17 +735,34 @@ impl TabRegistry {
             chrome.is_https = active.nav.url.starts_with("https://");
             chrome.active_tab_is_private = active.is_private;
             chrome.active_tab_crashed = active.frame_state == FrameLifecycleState::Crashed;
-            chrome.active_url.clone_from(&active.nav.url);
-            chrome.active_title.clone_from(&active.nav.title);
-            if !chrome.address_focused {
+            chrome.navigation_error = active.nav.last_error.is_some();
+            let url_changed = chrome.active_url != active.nav.url;
+            if url_changed {
+                chrome.active_url.clone_from(&active.nav.url);
+                chrome.shields_panel.site_host = url::Url::parse(&active.nav.url)
+                    .ok()
+                    .filter(|url| matches!(url.scheme(), "http" | "https"))
+                    .and_then(|url| url.host_str().map(str::to_owned))
+                    .unwrap_or_default();
+            }
+            chrome.shields_panel.site_blocked_count = self.tab_blocked_count(active.id);
+            if !chrome.address_focused && (url_changed || chrome.address_text != active.nav.url) {
                 chrome.set_url(&active.nav.url, true);
             }
-            let display_title = if active.nav.title.is_empty() {
-                "Helix Browser"
-            } else {
-                active.nav.title.as_str()
-            };
-            chrome.window_title = format!("{display_title} — Helix");
+            if url_changed
+                || chrome.active_title != active.nav.title
+                || chrome.window_title.is_empty()
+            {
+                chrome.active_title.clone_from(&active.nav.title);
+                let display_title = if chrome.is_new_tab {
+                    NEW_TAB_TITLE
+                } else if active.nav.title.is_empty() {
+                    "Helix Browser"
+                } else {
+                    active.nav.title.as_str()
+                };
+                chrome.window_title = format!("{display_title} — Helix");
+            }
         }
     }
 
@@ -546,9 +788,65 @@ impl TabRegistry {
     }
 }
 
+/// Extracts a lowercase host (without port or userinfo) for HTTP(S) URLs, or empty for internal URLs.
+fn extract_url_host(url: &str) -> String {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case(NEW_TAB_URL)
+        || trimmed.starts_with("helix:")
+        || trimmed.starts_with("about:")
+        || trimmed.starts_with("data:")
+        || trimmed.starts_with("blob:")
+    {
+        return String::new();
+    }
+    let after_scheme = trimmed.split_once("://").map_or(trimmed, |(_, rest)| rest);
+    let authority = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
+    let host = if let Some(rest) = host_port.strip_prefix('[') {
+        rest.split_once(']').map_or(host_port, |(ipv6, _)| ipv6)
+    } else {
+        host_port.split_once(':').map_or(host_port, |(h, _)| h)
+    };
+    host.to_ascii_lowercase()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pin_drag_restore_and_close_do_not_change_tab_identity() {
+        let mut tabs = TabRegistry::new();
+        let first = tabs.create_tab("https://first.example/", true);
+        let second = tabs.create_tab("https://second.example/", false);
+        let third = tabs.create_tab("https://third.example/", false);
+        assert!(tabs.toggle_pin(third));
+        assert!(tabs.toggle_pin(second));
+        assert_eq!(tabs.active_tab_id(), Some(first));
+        assert_eq!(tabs.active_index(), 2);
+        assert!(tabs.reorder_tab(0, 2));
+        assert_eq!(tabs.tabs()[1].id, third);
+        assert_eq!(tabs.pinned_count(), 2);
+        assert!(tabs.reorder_tab(2, 0));
+        assert_eq!(tabs.active_index(), 2);
+        tabs.close_tab(third);
+        assert_eq!(tabs.pinned_count(), 1);
+        assert!(!tabs.toggle_pin(third));
+        let restored = tabs.restore_last_closed_tab().expect("closed tab restored");
+        assert_ne!(restored, third);
+        let mut state = BrowserChromeState::default();
+        tabs.sync_chrome(&mut state);
+        assert!(state.tabs[0].pinned);
+        assert!(!state.tabs[1].pinned);
+        assert_eq!(state.active_tab, 1);
+        assert!(tabs.toggle_pin(second));
+        assert_eq!(tabs.pinned_count(), 0);
+        assert_eq!(tabs.active_tab_id(), Some(restored));
+    }
 
     #[test]
     fn manages_1_2_5_10_tabs_independently() {

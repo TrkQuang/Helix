@@ -141,21 +141,22 @@ impl DualPipeServer {
     pub fn accept(self) -> Result<(PipeReader, PipeWriter, u32), MediaError> {
         let client_pid = accept_one_pipe(&self.cmd_in)?;
         let evt_client_pid = accept_one_pipe(&self.evt_out)?;
-        if client_pid != 0 && evt_client_pid != 0 && evt_client_pid != client_pid {
+        if client_pid == 0 || evt_client_pid == 0 {
+            return Err(MediaError::Unauthorized(format!(
+                "pipe client PID unavailable on {}: cmd={client_pid}, evt={evt_client_pid}",
+                self.base_name
+            )));
+        }
+        if evt_client_pid != client_pid {
             return Err(MediaError::Unauthorized(format!(
                 "pipe client PID mismatch on {}: cmd={client_pid}, evt={evt_client_pid}",
                 self.base_name
             )));
         }
-        let resolved_pid = if client_pid != 0 {
-            client_pid
-        } else {
-            evt_client_pid
-        };
         Ok((
             PipeReader(self.cmd_in),
             PipeWriter(self.evt_out),
-            resolved_pid,
+            client_pid,
         ))
     }
 }
@@ -205,13 +206,30 @@ fn verify_server_pid(file: &File, expected_pid: u32, name: &str) -> Result<(), M
     Ok(())
 }
 
-/// Checks that `sid` is a strictly numeric Windows SID string safe to interpolate into SDDL.
+/// Checks that `sid` is a strictly numeric Windows SID string safe to interpolate into SDDL
+/// (`S-1-<authority>(<subauthority>)+`).
 pub fn is_valid_sddl_sid(sid: &str) -> bool {
-    sid.starts_with("S-1-")
-        && sid.len() <= 184
-        && sid
-            .bytes()
-            .all(|b| b == b'S' || b == b'-' || b.is_ascii_digit())
+    if sid.len() > 184 {
+        return false;
+    }
+    let Some(rest) = sid.strip_prefix("S-1-") else {
+        return false;
+    };
+    let mut parts = rest.split('-');
+    let Some(authority) = parts.next() else {
+        return false;
+    };
+    if authority.is_empty() || !authority.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let mut sub_count = 0_usize;
+    for sub in parts {
+        if sub.is_empty() || !sub.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        sub_count += 1;
+    }
+    sub_count >= 1
 }
 
 fn create_one_pipe(

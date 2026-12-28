@@ -21,7 +21,7 @@ members = [
     "crates/helix-window",
     "crates/helix-browser",
 ]
-exclude = ["crates/helix-servo-shell"]
+exclude = ["crates/helix-servo-shell", "crates/helix-media"]
 
 [workspace.package]
 version = "0.1.0"

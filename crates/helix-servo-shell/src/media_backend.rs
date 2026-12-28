@@ -37,6 +37,8 @@ use servo_media_dummy::DummyBackend;
 pub const ENV_MEDIA_PIPE: &str = "HELIX_MEDIA_PIPE";
 /// Environment variable passing the 64-hex-char CSPRNG auth token for the media bridge.
 pub const ENV_MEDIA_TOKEN: &str = "HELIX_MEDIA_TOKEN";
+/// Environment variable pinning the Browser Broker PID for `GetNamedPipeServerProcessId`.
+pub const ENV_MEDIA_BROKER_PID: &str = "HELIX_MEDIA_BROKER_PID";
 /// Environment variable enabling zero-copy GPU `VideoFrameData::Texture` mode in children.
 pub const ENV_GPU_MEDIA: &str = "HELIX_GPU_MEDIA";
 
@@ -78,6 +80,35 @@ pub fn shutdown_global_broker() {
     }
 }
 
+/// Mutes or unmutes all active and future WASAPI HTML5 media players owned by `pid`.
+///
+/// # Errors
+/// Returns an error string if the Browser-process [`MediaBroker`] is unavailable or fails.
+pub fn set_session_mute_by_pid(pid: u32, muted: bool) -> Result<usize, String> {
+    let broker =
+        get_global_broker().ok_or_else(|| String::from("media broker unavailable"))?;
+    broker
+        .set_session_mute_by_pid(pid, muted)
+        .map_err(|e| e.to_string())
+}
+
+/// Mutes or unmutes all active and future WASAPI HTML5 media players across all sessions.
+///
+/// # Errors
+/// Returns an error string if the Browser-process [`MediaBroker`] is unavailable or fails.
+pub fn set_all_mute(muted: bool) -> Result<usize, String> {
+    let broker =
+        get_global_broker().ok_or_else(|| String::from("media broker unavailable"))?;
+    broker.set_all_mute(muted).map_err(|e| e.to_string())
+}
+
+/// Clears remembered per-PID mute state once a content process is no longer referenced by any tab.
+pub fn clear_pid_mute(pid: u32) {
+    if let Some(broker) = get_global_broker() {
+        broker.clear_pid_mute(pid);
+    }
+}
+
 /// Installs [`HelixServoMediaBackend`] into `ServoMedia`'s global `OnceLock` and waits
 /// synchronously so Servo never races to initialize `DummyBackend`.
 pub fn install_helix_media_backend() {
@@ -112,7 +143,11 @@ impl Transport {
             std::env::var(ENV_MEDIA_TOKEN),
         ) {
             if !pipe.is_empty() && !tok.is_empty() {
-                return MediaBridgeClient::connect(&pipe, &tok)
+                let expected_pid = std::env::var(ENV_MEDIA_BROKER_PID)
+                    .ok()
+                    .and_then(|s| s.trim().parse::<u32>().ok())
+                    .filter(|&p| p != 0);
+                return MediaBridgeClient::connect_verified(&pipe, &tok, expected_pid)
                     .map(Self::Bridge)
                     .map_err(|e| e.to_string());
             }
@@ -321,7 +356,7 @@ struct HelixServoPlayer {
     muted: AtomicBool,
     volume_bits: AtomicU64,
     rate_bits: AtomicU64,
-    duration_ms: AtomicU64,
+    duration_ms: Arc<AtomicU64>,
     alive: Arc<AtomicBool>,
 }
 
@@ -350,7 +385,7 @@ impl HelixServoPlayer {
             muted: AtomicBool::new(false),
             volume_bits: AtomicU64::new(1.0_f64.to_bits()),
             rate_bits: AtomicU64::new(1.0_f64.to_bits()),
-            duration_ms: AtomicU64::new(0),
+            duration_ms: Arc::new(AtomicU64::new(0)),
             alive: Arc::new(AtomicBool::new(true)),
         }
     }
@@ -412,7 +447,7 @@ impl HelixServoPlayer {
         let sender = self.sender.clone();
         let vr = self.video_renderer.clone();
         let alive = Arc::clone(&self.alive);
-        let dur_slot_is_zero = Arc::new(AtomicU64::new(self.duration_ms.load(Ordering::Relaxed)));
+        let dur_slot = Arc::clone(&self.duration_ms);
         let _ = thread::Builder::new()
             .name(format!("helix-media-pump-{}", session.id()))
             .spawn(move || {
@@ -425,7 +460,7 @@ impl HelixServoPlayer {
                         break;
                     };
                     if let Some(ev) = ev_opt {
-                        dispatch_event(ev, &sender, vr.as_ref(), &dur_slot_is_zero);
+                        dispatch_event(ev, &sender, vr.as_ref(), &dur_slot);
                     }
                 }
             });

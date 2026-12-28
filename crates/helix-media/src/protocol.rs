@@ -474,18 +474,25 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    fn take_array<const N: usize>(&mut self) -> Result<[u8; N], MediaError> {
+        let slice = self.take(N)?;
+        slice.try_into().map_err(|_| {
+            MediaError::InvalidMessage(format!("expected {N} bytes, got {}", slice.len()))
+        })
+    }
+
     fn u32(&mut self) -> Result<u32, MediaError> {
-        let b: [u8; 4] = self.take(4)?.try_into().expect("4 bytes");
+        let b: [u8; 4] = self.take_array()?;
         Ok(u32::from_le_bytes(b))
     }
 
     fn u64(&mut self) -> Result<u64, MediaError> {
-        let b: [u8; 8] = self.take(8)?.try_into().expect("8 bytes");
+        let b: [u8; 8] = self.take_array()?;
         Ok(u64::from_le_bytes(b))
     }
 
     fn f64(&mut self) -> Result<f64, MediaError> {
-        let b: [u8; 8] = self.take(8)?.try_into().expect("8 bytes");
+        let b: [u8; 8] = self.take_array()?;
         let v = f64::from_le_bytes(b);
         if !v.is_finite() {
             return Err(MediaError::InvalidMessage(String::from(
@@ -734,10 +741,7 @@ pub fn decode_command(payload: &[u8]) -> Result<MediaCommand, MediaError> {
     let cmd = match tag {
         TAG_AUTH_HELLO => {
             let version = cur.u32()?;
-            let token: [u8; AUTH_TOKEN_LEN] = cur
-                .take(AUTH_TOKEN_LEN)?
-                .try_into()
-                .expect("AUTH_TOKEN_LEN bytes");
+            let token: [u8; AUTH_TOKEN_LEN] = cur.take_array()?;
             MediaCommand::AuthHello { version, token }
         }
         TAG_CMD_QUERY_CAPS => MediaCommand::QueryCapabilities,
@@ -818,7 +822,7 @@ pub fn decode_command(payload: &[u8]) -> Result<MediaCommand, MediaError> {
             v_val: cur.u8()?,
         },
         TAG_CMD_CONFIGURE_GPU_TARGET => MediaCommand::ConfigureGpuTarget {
-            adapter_luid: i64::from_le_bytes(cur.take(8)?.try_into().expect("8 bytes")),
+            adapter_luid: i64::from_le_bytes(cur.take_array()?),
             enabled: cur.bool()?,
         },
         TAG_CMD_SHUTDOWN => MediaCommand::Shutdown,
@@ -1242,7 +1246,7 @@ pub fn decode_event(payload: &[u8], limits: &MediaLimits) -> Result<MediaEvent, 
                 format: SharedPixelFormat::from_u8(cur.u8()?)?,
                 color_space: VideoColorSpace::from_u8(cur.u8()?)?,
                 nominal_range: VideoNominalRange::from_u8(cur.u8()?)?,
-                adapter_luid: i64::from_le_bytes(cur.take(8)?.try_into().expect("8 bytes")),
+                adapter_luid: i64::from_le_bytes(cur.take_array()?),
                 y_stride: cur.u32()?,
                 uv_stride: cur.u32()?,
             },
@@ -1257,7 +1261,7 @@ pub fn decode_event(payload: &[u8], limits: &MediaLimits) -> Result<MediaEvent, 
                 format: SharedPixelFormat::from_u8(cur.u8()?)?,
                 color_space: VideoColorSpace::from_u8(cur.u8()?)?,
                 nominal_range: VideoNominalRange::from_u8(cur.u8()?)?,
-                adapter_luid: i64::from_le_bytes(cur.take(8)?.try_into().expect("8 bytes")),
+                adapter_luid: i64::from_le_bytes(cur.take_array()?),
                 y_stride: cur.u32()?,
                 uv_stride: cur.u32()?,
             };

@@ -8,6 +8,7 @@
 pub mod clock;
 pub mod codec;
 pub mod error;
+pub mod fmp4;
 pub mod limits;
 pub mod protocol;
 
@@ -27,6 +28,12 @@ pub mod wmf;
 pub use clock::{AvSyncClock, SyncDecision};
 pub use codec::{CodecCapability, CodecSupportLevel, MediaCapabilities};
 pub use error::MediaError;
+pub use fmp4::{
+    parse_init_segment, parse_media_segment, Fmp4BufferedRange, Fmp4FileType, Fmp4InitSegment,
+    Fmp4Limits, Fmp4MdatRange, Fmp4MediaSegment, Fmp4MovieFragment, Fmp4SegmentBuffer,
+    Fmp4TrackFragment, Fmp4TrackFragmentHeader, Fmp4TrackInfo, Fmp4TrackKind, Fmp4TrackRun,
+    Fmp4TrackSummary, Fmp4TrunSample, FourCc,
+};
 pub use limits::{
     FrameBufferPool, FrameLifecycleSlot, FrameLifecycleState, FrameSlotRing, MediaLimits,
 };

@@ -1,0 +1,37 @@
+   Compiling helix-servo-shell v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell)
+    Finished `release` profile [optimized] target(s) in 1m 18s
+     Running unittests src\lib.rs (crates\helix-servo-shell\target\release\build\helix-servo-shell/dcca0848bc9ecb03\out\helix_servo_shell-dcca0848bc9ecb03.exe)
+
+running 29 tests
+test chrome::design::tests::chrome_foreground_contrast ... ok
+test chrome::nav::tests::no_completion_for_dangerous_schemes_or_cancelled_edits ... ok
+test chrome::nav::tests::editing_moves_by_utf8_boundaries_and_replaces_the_selection ... ok
+test chrome::nav::tests::real_local_results_are_debounced_deduplicated_and_navigable ... ok
+test chrome::shields::tests::shields_hit_targets_are_ordered_and_contained_when_compact ... ok
+test chrome::devtools::placeholder_security_tests::single_pass_prevents_chained_placeholder_injection ... ok
+test chrome::nav::tests::toolbar_and_popup_are_bounded_across_window_sizes ... ok
+test chrome::strip::tests::active_tab_stays_visible_through_overflow_and_rapid_switches ... ok
+test chrome::tests::embedded_helix_icons_decode ... ok
+test ime::tests::floor_char_boundary_handles_multibyte_vietnamese ... ok
+test ime::tests::one_shot_commit_guard_only_drops_single_composition_echo ... ok
+test ime::tests::settings_input_telex_and_vni_preedit_commit_cancel_and_backspace ... ok
+test ime::tests::web_ime_rect_roundtrip_and_clear_on_blur ... ok
+test input::tests::address_bar_captures_typing_and_content_receives_when_focused ... ok
+test input::tests::pointer_translates_content_coords_and_shields_chrome_regions ... ok
+test input::tests::shortcuts_never_leak_to_web_content ... ok
+test memory_profiler::tests::series_summary_computes_median_and_p95 ... ok
+test metrics::tests::json_serialization_escapes_titles_and_reports_nulls_honestly ... ok
+test chrome::design::tests::icon_masks_have_coverage ... ok
+test security::tests::allows_http_https_about_blank_and_newtab ... ok
+test security::tests::blocks_dangerous_and_disallowed_schemes ... ok
+test tabs::tests::independent_history_tracking_per_tab ... ok
+test tabs::tests::suppresses_stale_events_after_close_and_handles_close_all ... ok
+test chrome::design::tests::labels_are_clipped_and_proportional_at_monitor_scales ... ok
+test tabs::tests::manages_1_2_5_10_tabs_independently ... ok
+test tabs::tests::pin_drag_restore_and_close_do_not_change_tab_identity ... ok
+test chrome::tests::ntp_renders_helix_hero_logo ... ok
+test chrome::design::tests::windows_ui_font_order_and_advances ... ok
+test memory_profiler::tests::sample_tree_reads_self_process_without_unsafe ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

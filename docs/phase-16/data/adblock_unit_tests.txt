@@ -1,0 +1,40 @@
+﻿cargo :    Compiling helix-adblock v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-adblock)
+At line:19 char:1
++ cargo test -- --nocapture 2>&1 | Out-File -FilePath "$repo\docs\phase ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling he...\helix-adblock):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.20s
+     Running unittests src\lib.rs (target\debug\deps\helix_adblock-d57380881f2aceef.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\shields_integration.rs (target\debug\deps\shields_integration-e093b00b3c4a974e.exe)
+
+running 14 tests
+test test_stats_and_percentiles ... ok
+test test_domain_blocking ... ok
+test test_allowlist_and_toggle ... ok
+test test_third_party_blocking_and_first_party_allow ... ok
+test test_resource_type_matching ... ok
+test test_redirect_and_url_security_rules ... ok
+test test_atomic_update_and_rollback_on_corruption ... ok
+test test_malformed_rules_tolerated ... ok
+test test_exception_rules_and_youtube_preservation ... ok
+test test_independent_toggles_and_cosmetic_sanitization ... ok
+test test_background_update_honest_status_and_fetcher ... ok
+test test_filter_list_loading_and_validation ... ok
+test test_persistence_and_private_mode_zero_write ... ok
+test test_concurrent_reads_during_live_engine_swap ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+   Doc-tests helix_adblock
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

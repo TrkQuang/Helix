@@ -30,7 +30,7 @@ pub use crate::constellation::{
     is_same_site_process_reuse_enabled, set_default_private_browsing, set_same_site_process_reuse,
 };
 pub use crate::embedder::ConstellationToEmbedderMsg;
-pub use crate::event_loop::EventLoop;
+pub use crate::event_loop::{EventLoop, webview_content_process_pids};
 #[cfg(feature = "multiprocess")]
 pub use crate::event_loop::NewScriptEventLoopProcessInfo;
 pub use crate::logging::{FromEmbedderLogger, FromScriptLogger};

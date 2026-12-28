@@ -19,7 +19,10 @@ use media::WindowGLContext;
 use script_traits::{InitialScriptState, ScriptThreadMessage};
 use serde::{Deserialize, Serialize};
 use servo_base::generic_channel::{GenericReceiver, GenericSender, SendError};
-use servo_base::id::ScriptEventLoopId;
+use servo_base::id::{ScriptEventLoopId, WebViewId};
+use std::collections::HashMap;
+use std::rc::Weak;
+use std::sync::{LazyLock, Mutex};
 #[cfg(feature = "multiprocess")]
 use servo_config::opts::{self, Opts};
 #[cfg(feature = "multiprocess")]
@@ -28,10 +31,58 @@ use servo_constellation_traits::ServiceWorkerManagerFactory;
 
 use crate::Constellation;
 
+static WEBVIEW_CONTENT_PIDS: LazyLock<Mutex<HashMap<WebViewId, Vec<u32>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(crate) fn sync_webview_content_pids<K>(
+    webview_id: &WebViewId,
+    event_loops: &HashMap<K, Weak<EventLoop>>,
+) {
+    let mut pids: Vec<u32> = event_loops
+        .values()
+        .filter_map(|weak| weak.upgrade()?.process_pid())
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    if let Ok(mut map) = WEBVIEW_CONTENT_PIDS.lock() {
+        if pids.is_empty() {
+            map.remove(webview_id);
+        } else {
+            map.insert(*webview_id, pids);
+        }
+    }
+}
+
+pub(crate) fn record_webview_content_pid(webview_id: &WebViewId, pid: u32) {
+    if let Ok(mut map) = WEBVIEW_CONTENT_PIDS.lock() {
+        let entry = map.entry(*webview_id).or_default();
+        if !entry.contains(&pid) {
+            entry.push(pid);
+            entry.sort_unstable();
+        }
+    }
+}
+
+pub(crate) fn remove_webview_content_pids(webview_id: &WebViewId) {
+    if let Ok(mut map) = WEBVIEW_CONTENT_PIDS.lock() {
+        map.remove(webview_id);
+    }
+}
+
+/// Returns the deduplicated OS PIDs of multiprocess content processes currently hosting `webview_id`.
+pub fn webview_content_process_pids(webview_id: WebViewId) -> Vec<u32> {
+    WEBVIEW_CONTENT_PIDS
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&webview_id).cloned())
+        .unwrap_or_default()
+}
+
 /// <https://html.spec.whatwg.org/multipage/#event-loop>
 pub struct EventLoop {
     script_chan: GenericSender<ScriptThreadMessage>,
     id: ScriptEventLoopId,
+    process_pid: Option<u32>,
     /// When running in another process, this is an `IpcSender` to the BackgroundHangMonitor
     /// on the other side of the process boundary. When running in the same process, the
     /// BackgroundHangMonitor is shared among all [`EventLoop`]s so this will be `None`.
@@ -138,6 +189,7 @@ impl EventLoop {
         Self {
             script_chan,
             id,
+            process_pid: None,
             background_hang_monitor_sender: None,
             dont_send_or_sync: PhantomData,
         }
@@ -168,6 +220,7 @@ impl EventLoop {
             }),
         )?;
 
+        let process_pid = Some(process.pid());
         let crossbeam_receiver = lifeline_receiver.route_preserving_errors();
         constellation
             .process_manager
@@ -176,9 +229,14 @@ impl EventLoop {
         Ok(Self {
             script_chan,
             id,
+            process_pid,
             background_hang_monitor_sender: Some(background_hand_monitor_sender),
             dont_send_or_sync: PhantomData,
         })
+    }
+
+    pub(crate) fn process_pid(&self) -> Option<u32> {
+        self.process_pid
     }
 
     pub(crate) fn id(&self) -> ScriptEventLoopId {

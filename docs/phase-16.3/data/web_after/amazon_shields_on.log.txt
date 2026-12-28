@@ -1,0 +1,152 @@
+=== STDOUT ===
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+PROBE_JSON={"url":"https://www.amazon.com/","title":"Amazon.com. Spend less. Smile more.","ready":"complete","textLen":2241,"elems":1508,"svgs":8,"uses":0,"imgs":40,"imgsLoaded":40,"vids":2,"ytd":0,"scrollHeight":1682,"innerHeight":718,"sw":false,"wa":false,"caches":false,"mse":false}
+SCREENSHOT_META={"source":"frame_ready_fallback","capture_ms":20009,"width":1280,"height":718,"navigation_generation":2,"frame_state":"presented"}
+GPU_MEDIA_STATS={"active_pools":0,"in_use_slots":0,"gpu_frames_ready":0,"gpu_frames_presented":0,"cpu_fallback_frames":0,"cpu_readback_frames":2}
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=995.06 elapsed_ms=29042.77 private_B=449323008 ws_B=220352512
+  tab-1 status=complete url=https://www.amazon.com/ title="Amazon.com. Spend less. Smile more." hist=1 back=false fwd=false
+screenshot=C:\GiaThuanFile\Helix\helix\docs\phase-16.3\screenshots\after\amazon_shields_on.png
+metrics_json=C:\GiaThuanFile\Helix\helix\docs\phase-16.3\data\web_after\amazon_shields_on.metrics.json
+SHIELDS_STATS={"evaluated_requests":124,"blocked_requests":1,"cosmetic_injections":2,"active_rule_count":130,"engine_load_ms":0,"median_match_us":9.10,"p95_match_us":150.80,"blocked_by_type":{"Subdocument":1},"blocked_by_site":{"www.amazon.com":1}}
+
+=== STDERR ===
+[TRACE +78ms] tab-1 req GET https://www.amazon.com/
+[TRACE +1318ms] tab-1 url=https://www.amazon.com/
+[TRACE +1336ms] tab-1 status=head_parsed
+[TRACE +374ms] tab-1 req POST https://www.amazon.com/_sec/verify?provider=interstitial
+[TRACE +431ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/6Uh4bsAwUkB3vJb.gif
+[TRACE +468ms] tab-1 req GET https://www.amazon.com/
+[TRACE +491ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/6Uh4bsAwUkB3vJb.gif
+[TRACE +1482ms] tab-1 url=https://www.amazon.com/
+[TRACE +1260ms] tab-1 req GET https://m.media-amazon.com/images/I/21-lHLRbUgL._RC|514DY1Cd0XL.css_.css?AUIClients/AmazonUI
+[TRACE +1260ms] tab-1 req GET https://m.media-amazon.com/images/I/11oCsfScVTL._RC|01DE6WSvLKL.css,51abg3YcHNL.css,31bDfmm57aL.css,01dpRn7s1DL.css,21JMC7OC91L.css,01nO+AnUDyL.css,01oplyhwgTL.css,413Vvv3GONL.css,1170nDgl0uL.css,01Rw4F+QU6L.css,11fM8cukDpL.css,01dwEpLmO4L.css,01IdKcBuAdL.css,01iHqjS7YfL.css,21D3IemrALL.css,11XMsR-m2hL.css,51KeV2fWprL.css,01FEnU2KM9L.css,11hdEXw-6rL.css,01GAxF7K5tL.css,01ZM-s8Z3xL.css,21aqy3AUg9L.css,11FeoxrgiyL.css,21Yuul0BcnL.css,01rSTIgNJIL.css,21HqyYwP3xL.css,31u+uM+C07L.css,11tXKfgizNL.css,31FK+zi2C6L.css,11PDZ29p-PL.css,117zDsOznQL.css,215WpAjwzoL.css,11B-6MG-DUL.css,11hRQT9o98L.css,01Uw64cHNCL.css,21Z8uZLO-0L.css,21rBOcq1fKL.css,11+dbAV+b7L.css,215YP4SuTtL.css,11GyUpf9PlL.css,119Cktja74L.css,11PMguLK6gL.css,01890+Vwk8L.css,01ONg56w3qL.css,11TZSntL0oL.css,01qiwJ7qDfL.css,21jZ2Hny6UL.css,0136+UFOtpL.css,31un+UKeIeL.css,21MLYj6O8gL.css,013-xYw+SRL.css_.css?AUIClients/AmazonUI#us.not-trident.1236037-T1
+[TRACE +1261ms] tab-1 req GET https://m.media-amazon.com/images/I/51waPb-h-9L._RC|71LvPdBt2ML.css,41WcY5PbsbL.css,618uJ4S2eSL.css,61AwUXhtgUL.css,411KtnDD6DL.css,01FcI3FsaiL.css,213z74TUCPL.css,01-Mnqi69mL.css,31YLK-nJTTL.css,21TfK4rUCTL.css,41wk4ggJg5L.css,217s+BeR3UL.css,111Bp55OByL.css,01kzFeaY0rL.css,21gCBDAXZGL.css,41s4PzjBDxL.css,61+O6tEsINL.css,01NLp3ZKNoL.css_.css?AUIClients/NavDesktopUberAsset#desktop.us.1173010-T1.310484-T1.1253326-T1.1236111-T1
+[TRACE +1261ms] tab-1 req GET https://m.media-amazon.com/images/I/51-YUFRdWnL.css?AUIClients/GWMWebAssets#isResponsiveLayout-true
+[TRACE +1261ms] tab-1 req GET https://m.media-amazon.com/images/I/314iscsqUrL.css?AUIClients/AmazonEmberModernFontAssets#us
+[TRACE +1261ms] tab-1 req GET https://m.media-amazon.com/images/I/01C8pe3iRDL.css?AUIClients/AmazonHomepageWindowDisplayAssets
+[TRACE +1261ms] tab-1 req GET https://m.media-amazon.com/images/I/21Yni+jKzkL.js?AUIClients/GWMMetricsJS#isWindowDisplay-true
+[TRACE +2252ms] tab-1 url=https://www.amazon.com/
+[TRACE +2252ms] tab-1 status=started
+[TRACE +1280ms] tab-1 req GET https://m.media-amazon.com/images/I/21-lHLRbUgL._RC|514DY1Cd0XL.css_.css?AUIClients/AmazonUI
+[TRACE +1280ms] tab-1 req GET https://m.media-amazon.com/images/I/11oCsfScVTL._RC|01DE6WSvLKL.css,51abg3YcHNL.css,31bDfmm57aL.css,01dpRn7s1DL.css,21JMC7OC91L.css,01nO+AnUDyL.css,01oplyhwgTL.css,413Vvv3GONL.css,1170nDgl0uL.css,01Rw4F+QU6L.css,11fM8cukDpL.css,01dwEpLmO4L.css,01IdKcBuAdL.css,01iHqjS7YfL.css,21D3IemrALL.css,11XMsR-m2hL.css,51KeV2fWprL.css,01FEnU2KM9L.css,11hdEXw-6rL.css,01GAxF7K5tL.css,01ZM-s8Z3xL.css,21aqy3AUg9L.css,11FeoxrgiyL.css,21Yuul0BcnL.css,01rSTIgNJIL.css,21HqyYwP3xL.css,31u+uM+C07L.css,11tXKfgizNL.css,31FK+zi2C6L.css,11PDZ29p-PL.css,117zDsOznQL.css,215WpAjwzoL.css,11B-6MG-DUL.css,11hRQT9o98L.css,01Uw64cHNCL.css,21Z8uZLO-0L.css,21rBOcq1fKL.css,11+dbAV+b7L.css,215YP4SuTtL.css,11GyUpf9PlL.css,119Cktja74L.css,11PMguLK6gL.css,01890+Vwk8L.css,01ONg56w3qL.css,11TZSntL0oL.css,01qiwJ7qDfL.css,21jZ2Hny6UL.css,0136+UFOtpL.css,31un+UKeIeL.css,21MLYj6O8gL.css,013-xYw+SRL.css_.css?AUIClients/AmazonUI#us.not-trident.1236037-T1
+[TRACE +1301ms] tab-1 req GET https://fls-na.amazon.com/1/batch/1/OP/ATVPDKIKX0DER:131-7623631-9959307:0A7RSZY4FK0RNB8QFP0Q$uedata=s:%2Frd%2Fuedata%3Fstaticb%26id%3D0A7RSZY4FK0RNB8QFP0Q:0
+[TRACE +1301ms] tab-1 req GET https://m.media-amazon.com/images/G/01/gno/sprites/nav-sprite-global-1x-reorg-privacy._CB779528203_.png
+[TRACE +1301ms] tab-1 req GET https://m.media-amazon.com/images/I/41NJxXGNydL.css?AUIClients/AdPlacementStyleAssets
+[TRACE +1301ms] tab-1 req GET https://m.media-amazon.com/images/I/61YXu7Q6O5L._AC_AIweblab1431263,T1_SF1282.5,2052_QL80_.jpg?aicid=homepage-single-creative-card
+[TRACE +1301ms] tab-1 req GET https://m.media-amazon.com/images/I/61kp4KbKe0L._AC_AIweblab1431263,T1_SF1282.5,2052_QL80_.jpg?aicid=homepage-single-creative-card
+[TRACE +1301ms] tab-1 req GET https://m.media-amazon.com/images/I/51iildwP16L._AC_AIweblab1431263,T1_SF1282.5,2052_QL80_.jpg?aicid=homepage-single-creative-card
+[TRACE +1301ms] tab-1 req GET https://m.media-amazon.com/images/I/516dIoRtKzL._AC_AIweblab1431263,T1_SF1282.5,2052_QL80_.jpg?aicid=homepage-single-creative-card
+[TRACE +1301ms] tab-1 req GET https://m.media-amazon.com/images/I/61LHRj88QWL._SR427,684_.jpg
+[TRACE +1334ms] tab-1 req GET https://m.media-amazon.com/images/I/61xJcNKKLXL.js?AUIClients/AmazonUIjQuery
+[TRACE +1334ms] tab-1 req GET https://m.media-amazon.com/images/I/51waPb-h-9L._RC|71LvPdBt2ML.css,41WcY5PbsbL.css,618uJ4S2eSL.css,61AwUXhtgUL.css,411KtnDD6DL.css,01FcI3FsaiL.css,213z74TUCPL.css,01-Mnqi69mL.css,31YLK-nJTTL.css,21TfK4rUCTL.css,41wk4ggJg5L.css,217s+BeR3UL.css,111Bp55OByL.css,01kzFeaY0rL.css,21gCBDAXZGL.css,41s4PzjBDxL.css,61+O6tEsINL.css,01NLp3ZKNoL.css_.css?AUIClients/NavDesktopUberAsset#desktop.us.1173010-T1.310484-T1.1253326-T1.1236111-T1
+[TRACE +1334ms] tab-1 req GET https://m.media-amazon.com/images/I/51-YUFRdWnL.css?AUIClients/GWMWebAssets#isResponsiveLayout-true
+[TRACE +1334ms] tab-1 req GET https://m.media-amazon.com/images/I/01C8pe3iRDL.css?AUIClients/AmazonHomepageWindowDisplayAssets
+[TRACE +1334ms] tab-1 req GET https://m.media-amazon.com/images/I/21Yni+jKzkL.js?AUIClients/GWMMetricsJS#isWindowDisplay-true
+[TRACE +1334ms] tab-1 req GET https://m.media-amazon.com/images/I/314iscsqUrL.css?AUIClients/AmazonEmberModernFontAssets#us
+[TRACE +1368ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/YixBCot3QJnxh4p.woff2
+[TRACE +1368ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/NVGNpLpMpHqufE8.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/F4Sq9nVgk8-jp1y.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/HyD5BQARQi3A6DK.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/VjTR4RqBzY0mUYx.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/kIK54mwNKcOchue.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/ozb5-CLHQWI6Soc.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/-l$-doqF9DfMT6E.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/2SazJx$EeTHfhMN.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/Dv1WQ5DdeMS5qP7.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/WOnTLzkiaEccV7F.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/KFPk-9IF4FqAqY-.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/b5FkjWk5HySaTtF.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/KwhNPG8Jz-Vz2X7.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/pDxWAF1pBB0dzGB.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/1XLSF2CK2hl0Y4H.woff2
+[TRACE +1369ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/XtYPxL00dpeeCh-.woff2
+[TRACE +2360ms] tab-1 status=head_parsed
+[TRACE +1385ms] tab-1 req GET https://m.media-amazon.com/images/I/01rGP6HIADL.js?AUIClients/GenericObservableJS
+[TRACE +1385ms] tab-1 req GET https://m.media-amazon.com/images/I/71WUo2M0SiL.js?AUIClients/AmazonHomepageBuzzWebComponents
+[TRACE +1385ms] tab-1 req GET https://www.amazon.com/favicon.ico
+[TRACE +1418ms] tab-1 req GET https://fls-na.amazon.com/1/batch/1/OP/ATVPDKIKX0DER:131-7623631-9959307:0A7RSZY4FK0RNB8QFP0Q$uedata=s:%2Frd%2Fuedata%3Fstaticb%26id%3D0A7RSZY4FK0RNB8QFP0Q:0
+[TRACE +1435ms] tab-1 req GET https://m.media-amazon.com/images/G/01/gno/sprites/nav-sprite-global-1x-reorg-privacy._CB779528203_.png
+[TRACE +1435ms] tab-1 req GET https://m.media-amazon.com/images/I/41NJxXGNydL.css?AUIClients/AdPlacementStyleAssets
+[TRACE +2426ms] tab-1 status=complete
+[TRACE +1469ms] tab-1 req GET https://m.media-amazon.com/images/I/61YXu7Q6O5L._AC_AIweblab1431263,T1_SF1282.5,2052_QL80_.jpg?aicid=homepage-single-creative-card
+[TRACE +1469ms] tab-1 req GET https://m.media-amazon.com/images/I/61kp4KbKe0L._AC_AIweblab1431263,T1_SF1282.5,2052_QL80_.jpg?aicid=homepage-single-creative-card
+[TRACE +1469ms] tab-1 req GET https://m.media-amazon.com/images/I/51iildwP16L._AC_AIweblab1431263,T1_SF1282.5,2052_QL80_.jpg?aicid=homepage-single-creative-card
+[TRACE +1469ms] tab-1 req GET https://m.media-amazon.com/images/I/516dIoRtKzL._AC_AIweblab1431263,T1_SF1282.5,2052_QL80_.jpg?aicid=homepage-single-creative-card
+[TRACE +1469ms] tab-1 req GET https://m.media-amazon.com/images/I/61LHRj88QWL._SR427,684_.jpg
+[TRACE +1511ms] tab-1 req GET data:image/svg+xml,%3Csvg width=24 height=24 viewBox=0 0 24 24 fill=none xmlns=http://www.w3.org/2000/svg%3E%3Cpath d=M7.0422 22C6.83522 21.9992 6.63313 21.9397 6.46151 21.8291C6.28989 21.7186 6.15643 21.5619 6.07801 21.3789C5.9996 21.1958 5.97974 20.9947 6.02096 20.8009C6.06218 20.6071 6.16263 20.4293 6.30959 20.2901L15.0381 12.0004L6.30959 3.71072C6.21149 3.61776 6.13363 3.50717 6.0805 3.38531C6.02737 3.26346 6.00001 3.13276 6.00001 3.00075C6.00001 2.86875 6.02737 2.73805 6.0805 2.61619C6.13363 2.49434 6.21149 2.38374 6.30959 2.29078C6.50568 2.10454 6.77094 2 7.04744 2C7.32393 2 7.58919 2.10454 7.78528 2.29078L18 12.0004L7.78528 21.71C7.68749 21.8027 7.57151 21.876 7.44399 21.9258C7.31648 21.9755 7.17994 22.0007 7.0422 22Z fill=%230F1111/%3E%3C/svg%3E
+[TRACE +1542ms] tab-1 req GET https://m.media-amazon.com/images/I/719OO+guISL._SR428,684_.jpg
+[TRACE +1543ms] tab-1 req GET https://m.media-amazon.com/images/I/719OO+guISL._SR428,684_.jpg
+[TRACE +1543ms] tab-1 req GET https://m.media-amazon.com/images/I/51aEo6XKEsL._RC|11Ty6qsOQ5L.js,11NBZ7Qe33L.js_.js?AUIClients/GWMWebAssets#isResponsiveLayout-true.1511183-T1.1510261-T1
+[TRACE +1543ms] tab-1 req GET https://m.media-amazon.com/images/I/11I0WXrZVoL._RC|11Y+5x+kkTL.js,51IrWwn6GEL.js,115zbyk371L.js,11GgN1+C7hL.js,01+z+uIeJ-L.js,01Aie6L4uGL.js,21NadQlXUWL.js,01vRf9id2EL.js,31on-La90vL.js,11a7qqY8xXL.js,11PZSUl3FLL.js,51C4kaFbiAL.js,11FhdH2HZwL.js,11wb9K3sw0L.js,11BrgrMAHUL.js,11dKU9zhD1L.js,21F6z4HaEVL.js,01Svfxfy8OL.js,61lbT4bHNWL.js,01ikBbTAneL.js,31xywoXPfpL.js,41gKAsrdQOL.js,01qXJuwGmxL.js,01WlsjNmqIL.js,11F929pmpYL.js,31dUhXzzjYL.js,01rpauTep4L.js,012uz3cMRNL.js,011FfPwYqHL.js,21P5VvHf-XL.js,01pTq+jF06L.js,21kN0q4IA-L.js,0105nvqLd4L.js,11vb6P5C5AL.js,016F7eI61CL.js_.js?AUIClients/AmazonUI
+[TRACE +1543ms] tab-1 req GET https://m.media-amazon.com/images/I/516npEhK50L.js?AUIClients/CardJsRuntimeBuzzCopyBuild
+[TRACE +1543ms] tab-1 req GET https://m.media-amazon.com/images/I/010ReP-mn8L.js?AUIClients/AmazonEmberModernFontAssets
+[TRACE +1543ms] tab-1 req GET https://m.media-amazon.com/images/I/0100CF15f2L.js?AUIClients/AmazonHomepageWindowDisplayAssets
+[TRACE +1544ms] tab-1 req GET https://m.media-amazon.com/images/I/017Zt-C4DNL.js?xcp
+[TRACE +1544ms] tab-1 req GET https://m.media-amazon.com/images/I/31MlzdnALHL._RC|31gmK+XPT1L.js,31omBG2QSQL.js,41h2sN84KnL.js_.js?xcp
+[TRACE +1544ms] tab-1 req GET https://m.media-amazon.com/images/I/01N2IGFHJaL.js?xcp
+[TRACE +1544ms] tab-1 req GET https://m.media-amazon.com/images/I/315v1VWg-TL._RC|31o0TXX3rsL.js,41GFKlA7zfL.js,41cd2lhUl8L.js_.js?xcp
+[TRACE +1561ms] tab-1 req GET https://m.media-amazon.com/images/I/516Iod5XiFL._RC|71d3DMaIgNL.js,51vKb82qyPL.js,01QvReFeJyL.js,01vC3eqlpKL.js,81dX0YeOtCL.js,11u85YXemBL.js,41jBieyCvYL.js,01wXnKULArL.js,01+pnQJuQ0L.js,31KVvlF3W3L.js,51rktHbydsL.js,21Vid0E-nAL.js,41LquXcMYDL.js,216xRHfQwDL.js,31HF4RSrrPL.js,01VYGE8lGhL.js,01xumnz1-4L.js_.js?AUIClients/NavDesktopUberAsset#desktop.language-en.us.1522468-T1.1480297-T1.1200978-T1.1466782-T1.310484-T1.1253326-T1
+[TRACE +1562ms] tab-1 req GET https://m.media-amazon.com/images/I/91u1iWIbVEL.js?AUIClients/VideoJsCardsBuzz#language-en
+[TRACE +1608ms] tab-1 req GET data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180"> <path d="M10 50h160L90 130z" style="fill:currentcolor"/> </svg>
+[TRACE +1608ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/lS7Dfi6bKlLiBST.png
+[TRACE +1761ms] tab-1 req GET https://m.media-amazon.com/images/I/415Q8e32ikL.js?AUIClients/BiDiSDKJS
+[TRACE +2302ms] tab-1 req POST https://www.amazon.com/cross_border_interstitial_sp/render
+[TRACE +2319ms] tab-1 req GET data:application/font-woff;charset=utf-8;base64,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
+[TRACE +2354ms] tab-1 req GET https://m.media-amazon.com/images/I/1138OdhyWyL.css?AUIClients/WebFlowIngressJs
+[TRACE +2354ms] tab-1 req GET https://m.media-amazon.com/images/I/1138OdhyWyL.css?AUIClients/WebFlowIngressJs
+[TRACE +2354ms] tab-1 req GET https://fls-na.amazon.com/1/batch/1/OP/ATVPDKIKX0DER:131-7623631-9959307:0A7RSZY4FK0RNB8QFP0Q$uedata=s:%2Frd%2Fuedata%3Fnoscript%26id%3D0A7RSZY4FK0RNB8QFP0Q:0
+[TRACE +2460ms] tab-1 req GET https://m.media-amazon.com/images/G/01/csm/showads.v2.js?wpstealthadsjs=1&_=-banner-ads-
+[TRACE +2697ms] tab-1 req GET https://www.amazon.com/portal-migration/hz/glow/get-rendered-toaster?pageType=exports-gateway-desktop&aisTransitionState=null&rancorLocationSource=REALM_DEFAULT&isB2B=false&_=1798398212678
+[TRACE +2717ms] tab-1 req GET https://m.media-amazon.com/images/I/71TGYW+jgTL._RC|91SCyH0ottL.js,51glx65vPXL.js_.js?AUIClients/IdentityBaseAssets#1484764-T1
+[TRACE +2717ms] tab-1 req POST https://www.amazon.com/dram/renderLazyLoadedStreaming?rshVal=1798398212698
+[TRACE +2742ms] tab-1 req GET data:image/svg+xml,%3Csvg width='24' height='24' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M7.0422 22C6.83522 21.9992 6.63313 21.9397 6.46151 21.8291C6.28989 21.7186 6.15643 21.5619 6.07801 21.3789C5.9996 21.1958 5.97974 20.9947 6.02096 20.8009C6.06218 20.6071 6.16263 20.4293 6.30959 20.2901L15.0381 12.0004L6.30959 3.71072C6.21149 3.61776 6.13363 3.50717 6.0805 3.38531C6.02737 3.26346 6.00001 3.13276 6.00001 3.00075C6.00001 2.86875 6.02737 2.73805 6.0805 2.61619C6.13363 2.49434 6.21149 2.38374 6.30959 2.29078C6.50568 2.10454 6.77094 2 7.04744 2C7.32393 2 7.58919 2.10454 7.78528 2.29078L18 12.0004L7.78528 21.71C7.68749 21.8027 7.57151 21.876 7.44399 21.9258C7.31648 21.9755 7.17994 22.0007 7.0422 22Z' fill='%230F1111'/%3E%3C/svg%3E
+[TRACE +2742ms] tab-1 req GET https://m.media-amazon.com/images/S/sash/hlZiO0xl6zRhrXo.png
+[TRACE +2758ms] tab-1 req GET https://fls-na.amazon.com/1/batch/1/OP/ATVPDKIKX0DER:131-7623631-9959307:0A7RSZY4FK0RNB8QFP0Q$uedata=s:%2Frd%2Fuedata%3Fld%26v%3D0.372374.0%26id%3D0A7RSZY4FK0RNB8QFP0Q%26vw%3D1280%26vh%3D718%26m%3D1%26sc%3D0A7RSZY4FK0RNB8QFP0Q%26ue%3D2%26bb%3D139%26ns%3D153%26cf%3D208%26af%3D238%26fn%3D238%26ne%3D476%26be%3D1199%26fp%3D-1798398209968%26fcp%3D-1798398209968%26pc%3D1477%26tc%3D1486%26na_%3D-1798398211245%26ul_%3D-1798398211245%26_ul%3D-1798398211245%26rd_%3D-1798398211245%26_rd%3D-1798398211245%26fe_%3D-1798398211245%26lk_%3D-1798398211245%26_lk%3D-1798398211245%26co_%3D-1798398211245%26_co%3D-1798398211245%26sc_%3D-1798398211245%26rq_%3D-1798398211245%26rs_%3D-1798398211245%26_rs%3D-1798398211245%26dl_%3D-1798357513619%26di_%3D-1798357512205%26de_%3D-1798357512190%26_de%3D-1798357512185%26_dc%3D-1798357512142%26ld_%3D-1798357512142%26_ld%3D-1798398211245%26ntd%3D-1798398210440%26ty%3D0%26rc%3D0%26hob%3D2%26hoe%3D2%26ld%3D1486%26t%3D1798398212731%26ctb%3D1%26rt%3Dcf%3A38-15-2-2-3-2-0_af%3A38-15-2-2-3-2-0_ld%3A38-15-2-2-3-2-0%26csmtags%3Daui%7Caui%3Aaui_build_date%3A3.26.11-2026-12-22%7Caui%3Asw%3Abrowser%3Aregister%3Aunsupported%7Caui%3Asw%3Apage_proxy%3Aunsupported_browser%7Chp%7Cewc%3Aunpersist%7Cewc%3Aunpersist%3Aemptycart%7Cewc%3Abview%7Cewc%7Cewc%3Aunrec%7Cewc%3Acartsize%3A0%7Cewc%3Aaui%7Cnavbar%7CgwImgNoCached%7CgwmNoCardHistory%7Caui%3Acss%3Aimmediate%7Caui%3Ajs%3Anetwork%7CFWCIMEnabled%7Cfls-na-amazon-com%7Cadblk_no%7ChpWDHasJrs%3Afalse%26viz%3Dvisible%3A2%26pty%3Dexports-gateway-desktop%26spty%3Ddesktop%26pti%3Ddesktop%26tid%3D0A7RSZY4FK0RNB8QFP0Q%26aftb%3D1%26lob%3D1:1487
+[TRACE +2758ms] tab-1 req GET https://images-na.ssl-images-amazon.com/images/I/215h87l68bL.js
+[TRACE +3221ms] tab-1 req GET https://m.media-amazon.com/images/I/B1ba6ZTRBEL.mp4
+[TRACE +3221ms] tab-1 req GET https://m.media-amazon.com/images/I/A1xLMBDn7UL.mp4
+[TRACE +3296ms] tab-1 req GET https://s.amazon-adsystem.com/iu3?d=amazon.com&slot=navFooter&a2=01015a660a96c1829fa75b6af1e91194646cfab7f57493b4247dd27e8b9c25de7709&old_oo=0&ts=1798398211359&s=AX_AyejJ9DT9EJWrJsF3iJusIJiZVeRj8eRu4UVQNz83&gdpr_consent=&gdpr_consent_avl=&cb=1798398211359
+[TRACE +3296ms] tab-1 SHIELDS_BLOCK (Subdocument) https://s.amazon-adsystem.com/iu3?d=amazon.com&slot=navFooter&a2=01015a660a96c1829fa75b6af1e91194646cfab7f57493b4247dd27e8b9c25de7709&old_oo=0&ts=1798398211359&s=AX_AyejJ9DT9EJWrJsF3iJusIJiZVeRj8eRu4UVQNz83&gdpr_consent=&gdpr_consent_avl=&cb=1798398211359
+[TRACE +3347ms] tab-1 req GET https://m.media-amazon.com/images/I/B1ba6ZTRBEL.mp4
+[TRACE +3347ms] tab-1 req GET https://m.media-amazon.com/images/I/A1xLMBDn7UL.mp4
+[TRACE +3590ms] tab-1 req GET https://m.media-amazon.com/images/I/11MgFhkox0L.js?xcp
+[TRACE +3607ms] tab-1 req GET data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBhcmlhLWhpZGRlbj0idHJ1ZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiBjbGFzcz0iX211bHRpLWNhdGVnb3J5LWNhcmRfc3R5bGVfaGVhZGVyLWljb25fXzJjdVZWIF9tdWx0aS1jYXRlZ29yeS1jYXJkX3N0eWxlX2hlYWRlci1pY29uLW9mZnNldF9fMmxfQzAiPjxwYXRoIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgZD0iTTcuMDQyMiAyMkM2LjgzNTIyIDIxLjk5OTIgNi42MzMxMyAyMS45Mzk3IDYuNDYxNTEgMjEuODI5MUM2LjI4OTg5IDIxLjcxODYgNi4xNTY0MyAyMS41NjE5IDYuMDc4MDEgMjEuMzc4OUM1Ljk5OTYgMjEuMTk1OCA1Ljk3OTc0IDIwLjk5NDcgNi4wMjA5NiAyMC44MDA5QzYuMDYyMTggMjAuNjA3MSA2LjE2MjYzIDIwLjQyOTMgNi4zMDk1OSAyMC4yOTAxTDE1LjAzODEgMTIuMDAwNEw2LjMwOTU5IDMuNzEwNzJDNi4yMTE0OSAzLjYxNzc2IDYuMTMzNjMgMy41MDcxNyA2LjA4MDUgMy4zODUzMUM2LjAyNzM3IDMuMjYzNDYgNi4wMDAwMSAzLjEzMjc2IDYuMDAwMDEgMy4wMDA3NUM2LjAwMDAxIDIuODY4NzUgNi4wMjczNyAyLjczODA1IDYuMDgwNSAyLjYxNjE5QzYuMTMzNjMgMi40OTQzNCA2LjIxMTQ5IDIuMzgzNzQgNi4zMDk1OSAyLjI5MDc4QzYuNTA1NjggMi4xMDQ1NCA2Ljc3MDk0IDIgNy4wNDc0NCAyQzcuMzIzOTMgMiA3LjU4OTE5IDIuMTA0NTQgNy43ODUyOCAyLjI5MDc4TDE4IDEyLjAwMDRMNy43ODUyOCAyMS43MUM3LjY4NzQ5IDIxLjgwMjcgNy41NzE1MSAyMS44NzYgNy40NDM5OSAyMS45MjU4QzcuMzE2NDggMjEuOTc1NSA3LjE3OTk0IDIyLjAwMDcgNy4wNDIyIDIyWiIgZmlsbD0iIzBGMTExMSI+PC9wYXRoPjwvc3ZnPg==
+[TRACE +3772ms] tab-1 req GET https://m.media-amazon.com/images/I/41CutKsrzNL._SR210,210_.jpg
+[TRACE +3772ms] tab-1 req GET https://m.media-amazon.com/images/I/71AWeTiGR1L._SR264,264_.png
+[TRACE +3772ms] tab-1 req GET https://m.media-amazon.com/images/I/4151GgbgFkL._SR210,210_.jpg
+[TRACE +3772ms] tab-1 req GET https://m.media-amazon.com/images/I/41MjMjLh9BL._SR210,210_.jpg
+[TRACE +3772ms] tab-1 req GET https://m.media-amazon.com/images/I/71o58wKVCQL._SR512,512_.jpg
+[TRACE +3772ms] tab-1 req GET https://m.media-amazon.com/images/I/41idnUIEIZL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/71OO1vHNm3L._SR512,512_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/71utYMjtRKL._SR512,512_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/71hBJBx5W6L._SR512,512_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/31-zpA1B2zL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41DNYos4L1L._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41wBvSYrvWL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41Tsj3W9JHL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41+i4d+1YXL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/31iAfM94Q1L._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/4115ssxY8RL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41J+KoaCycL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41RsxdVi8QL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/31aA2ZQ6qgL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41p24Ktk80L._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41LOZrLntGL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/31YRD7rRprL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/51F8Stay1iL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/410Ip5n0VkL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41hBTWbTOvL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41yqgtOqxPL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41wfXsKdqEL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/4103VPrZvIL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41hls0IW3XL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41DUMIpCRRL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/410RcCBLHIL._SR210,210_.jpg
+[TRACE +3773ms] tab-1 req GET https://m.media-amazon.com/images/I/41-zOL2WhXL._SR210,210_.jpg
+[TRACE +4276ms] tab-1 req GET https://m.media-amazon.com/images/I/512lY4kxv-L.js?AUIClients/LatencyInteractiveAsset
+[TRACE +4276ms] tab-1 req GET https://m.media-amazon.com/images/I/41UQw86wuBL.js?AUIClients/LoadMonitoringAsset
+[TRACE +4276ms] tab-1 req GET https://m.media-amazon.com/images/I/31da309R+5L.js?AUIClients/PuffAuiAssets
+[TRACE +4277ms] tab-1 req GET https://m.media-amazon.com/images/I/518dRCZrPeL.js?AUIClients/AmazonLightsaberPageAssets#1403059-T1.1279464-T1
+[TRACE +4277ms] tab-1 req GET https://m.media-amazon.com/images/I/21a1o3dUMiL.js?AUIClients/WebFlowIngressJs
+[TRACE +8219ms] tab-1 req POST https://unagi.amazon.com/1/events/com.amazon.cbb.prod
+

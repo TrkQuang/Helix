@@ -1,0 +1,109 @@
+=== HELIX BROWSER PHASE 17 RELEASE DUMPBIN AUDIT ===
+TIMESTAMP_UTC=2026-12-28T12:36:59Z
+FORBIDDEN_DLL_REGEX=(?i)(cef|webview|gst|avcodec|avformat|ssl-1_1|crypto-1_1|libEGL|libGLESv2|wry)
+BINARY_COUNT=2
+DUMPBIN_PATH=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\dumpbin.exe
+
+--- helix-browser-0.17.0-beta-win64-portable\helix-servo.exe (122706944 B, exit=0) ---
+Microsoft (R) COFF/PE Dumper Version 14.44.35230.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file C:\GiaThuanFile\Helix\helix\dist\helix-browser-0.17.0-beta-win64-portable\helix-servo.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    kernel32.dll
+    ntdll.dll
+    oleaut32.dll
+    bcryptprimitives.dll
+    api-ms-win-core-synch-l1-2-0.dll
+    advapi32.dll
+    bcrypt.dll
+    mfplat.dll
+    combase.dll
+    ole32.dll
+    dxgi.dll
+    d3d11.dll
+    mfreadwrite.dll
+    propsys.dll
+    crypt32.dll
+    psapi.dll
+    api-ms-win-core-winrt-error-l1-1-0.dll
+    ws2_32.dll
+    user32.dll
+    shell32.dll
+    userenv.dll
+    comdlg32.dll
+    gdi32.dll
+    uxtheme.dll
+    KERNEL32.dll
+    USER32.dll
+    GDI32.dll
+    ADVAPI32.dll
+    OPENGL32.dll
+    imm32.dll
+    dwmapi.dll
+    dbghelp.dll
+    MSVCP140.dll
+    VCRUNTIME140.dll
+    VCRUNTIME140_1.dll
+    api-ms-win-crt-string-l1-1-0.dll
+    api-ms-win-crt-math-l1-1-0.dll
+    api-ms-win-crt-runtime-l1-1-0.dll
+    api-ms-win-crt-heap-l1-1-0.dll
+    api-ms-win-crt-utility-l1-1-0.dll
+    api-ms-win-crt-time-l1-1-0.dll
+    api-ms-win-crt-stdio-l1-1-0.dll
+    api-ms-win-crt-convert-l1-1-0.dll
+    api-ms-win-crt-environment-l1-1-0.dll
+    api-ms-win-crt-filesystem-l1-1-0.dll
+    api-ms-win-crt-locale-l1-1-0.dll
+
+  Summary
+
+       39000 .data
+      30E000 .pdata
+     1B1B000 .rdata
+       63000 .reloc
+      C49000 .rodata
+        B000 .rsrc
+     49FC000 .text
+
+--- HelixSetup-x64.exe (123795901 B, exit=0) ---
+Microsoft (R) COFF/PE Dumper Version 14.44.35230.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file C:\GiaThuanFile\Helix\helix\dist\HelixSetup-x64.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    kernel32.dll
+    advapi32.dll
+    ole32.dll
+    api-ms-win-core-synch-l1-2-0.dll
+    ntdll.dll
+    KERNEL32.dll
+    VCRUNTIME140.dll
+    api-ms-win-crt-string-l1-1-0.dll
+    api-ms-win-crt-runtime-l1-1-0.dll
+    api-ms-win-crt-math-l1-1-0.dll
+    api-ms-win-crt-stdio-l1-1-0.dll
+    api-ms-win-crt-locale-l1-1-0.dll
+    api-ms-win-crt-heap-l1-1-0.dll
+
+  Summary
+
+        1000 .data
+        3000 .pdata
+       11000 .rdata
+        1000 .reloc
+        B000 .rsrc
+       46000 .text
+
+FORBIDDEN_DLL_HITS=0

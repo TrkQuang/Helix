@@ -25,8 +25,19 @@ const WAVE_FORMAT_EXTENSIBLE_TAG: u16 = 0xFFFE;
 use crate::error::MediaError;
 
 const MAX_PCM_QUEUE_SAMPLES: usize = 48_000 * 2 * 2; // ~2 seconds of stereo 48kHz float32
+/// High-water mark for buffered PCM ahead of WASAPI (`4x` the 100 ms ring buffer).
+/// Keeping the producer below this threshold prevents `push_samples_for_generation()`
+/// from blocking the video decode thread on clips longer than 2 seconds.
+pub const AUDIO_HIGH_WATER_MS: f64 = 400.0;
 const PREBUFFER_TARGET_MS: u64 = 40;
 const PREBUFFER_MAX_WAIT_MS: u64 = 120;
+
+/// Returns `true` when the decoder should read and push another audio chunk.
+///
+/// Rejects `NaN`/infinite inputs safely so corrupted telemetry cannot spin-read.
+pub fn should_read_more_audio(queued_ms: f64, high_water_ms: f64) -> bool {
+    queued_ms.is_finite() && high_water_ms.is_finite() && queued_ms < high_water_ms
+}
 
 /// Quyết định có ghi nhận `underrun` khi đệm im lặng vào WASAPI ring buffer hay không.
 ///
@@ -34,6 +45,17 @@ const PREBUFFER_MAX_WAIT_MS: u64 = 120;
 /// `video_eof` là hành vi kết thúc bình thường — KHÔNG phải underrun giữa luồng.
 pub const fn should_count_underrun(padded_silence: bool, eof_reached: bool) -> bool {
     padded_silence && !eof_reached
+}
+
+/// Computes effective linear gain applied to PCM samples before writing to WASAPI.
+///
+/// Always returns `0.0` when `muted` is `true`, and clamps non-finite/out-of-range volume safely.
+pub fn effective_audio_gain(volume: f32, muted: bool) -> f32 {
+    if muted || !volume.is_finite() {
+        0.0
+    } else {
+        volume.clamp(0.0, 1.0)
+    }
 }
 
 fn fill_audio_buffer(
@@ -59,7 +81,7 @@ fn fill_audio_buffer(
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let total_samples = (avail_frames as usize) * (dev_ch as usize);
-            let gain = if st.muted { 0.0 } else { st.volume };
+            let gain = effective_audio_gain(st.volume, st.muted);
             match mix_fmt {
                 MixFormatKind::Float32 => {
                     let dst = std::slice::from_raw_parts_mut(ptr.cast::<f32>(), total_samples);
@@ -248,6 +270,23 @@ impl WasapiAudioOutput {
     /// Số mẫu PCM đang nằm trong hàng đợi (dùng cho kiểm thử từ chối mẫu cũ).
     pub fn queued_sample_count(&self) -> usize {
         self.state.0.lock().map_or(0, |st| st.pcm_queue.len())
+    }
+
+    /// Thời lượng PCM đang nằm trong hàng đợi (ms) tính theo sample rate và số kênh thiết bị.
+    pub fn queued_duration_ms(&self) -> f64 {
+        self.state.0.lock().map_or(0.0, |st| {
+            let samples_per_sec =
+                f64::from(st.device_rate.max(1)) * f64::from(st.device_channels.max(1));
+            (st.pcm_queue.len() as f64) * 1000.0 / samples_per_sec
+        })
+    }
+
+    /// Returns `true` if queued PCM duration is below [`AUDIO_HIGH_WATER_MS`].
+    ///
+    /// Prevents head-of-line blocking on `MAX_PCM_QUEUE_SAMPLES` during long or seek-loop
+    /// playback while retaining 4x WASAPI hardware-buffer headroom against underruns.
+    pub fn needs_more_audio(&self) -> bool {
+        should_read_more_audio(self.queued_duration_ms(), AUDIO_HIGH_WATER_MS)
     }
 
     /// Pauses audio playback immediately.
@@ -690,4 +729,19 @@ fn resample_and_remix(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effective_audio_gain_respects_mute_and_clamps_volume() {
+        assert!((effective_audio_gain(0.75, false) - 0.75).abs() < f32::EPSILON);
+        assert!(effective_audio_gain(0.75, true).abs() < f32::EPSILON);
+        assert!((effective_audio_gain(1.5, false) - 1.0).abs() < f32::EPSILON);
+        assert!(effective_audio_gain(-0.2, false).abs() < f32::EPSILON);
+        assert!(effective_audio_gain(f32::NAN, false).abs() < f32::EPSILON);
+        assert!(effective_audio_gain(f32::INFINITY, false).abs() < f32::EPSILON);
+    }
 }

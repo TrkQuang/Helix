@@ -1,0 +1,23 @@
+﻿=== PHASE 16 SOAK: BROWSER_IDLE_MULTI_ORIGIN_180S (strict 180s, checkpoints T=0/60/120/180s) ===
+Timestamp: 2026-12-26 22:31:21 +07:00
+Tabs: http://127.0.0.1:18615/site_1.html | http://localhost:18615/site_2.html | http://127.0.0.1:18616/site_3.html | http://localhost:18616/site_4.html | http://127.0.0.1:18617/site_5.html
+MixedInteractions: False
+QA_WINDOW_POSITIONED=True
+T=0s (actual=0s): procs=6 priv=359.27MB ws=340.62MB ws_priv=116.39MB cpu=N/A gpu=ded=142.89MB,shr=25.62MB threads=161 handles=2487 roles={browser(n=1):priv=290.3MB,ws=134MB, renderer(n=5):priv=69MB,ws=206.6MB} [browser(pid=9424):priv=290.3MB,ws=134MB,ws_priv=77.9MB; renderer(pid=16204):priv=13.6MB,ws=39.4MB,ws_priv=7.5MB; renderer(pid=15448):priv=14.2MB,ws=41.5MB,ws_priv=8MB; renderer(pid=9764):priv=13.6MB,ws=41MB,ws_priv=7.5MB; renderer(pid=19640):priv=14.1MB,ws=42.6MB,ws_priv=8.1MB; renderer(pid=16680):priv=13.5MB,ws=42MB,ws_priv=7.4MB]
+T=60s (actual=60s): procs=6 priv=301.41MB ws=339.39MB ws_priv=114.95MB cpu=1.1% gpu=ded=98.5MB,shr=25.62MB threads=143 handles=2478 roles={browser(n=1):priv=232MB,ws=132.4MB, renderer(n=5):priv=69.4MB,ws=207MB} [browser(pid=9424):priv=232MB,ws=132.4MB,ws_priv=76.2MB; renderer(pid=16204):priv=13.9MB,ws=39.6MB,ws_priv=7.6MB; renderer(pid=15448):priv=14.2MB,ws=41.6MB,ws_priv=8MB; renderer(pid=9764):priv=13.6MB,ws=41.1MB,ws_priv=7.5MB; renderer(pid=19640):priv=14.1MB,ws=42.7MB,ws_priv=8.1MB; renderer(pid=16680):priv=13.6MB,ws=42.1MB,ws_priv=7.4MB]
+T=120s (actual=120.4s): procs=6 priv=301.6MB ws=338.23MB ws_priv=113.78MB cpu=0.6% gpu=ded=98.5MB,shr=25.62MB threads=141 handles=2472 roles={browser(n=1):priv=232.2MB,ws=131.5MB, renderer(n=5):priv=69.4MB,ws=206.7MB} [browser(pid=9424):priv=232.2MB,ws=131.5MB,ws_priv=75.4MB; renderer(pid=16204):priv=13.9MB,ws=39.6MB,ws_priv=7.6MB; renderer(pid=15448):priv=14.2MB,ws=41.5MB,ws_priv=8MB; renderer(pid=9764):priv=13.6MB,ws=41MB,ws_priv=7.4MB; renderer(pid=19640):priv=14.1MB,ws=42.7MB,ws_priv=8.1MB; renderer(pid=16680):priv=13.6MB,ws=42MB,ws_priv=7.3MB]
+T=180s (actual=180.1s): procs=6 priv=287.77MB ws=259.88MB ws_priv=35.41MB cpu=0.7% gpu=ded=84.99MB,shr=25.62MB threads=137 handles=2468 roles={browser(n=1):priv=218.4MB,ws=72MB, renderer(n=5):priv=69.4MB,ws=187.8MB} [browser(pid=9424):priv=218.4MB,ws=72MB,ws_priv=15.9MB; renderer(pid=16204):priv=13.9MB,ws=35.9MB,ws_priv=3.9MB; renderer(pid=15448):priv=14.2MB,ws=37.5MB,ws_priv=4MB; renderer(pid=9764):priv=13.6MB,ws=37.3MB,ws_priv=3.7MB; renderer(pid=19640):priv=14.1MB,ws=38.9MB,ws_priv=4.3MB; renderer(pid=16680):priv=13.6MB,ws=38.2MB,ws_priv=3.6MB]
+EXIT_CODE=0 TIMED_OUT=False
+--- HELIX STDOUT ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=5 webviews=5 contexts=1 frames=38 init_ms=608.44 elapsed_ms=190617.74 private_B=229048320 ws_B=70291456
+  tab-1 status=complete url=http://127.0.0.1:18615/site_1.html title="Local Ordinary Site 1" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://localhost:18615/site_2.html title="Local Ordinary Site 2" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:18616/site_3.html title="Local Ordinary Site 3" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://localhost:18616/site_4.html title="Local Ordinary Site 4" hist=1 back=false fwd=false
+  tab-5 status=complete url=http://127.0.0.1:18617/site_5.html title="Local Ordinary Site 5" hist=1 back=false fwd=false
+SHIELDS_STATS={"evaluated_requests":5,"blocked_requests":0,"cosmetic_injections":5,"active_rule_count":112,"engine_load_ms":0,"median_match_us":24.90,"p95_match_us":31.60,"blocked_by_type":{},"blocked_by_site":{}}
+SOAK_SUMMARY BROWSER_IDLE_MULTI_ORIGIN_180S: samples=4 priv=359.27->287.77MB (peak=359.27MB delta=-71.5MB slope=-23.83MB/min) ws=340.62->259.88MB (peak=340.62MB delta=-80.74MB) peak_ws_priv=116.39MB peak_gpu_ded=142.89MB peak_procs=6 peak_threads=161 peak_handles=2487
+

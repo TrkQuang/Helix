@@ -230,6 +230,24 @@ fn set_default_accept_encoding(headers: &mut HeaderMap) {
     );
 }
 
+/// Helix Phase 16.4: default `Accept-Language` header preferring Vietnamese with English fallback.
+pub(crate) const HELIX_DEFAULT_ACCEPT_LANGUAGE: &str = "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7";
+
+pub(crate) fn helix_set_default_accept_language(headers: &mut HeaderMap) {
+    let desired = HeaderValue::from_static(HELIX_DEFAULT_ACCEPT_LANGUAGE);
+    match headers.get(header::ACCEPT_LANGUAGE) {
+        None => {
+            headers.insert(header::ACCEPT_LANGUAGE, desired);
+        },
+        // Upgrade Servo's exact default single-tag value (e.g. set by `servo-script/navigation.rs:279`)
+        // while strictly preserving any custom author-supplied `Accept-Language` header.
+        Some(existing) if existing == &net_traits::get_current_locale().1 => {
+            headers.insert(header::ACCEPT_LANGUAGE, desired);
+        },
+        Some(_) => {},
+    }
+}
+
 /// <https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-state-no-referrer-when-downgrade>
 fn no_referrer_when_downgrade(referrer_url: ServoUrl, current_url: ServoUrl) -> Option<ServoUrl> {
     // Step 1
@@ -356,6 +374,57 @@ pub fn determine_requests_referrer(
             no_referrer_when_downgrade(referrer_source, current_url)
         },
     }
+}
+
+static HELIX_BLOCK_THIRD_PARTY_COOKIES: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static HELIX_TRIM_CROSS_ORIGIN_REFERRER: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Enables or disables third-party cookie blocking in `servo-net`.
+pub fn set_block_third_party_cookies(enabled: bool) {
+    HELIX_BLOCK_THIRD_PARTY_COOKIES.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Enables or disables trimming cross-origin `Referer` headers down to origin-only.
+pub fn set_trim_cross_origin_referrer(enabled: bool) {
+    HELIX_TRIM_CROSS_ORIGIN_REFERRER.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn helix_is_ip_literal(host: &str) -> bool {
+    let trimmed = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    trimmed.parse::<std::net::IpAddr>().is_ok()
+}
+
+fn helix_is_third_party_host(host_a: &str, host_b: &str) -> bool {
+    let a = host_a.trim_end_matches('.').to_ascii_lowercase();
+    let b = host_b.trim_end_matches('.').to_ascii_lowercase();
+    if a.is_empty() || b.is_empty() || a == b {
+        return false;
+    }
+    if helix_is_ip_literal(&a) || helix_is_ip_literal(&b) {
+        return true;
+    }
+    let reg_a = reg_suffix(&a);
+    let reg_b = reg_suffix(&b);
+    if reg_a.is_empty() || reg_b.is_empty() {
+        return true;
+    }
+    reg_a != reg_b
+}
+
+fn helix_is_third_party_request(url: &ServoUrl, referrer: &Referrer) -> bool {
+    let ref_url = match referrer {
+        Referrer::ReferrerUrl(u) | Referrer::Client(u) => u,
+        _ => return false,
+    };
+    let (Some(a), Some(b)) = (ref_url.host_str(), url.host_str()) else {
+        return false;
+    };
+    helix_is_third_party_host(a, b)
 }
 
 fn set_request_cookies(
@@ -1516,9 +1585,19 @@ async fn http_network_or_cache_fetch(
     match http_request.referrer {
         Referrer::ReferrerUrl(ref http_request_referrer) |
         Referrer::Client(ref http_request_referrer) => {
+            // Helix Phase 16.3: trim cross-origin Referer to origin-only when enabled.
+            let eff_ref_str = if HELIX_TRIM_CROSS_ORIGIN_REFERRER
+                .load(std::sync::atomic::Ordering::Relaxed) &&
+                http_request_referrer.origin() != http_request.current_url().origin() &&
+                http_request_referrer.origin().is_tuple()
+            {
+                format!("{}/", http_request_referrer.origin().ascii_serialization())
+            } else {
+                http_request_referrer.as_str().to_owned()
+            };
             // Step 8.11.1: Let referrerValue be httpRequest’s referrer, serialized and isomorphic
             // encoded.
-            if let Ok(referer) = http_request_referrer.as_str().parse::<Referer>() {
+            if let Ok(referer) = eff_ref_str.parse::<Referer>() {
                 // Step 8.11.2: Append (`Referer`, referrerValue) to httpRequest’s header list.
                 http_request.headers.typed_insert(referer);
             } else {
@@ -1570,6 +1649,7 @@ async fn http_network_or_cache_fetch(
     http_request.headers.remove(header::HOST);
     // unlike http_loader, we should not set the accept header here
     set_default_accept_encoding(&mut http_request.headers);
+    helix_set_default_accept_language(&mut http_request.headers);
 
     let current_url = http_request.current_url();
 
@@ -1579,11 +1659,17 @@ async fn http_network_or_cache_fetch(
         // Substep 1
         // TODO http://mxr.mozilla.org/servo/source/components/net/http_loader.rs#504
         // XXXManishearth http_loader has block_cookies: support content blocking here too
-        set_request_cookies(
-            &current_url,
-            &mut http_request.headers,
-            &context.state.cookie_jar,
-        );
+        let helix_block_3p = HELIX_BLOCK_THIRD_PARTY_COOKIES
+            .load(std::sync::atomic::Ordering::Relaxed) &&
+            http_request.destination != Destination::Document &&
+            helix_is_third_party_request(&current_url, &http_request.referrer);
+        if !helix_block_3p {
+            set_request_cookies(
+                &current_url,
+                &mut http_request.headers,
+                &context.state.cookie_jar,
+            );
+        }
         // Substep 2
         if !http_request.headers.contains_key(header::AUTHORIZATION) {
             // Substep 3
@@ -2507,7 +2593,13 @@ async fn http_network_fetch(
     // TODO this step isn't possible yet
     // Step 15
     if credentials_flag {
-        set_cookies_from_headers(&url, &response.headers, &context.state.cookie_jar);
+        let helix_block_3p = HELIX_BLOCK_THIRD_PARTY_COOKIES
+            .load(std::sync::atomic::Ordering::Relaxed) &&
+            request.destination != Destination::Document &&
+            helix_is_third_party_request(&url, &request.referrer);
+        if !helix_block_3p {
+            set_cookies_from_headers(&url, &response.headers, &context.state.cookie_jar);
+        }
     }
     context
         .state

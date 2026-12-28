@@ -1,0 +1,137 @@
+﻿cargo :    Compiling idna v1.1.0
+At line:25 char:12
++     $out = cargo test --test $t --features servo-engine -- --test-thr ...
++            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling idna v1.1.0:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling url v2.5.9
+   Compiling stylo_traits v0.25.0
+   Compiling content-security-policy v0.9.0
+   Compiling stylo v0.25.0
+   Compiling urlpattern v0.3.0
+   Compiling webdriver v0.54.0
+   Compiling helix-security v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-security)
+   Compiling psl-types v2.0.11
+   Compiling psl v2.1.284
+   Compiling flatbuffers v25.12.19
+   Compiling addr v0.15.6
+   Compiling helix-ipc v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-ipc)
+   Compiling seahash v4.1.0
+   Compiling adblock v0.14.0
+   Compiling helix-sandbox v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-sandbox)
+   Compiling helix-media v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-media)
+   Compiling servo-malloc-size-of v0.9.0
+   Compiling servo-base v0.9.0
+   Compiling servo-url v0.9.0
+   Compiling servo-pixels v0.9.0
+   Compiling servo-profile-traits v0.9.0
+   Compiling servo-geometry v0.9.0
+   Compiling servo-embedder-traits v0.9.0
+   Compiling servo-paint-api v0.9.0
+   Compiling servo-net-traits v0.9.0
+   Compiling servo-fonts-traits v0.9.0
+   Compiling servo-media-streams v0.9.0
+   Compiling servo-webxr-api v0.9.0
+   Compiling servo-media-traits v0.9.0
+   Compiling servo-media-player v0.9.0
+   Compiling servo-canvas-traits v0.9.0
+   Compiling servo-storage-traits v0.9.0
+   Compiling servo-media-audio v0.9.0
+   Compiling servo-media-webrtc v0.9.0
+   Compiling servo-media v0.9.0
+   Compiling servo-constellation-traits v0.9.0
+   Compiling servo-media-thread v0.9.0
+   Compiling servo-fonts v0.9.0
+   Compiling servo-script-traits v0.9.0
+   Compiling servo-background-hang-monitor-api v0.9.0
+   Compiling servo-layout-api v0.9.0
+   Compiling servo-script-bindings v0.9.0
+   Compiling servo-timers v0.9.0
+   Compiling servo-metrics v0.9.0
+   Compiling servo-xpath v0.9.0
+   Compiling servo-background-hang-monitor v0.9.0
+   Compiling servo-canvas v0.9.0
+   Compiling servo-net v0.9.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\patches\servo-net-0.9.0)
+warning: use of deprecated associated function `rustls::ClientConfig::builder`: use `builder_with_provider()` instead
+   --> patches\servo-net-0.9.0\connector.rs:381:27
+    |
+381 |     rustls::ClientConfig::builder()
+    |                           ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::client::WebPkiServerVerifier::builder`: use 
+`builder_with_provider()` to specify an explicit CryptoProvider
+   --> patches\servo-net-0.9.0\connector.rs:509:51
+    |
+509 |             rustls::client::WebPkiServerVerifier::builder(root_store.into())
+    |                                                   ^^^^^^^
+
+warning: unused variable: `request_id`
+   --> patches\servo-net-0.9.0\http_loader.rs:539:5
+    |
+539 |     request_id: Option<&Uuid>,
+    |     ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_request_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `devtools_bytes`
+   --> patches\servo-net-0.9.0\http_loader.rs:755:5
+    |
+755 |     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
+    |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_devtools_bytes`
+
+warning: unused variable: `context`
+   --> patches\servo-net-0.9.0\fetch\methods.rs:906:5
+    |
+906 |     context: &FetchContext,
+    |     ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`
+
+warning: unused variable: `msg`
+    --> patches\servo-net-0.9.0\http_loader.rs:2231:27
+     |
+2231 |     let (response_stream, msg) = match &request.mode {
+     |                           ^^^ help: if this is intentional, prefix it with an underscore: `_msg`
+
+warning: field `devtools_sender` is never read
+   --> patches\servo-net-0.9.0\resource_thread.rs:710:5
+    |
+709 | pub struct CoreResourceManager {
+    |            ------------------- field in this struct
+710 |     devtools_sender: Option<crossbeam_channel::Sender<DevtoolsMessage>>,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+   Compiling servo-constellation v0.9.0 
+(C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\patches\servo-constellation-0.9.0)
+   Compiling servo-paint v0.9.0 
+(C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell\patches\servo-paint-0.9.0)
+   Compiling servo-script-webcrypto v0.9.0
+   Compiling servo-script v0.9.0
+   Compiling servo-media-dummy v0.9.0
+   Compiling servo-storage v0.9.0
+   Compiling servo-default-resources v0.9.0
+   Compiling servo-wakelock v0.9.0
+   Compiling servo-profile v0.9.0
+   Compiling helix-adblock v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-adblock)
+   Compiling helix-network v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-network)
+   Compiling servo-layout v0.9.0
+   Compiling servo v0.9.0
+   Compiling helix-servo-shell v0.1.0 (C:\Users\shuut\Documents\HelixEngine\crates\helix-servo-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15m 26s
+     Running tests\phase16_shields_ui.rs (target\debug\deps\phase16_shields_ui-87b00efb654d021d.exe)
+
+running 6 tests
+test alt_s_routes_to_shields_panel_shortcut ... ok
+test rasterize_shields_panel_narrow_desktop_and_closed_without_panics ... ok
+test shield_button_hit_test_and_panel_toggle ... ok
+test shield_button_reflects_active_vs_allowlisted_color ... ok
+test shields_panel_controls_emit_expected_actions ... ok
+test tab_registry_tracks_and_resets_blocked_counts_safely ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+

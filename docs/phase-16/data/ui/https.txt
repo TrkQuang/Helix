@@ -1,0 +1,10 @@
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+UI_PRESENT kind=resize elapsed_us=14745
+[2026-12-26T15:19:37Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+GUI_SCREENSHOT_META={"backend":"gpu-wgl-d3d11","width":1400,"height":850,"path":"C:/Users/shuut/AppData/Local/Temp/helix-ui-f73ymq8s/https.png"}
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=19 init_ms=558.41 elapsed_ms=7078.58 private_B=287461376 ws_B=143515648
+  tab-1 status=complete url=https://example.org/ title="Example Domain" hist=1 back=false fwd=false
+screenshot=C:\Users\shuut\AppData\Local\Temp\helix-ui-f73ymq8s\https.png
+SHIELDS_STATS={"evaluated_requests":2,"blocked_requests":0,"cosmetic_injections":1,"active_rule_count":112,"engine_load_ms":1,"median_match_us":36.70,"p95_match_us":36.70,"blocked_by_type":{},"blocked_by_site":{}}

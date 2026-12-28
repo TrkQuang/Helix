@@ -1,0 +1,25 @@
+﻿=== PHASE 16 SHIELDS SOAK: BROWSER_IDLE_SHIELDS_180S (strict 180s, checkpoints T=0/60/120/180s) ===
+Timestamp: 2026-12-26 21:07:36 +07:00
+Shields: ENABLED (default bundled lists, --private)
+Tabs: http://127.0.0.1:18715/site_1.html | http://localhost:18715/site_2.html | http://127.0.0.1:18718/site_3.html | http://localhost:18718/site_4.html | http://127.0.0.1:18715/site_5.html
+MixedInteractions: False
+Note: HOSTS_CORE_RULES includes '0.0.0.0 localhost'; main-frame navigations are never blocked.
+T=0s (actual=0s): procs=5 priv=322.9MB ws=293.36MB ws_priv=106.02MB cpu=N/A threads=140 handles=2166 roles={browser(n=1):priv=267MB,ws=128.4MB, renderer(n=4):priv=55.9MB,ws=164.9MB} [browser(pid=10564):priv=267MB,ws=128.4MB,ws_priv=74.6MB; renderer(pid=10440):priv=14.2MB,ws=40.2MB,ws_priv=8.2MB; renderer(pid=18120):priv=14MB,ws=40.7MB,ws_priv=7.9MB; renderer(pid=16200):priv=13.5MB,ws=41.4MB,ws_priv=7.4MB; renderer(pid=7376):priv=14MB,ws=42.7MB,ws_priv=7.9MB]
+T=60s (actual=60.3s): procs=5 priv=274.94MB ws=248.67MB ws_priv=61.01MB cpu=1% threads=125 handles=2157 roles={browser(n=1):priv=219.2MB,ws=92.5MB, renderer(n=4):priv=55.7MB,ws=156.1MB} [browser(pid=10564):priv=219.2MB,ws=92.5MB,ws_priv=38.5MB; renderer(pid=10440):priv=14.4MB,ws=37.3MB,ws_priv=5.1MB; renderer(pid=18120):priv=13.9MB,ws=39.1MB,ws_priv=6.3MB; renderer(pid=16200):priv=13.4MB,ws=41.2MB,ws_priv=7.3MB; renderer(pid=7376):priv=13.9MB,ws=38.5MB,ws_priv=3.7MB]
+T=120s (actual=120.2s): procs=5 priv=275.01MB ws=202.57MB ws_priv=14.91MB cpu=0.8% threads=123 handles=2151 roles={browser(n=1):priv=219.3MB,ws=62.4MB, renderer(n=4):priv=55.7MB,ws=140.2MB} [browser(pid=10564):priv=219.3MB,ws=62.4MB,ws_priv=8.4MB; renderer(pid=10440):priv=14.4MB,ws=34.3MB,ws_priv=2.1MB; renderer(pid=18120):priv=13.9MB,ws=33.9MB,ws_priv=1.1MB; renderer(pid=16200):priv=13.4MB,ws=35.7MB,ws_priv=1.7MB; renderer(pid=7376):priv=13.9MB,ws=36.4MB,ws_priv=1.6MB]
+T=180s (actual=180.5s): procs=5 priv=260.93MB ws=194.15MB ws_priv=6.48MB cpu=0.6% threads=119 handles=2149 roles={browser(n=1):priv=205.3MB,ws=57.4MB, renderer(n=4):priv=55.7MB,ws=136.8MB} [browser(pid=10564):priv=205.3MB,ws=57.4MB,ws_priv=3.4MB; renderer(pid=10440):priv=14.3MB,ws=33.8MB,ws_priv=1.7MB; renderer(pid=18120):priv=13.9MB,ws=32.9MB,ws_priv=0.1MB; renderer(pid=16200):priv=13.4MB,ws=35.2MB,ws_priv=1.2MB; renderer(pid=7376):priv=13.9MB,ws=34.8MB,ws_priv=0.1MB]
+EXIT_CODE=0 TIMED_OUT=False BOTTLES_LEAKED=False
+SHIELDS_SUMMARY: present=True rules=112 load_ms=0 eval=10 blocked=0 cosmetic=5 median_us=47.4 p95_us=96.1
+--- HELIX STDOUT ---
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+Closed Helix Servo shell: tabs=5 webviews=5 contexts=1 frames=92 init_ms=979.89 elapsed_ms=190995.13 private_B=215277568 ws_B=62251008
+  tab-1 status=complete url=http://127.0.0.1:18715/site_1.html title="Local Ordinary Site 1" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://localhost:18715/site_2.html title="Local Ordinary Site 2" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:18718/site_3.html title="Local Ordinary Site 3" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://localhost:18718/site_4.html title="Local Ordinary Site 4" hist=1 back=false fwd=false
+  tab-5 status=complete url=http://127.0.0.1:18715/site_5.html title="Local Ordinary Site 5" hist=1 back=false fwd=false
+SHIELDS_STATS={"evaluated_requests":10,"blocked_requests":0,"cosmetic_injections":5,"active_rule_count":112,"engine_load_ms":0,"median_match_us":47.40,"p95_match_us":96.10,"blocked_by_type":{},"blocked_by_site":{}}
+SOAK_SUMMARY BROWSER_IDLE_SHIELDS_180S: samples=4 priv=322.9->260.93MB (peak=322.9MB delta=-61.97MB slope=-20.66MB/min) ws=293.36->194.15MB (peak=293.36MB delta=-99.21MB) peak_ws_priv=106.02MB peak_procs=5 peak_threads=140 peak_handles=2166
+

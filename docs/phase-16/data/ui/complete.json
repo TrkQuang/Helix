@@ -1,0 +1,28 @@
+{
+  "case": "complete",
+  "private_mode": false,
+  "tab_count": 1,
+  "window_ms": 648.9,
+  "dpi": 120,
+  "private_B": 273805312,
+  "working_set_B": 144121856,
+  "sampled_s": 1.318,
+  "messages": 12,
+  "cpu_single_core_pct": 8.3,
+  "title": "Lab journal \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 3.61,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "fbedac2ebd8047bff80466c9ac4838ca55d0ae492ea3e4f88db00824009ca354",
+  "viewport_sub_scanlines_sha256": "262e2d60157a0a1e73a4e55a3b4fa48adcd4ab9e814c863a0272f0cbe0617107",
+  "tabs_at_exit": [
+    "tab-1"
+  ],
+  "checks": {
+    "title": true
+  },
+  "exe_sha256": "e0339832c6976bb1dff45c1895d103984555f0c79a69d68ce70bd567df1f7a78"
+}

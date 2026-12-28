@@ -1,0 +1,15 @@
+﻿EXIT_CODE=0 TIMED_OUT=False
+=== PHASE 16 MEDIA SEEK-LOOP SOAK (180s, 1080p 1920x1080 H.264+AAC loop, file=C:\Users\shuut\AppData\Local\Temp\helix-p16-http-8980\sample_1080p.mp4, bytes=239600, pid=8608) ===
+| Elapsed s | Util Priv MB | Util WS MB | Util WS Priv MB | CPU % | GPU Ded MB | GPU Shr MB | Threads | Handles | Decoded | Dropped | Underruns | Med Drift ms | P95 Drift ms | Max Drift ms | Slope ms/s | Loops |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 4.02 | 16.14 | 2.64 | 0.0 | N/A | N/A | 5 | 252 | 0 | 0 | 0 | 0.0 | 0.0 | 0.0 | 0.000 | 1 |
+| 30 | 229.44 | 150.36 | 109.04 | 32.0 | 72.97 | 81.40 | 33 | 718 | 750 | 407 | 8 | 121.2 | 910.1 | 1005.7 | -7.765 | 6 |
+| 60 | 229.86 | 150.80 | 109.48 | 30.6 | 72.97 | 81.40 | 30 | 717 | 1650 | 1003 | 8 | 230.7 | 937.1 | 1010.3 | -3.670 | 12 |
+| 90 | 230.64 | 151.44 | 110.12 | 31.5 | 72.97 | 81.40 | 30 | 719 | 2550 | 1623 | 8 | 333.3 | 952.5 | 1014.9 | -1.036 | 18 |
+| 120 | 223.22 | 151.42 | 110.11 | 31.1 | 72.97 | 81.40 | 30 | 721 | 3450 | 2230 | 8 | 359.0 | 957.1 | 1014.9 | 0.229 | 24 |
+| 150 | 223.67 | 127.14 | 85.80 | 31.6 | 72.97 | 81.15 | 28 | 713 | 4350 | 2767 | 8 | 304.5 | 955.6 | 1037.3 | 1.880 | 30 |
+| 180 | 223.73 | 97.09 | 55.75 | 31.0 | 72.97 | 81.15 | 30 | 716 | 5250 | 3369 | 8 | 288.2 | 956.1 | 1037.3 | -0.255 | 36 |
+SOAK_SUMMARY res=1080p width=1920 height=1080 elapsed_s=180.1 start_priv_mb=4.02 end_priv_mb=223.73 peak_priv_mb=230.64 delta_priv_mb=+219.71 growth_mb_per_min=+73.18 start_ws_mb=16.14 end_ws_mb=97.09 peak_ws_mb=151.44 delta_ws_mb=+80.94 peak_ws_priv_mb=110.12 delta_ws_priv_mb=+53.11 peak_threads=33 peak_handles=721 peak_gpu_ded_mb=72.97 peak_gpu_shr_mb=81.40 decoded=5250 dropped=3369 underruns=8 loops=36 hw_decode=true p95_drift_ms=956.1 max_drift_ms=1037.3 errors=0
+SOAK_DONE start_pid=8608 end_pid=8608 loops=36
+SOAK_CLEAN_SHUTDOWN running=false
+

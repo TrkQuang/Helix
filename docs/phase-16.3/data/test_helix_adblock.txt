@@ -1,0 +1,53 @@
+﻿cargo :    Compiling helix-adblock v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-adblock)
+At line:12 char:1
++ cargo test --manifest-path crates/helix-adblock/Cargo.toml --offline  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling he...\helix-adblock):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.16s
+     Running unittests src\lib.rs 
+(crates\helix-adblock\target\debug\build\helix-adblock/247b7ea26b074427\out\helix_adblock-247b7ea26b074427.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\phase16_3_privacy.rs 
+(crates\helix-adblock\target\debug\build\helix-adblock/9df57a4dfe83dc7d\out\phase16_3_privacy-9df57a4dfe83dc7d.exe)
+
+running 3 tests
+test tracking_param_stripping_removes_trackers_without_breaking_real_params ... ok
+test https_only_upgrades_public_http_and_exempts_local_and_private_hosts ... ok
+test abpvn_toggle_and_custom_rules_compile_live_and_private_mode_skips_writes ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\shields_integration.rs 
+(crates\helix-adblock\target\debug\build\helix-adblock/38b0fae46d279f78\out\shields_integration-38b0fae46d279f78.exe)
+
+running 15 tests
+test test_allowlist_and_toggle ... ok
+test test_domain_blocking ... ok
+test test_stats_and_percentiles ... ok
+test test_malformed_rules_tolerated ... ok
+test test_resource_type_matching ... ok
+test test_third_party_blocking_and_first_party_allow ... ok
+test test_exception_rules_and_youtube_preservation ... ok
+test test_independent_toggles_and_cosmetic_sanitization ... ok
+test test_redirect_and_url_security_rules ... ok
+test test_atomic_update_and_rollback_on_corruption ... ok
+test test_background_update_honest_status_and_fetcher ... ok
+test test_concurrent_reads_during_live_engine_swap ... ok
+test test_phase16_3_cosmetic_and_localhost_and_concurrent_updates ... ok
+test test_filter_list_loading_and_validation ... ok
+test test_persistence_and_private_mode_zero_write ... ok
+   Doc-tests helix_adblock
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

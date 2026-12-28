@@ -98,7 +98,8 @@ impl SchemePolicy {
     }
 }
 
-/// Validates a redirect hop from `from` to `to`, blocking remote-to-`file://` transitions.
+/// Validates a redirect hop from `from` to `to`, blocking remote-to-`file://` transitions
+/// and `https://` to `http://` scheme downgrades.
 ///
 /// # Errors
 /// Returns [`NetworkError::SecurityBlocked`] or [`NetworkError::UnsupportedScheme`].
@@ -116,6 +117,11 @@ pub fn validate_redirect(
         return Err(NetworkError::SecurityBlocked(format!(
             "HTTP redirect to non-HTTP(S) scheme '{}' is blocked",
             to.scheme()
+        )));
+    }
+    if from.scheme() == "https" && to.scheme() == "http" {
+        return Err(NetworkError::SecurityBlocked(format!(
+            "HTTPS redirect downgrade from '{from}' to HTTP '{to}' is blocked"
         )));
     }
     policy.validate_url(to)
@@ -248,8 +254,12 @@ mod tests {
             .is_err());
 
         let http = HelixUrl::parse("http://example.com/a").unwrap();
+        let https = HelixUrl::parse("https://example.com/a").unwrap();
         let file = HelixUrl::parse("file:///C:/secret.txt").unwrap();
         assert!(validate_redirect(&http, &file, &policy).is_err());
+        assert!(validate_redirect(&https, &http, &policy).is_err());
+        assert!(validate_redirect(&http, &https, &policy).is_ok());
+        assert!(validate_redirect(&https, &https, &policy).is_ok());
         assert!(validate_subresource_url(&http, &file, &policy).is_err());
     }
 

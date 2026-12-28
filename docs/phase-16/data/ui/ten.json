@@ -1,0 +1,37 @@
+{
+  "case": "ten",
+  "private_mode": false,
+  "tab_count": 10,
+  "window_ms": 602.7,
+  "dpi": 120,
+  "private_B": 269406208,
+  "working_set_B": 138944512,
+  "sampled_s": 0.701,
+  "messages": 1,
+  "cpu_single_core_pct": 4.46,
+  "title": "Shortcuts \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 3.6,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "cbaaa6abb75f82f559c5d1331922d8df2387bae8fc3eeec9463a7604e3ee0615",
+  "viewport_sub_scanlines_sha256": "291befd8e72a101d741179db76c0583b760fb6a5286071493d0dfdb955ed3a64",
+  "tabs_at_exit": [
+    "tab-1",
+    "tab-2",
+    "tab-3",
+    "tab-4",
+    "tab-5",
+    "tab-6",
+    "tab-7",
+    "tab-8",
+    "tab-9",
+    "tab-10"
+  ],
+  "checks": {
+    "tab_count": true
+  },
+  "exe_sha256": "e0339832c6976bb1dff45c1895d103984555f0c79a69d68ce70bd567df1f7a78"
+}

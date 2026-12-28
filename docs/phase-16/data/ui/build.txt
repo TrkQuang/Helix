@@ -1,0 +1,81 @@
+﻿cargo build --locked --release --features servo-engine --bin helix-servo
+CARGO_BUILD_JOBS=2
+RUSTUP_TOOLCHAIN=1.99.1-x86_64-pc-windows-msvc
+LIBCLANG_PATH=C:\Program Files\LLVM\bin
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+binary: rustc
+commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67
+commit-date: 2026-10-13
+host: x86_64-pc-windows-msvc
+release: 1.99.1
+LLVM version: 23.1.1
+warning: `servo-net` (lib) generated 7 warnings (run `cargo fix --lib -p servo-net` to apply 4 suggestions)
+    Finished `release` profile [optimized] target(s) in 9m 20s
+ui-baseline.exe 118417408 B SHA256=850C6E39B87D8B2E14C5A622BA89D39AB6071F60D769951F234C99078E4DF62A
+helix-servo.exe 119005696 B SHA256=E0339832C6976BB1DFF45C1895D103984555F0C79A69D68CE70BD567DF1F7A78
+media_benchmark.exe 700416 B SHA256=8935C24376775236417FFE1BCBB013351EA3F0F6833AA30E84DE244EA41D944A
+Microsoft (R) COFF/PE Dumper Version 14.44.35230.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file target\release\helix-servo.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    kernel32.dll
+    ntdll.dll
+    oleaut32.dll
+    bcryptprimitives.dll
+    api-ms-win-core-synch-l1-2-0.dll
+    advapi32.dll
+    mfplat.dll
+    bcrypt.dll
+    ole32.dll
+    combase.dll
+    dxgi.dll
+    d3d11.dll
+    mfreadwrite.dll
+    propsys.dll
+    psapi.dll
+    crypt32.dll
+    api-ms-win-core-winrt-error-l1-1-0.dll
+    userenv.dll
+    gdi32.dll
+    user32.dll
+    ws2_32.dll
+    shell32.dll
+    KERNEL32.dll
+    USER32.dll
+    GDI32.dll
+    ADVAPI32.dll
+    OPENGL32.dll
+    uxtheme.dll
+    imm32.dll
+    dwmapi.dll
+    dbghelp.dll
+    MSVCP140.dll
+    VCRUNTIME140.dll
+    VCRUNTIME140_1.dll
+    api-ms-win-crt-string-l1-1-0.dll
+    api-ms-win-crt-math-l1-1-0.dll
+    api-ms-win-crt-runtime-l1-1-0.dll
+    api-ms-win-crt-heap-l1-1-0.dll
+    api-ms-win-crt-utility-l1-1-0.dll
+    api-ms-win-crt-time-l1-1-0.dll
+    api-ms-win-crt-stdio-l1-1-0.dll
+    api-ms-win-crt-convert-l1-1-0.dll
+    api-ms-win-crt-environment-l1-1-0.dll
+    api-ms-win-crt-filesystem-l1-1-0.dll
+    api-ms-win-crt-locale-l1-1-0.dll
+
+  Summary
+
+       38000 .data
+      301000 .pdata
+     19DB000 .rdata
+       5F000 .reloc
+      C49000 .rodata
+        8000 .rsrc
+     47C8000 .text

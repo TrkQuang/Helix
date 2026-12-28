@@ -1,3 +1,5 @@
+[workspace]
+
 [package]
 name = "helix-media"
 description = "Isolated Windows Media Foundation (WMF), D3D11/DXVA, and WASAPI multimedia engine with authenticated out-of-process Named Pipe IPC for Helix Browser (Phase 14.0)."

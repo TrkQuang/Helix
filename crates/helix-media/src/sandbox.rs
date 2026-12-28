@@ -225,6 +225,46 @@ impl Drop for SandboxedMediaChild {
     }
 }
 
+/// Quotes a single Windows command-line argument following `CommandLineToArgvW` rules.
+fn quote_win32_arg(arg: &str) -> String {
+    if !arg.is_empty()
+        && !arg
+            .bytes()
+            .any(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\x0B' | b'"'))
+    {
+        return arg.to_owned();
+    }
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut backslashes = 0_usize;
+    for ch in arg.chars() {
+        match ch {
+            '\\' => {
+                backslashes += 1;
+            }
+            '"' => {
+                for _ in 0..(backslashes * 2 + 1) {
+                    out.push('\\');
+                }
+                out.push('"');
+                backslashes = 0;
+            }
+            other => {
+                for _ in 0..backslashes {
+                    out.push('\\');
+                }
+                backslashes = 0;
+                out.push(other);
+            }
+        }
+    }
+    for _ in 0..(backslashes * 2) {
+        out.push('\\');
+    }
+    out.push('"');
+    out
+}
+
 /// Khởi chạy `exe_path --media-process <pipe> <token_hex>` trong **Restricted Token + Low IL
 /// (`S-1-16-4096`) + `WindowsJobObject`**, kèm kiểm chứng kernel **fail-closed**.
 ///
@@ -239,10 +279,10 @@ pub fn spawn_sandboxed_media_process(
     let env_block = build_minimal_env_block();
     let exe_w = to_wide_nul(exe_path.as_os_str());
     let cmd_str = format!(
-        "\"{}\" --media-process \"{}\" \"{}\"",
-        exe_path.display(),
-        pipe_name,
-        token_hex
+        "{} --media-process {} {}",
+        quote_win32_arg(&exe_path.to_string_lossy()),
+        quote_win32_arg(pipe_name),
+        quote_win32_arg(token_hex),
     );
     let mut cmd_w = to_wide_nul(OsStr::new(&cmd_str));
 
@@ -270,6 +310,9 @@ pub fn spawn_sandboxed_media_process(
             None,
             None,
             false, // bInheritHandles = FALSE (ngăn rò rỉ handle của Browser Process)
+            // Note: do NOT pass CREATE_NO_WINDOW here; with Restricted Low-IL token + Job UI limits
+            // on console-subsystem debug binaries it causes STATUS_DLL_INIT_FAILED (0xC0000142).
+            // Release helix-servo.exe uses `windows_subsystem = "windows"` so no console window opens.
             CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
             Some(env_block.as_ptr().cast::<c_void>()),
             PCWSTR::null(),
@@ -434,10 +477,8 @@ pub fn query_current_logon_sid_string() -> Result<String, MediaError> {
     let mut cur_token = HANDLE::default();
     // SAFETY: Mở token của chính tiến trình hiện tại với quyền chỉ đọc `TOKEN_QUERY`.
     #[allow(unsafe_code)]
-    unsafe {
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut cur_token)
-    }
-    .map_err(|e| MediaError::Process(format!("OpenProcessToken(TOKEN_QUERY) failed: {e}")))?;
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut cur_token) }
+        .map_err(|e| MediaError::Process(format!("OpenProcessToken(TOKEN_QUERY) failed: {e}")))?;
     // SAFETY: `cur_token` hợp lệ, đóng đúng 1 lần qua `OwnedHandle`.
     #[allow(unsafe_code)]
     let cur_owned = unsafe { OwnedHandle::from_raw_handle(cur_token.0) };

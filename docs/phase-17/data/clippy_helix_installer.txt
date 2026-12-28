@@ -1,0 +1,3 @@
+    Checking helix-sandbox v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-sandbox)
+    Checking helix-installer v0.17.0 (C:\GiaThuanFile\Helix\helix\crates\helix-installer)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.26s

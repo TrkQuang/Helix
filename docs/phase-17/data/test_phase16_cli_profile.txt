@@ -1,0 +1,19 @@
+   Compiling helix-servo-shell v0.1.0 (C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell)
+    Finished `release` profile [optimized] target(s) in 1m 48s
+     Running tests\phase16_cli_profile.rs (helix\crates\helix-servo-shell\target\release\build\helix-servo-shell/658aafe82a7b18cb\out\phase16_cli_profile-658aafe82a7b18cb.exe)
+
+running 11 tests
+test cli_help_and_version_text_cover_phase16_flags ... ok
+test cli_parses_user_data_dir_and_rejects_missing_or_empty ... ok
+test cli_parses_new_window_and_new_tab_variants ... ok
+test cli_preserves_existing_flags_and_rejects_invalid_inputs ... ok
+test default_and_resolve_profile_dir_contract ... ok
+test runtime_ux_tabs_zoom_find_bookmarks_downloads_and_omnibox ... ok
+test private_mode_performs_zero_disk_writes_and_skips_dir_creation ... ok
+test tab_registry_bounds_destroyed_tombstones ... ok
+test session_restore_and_new_window_or_new_tab_precedence ... ok
+test user_data_dir_profiles_are_strictly_isolated ... ok
+test subprocess_cli_help_version_invalid_and_no_bottles_leak ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.50s
+

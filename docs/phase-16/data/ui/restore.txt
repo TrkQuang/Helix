@@ -1,0 +1,20 @@
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+UI_PRESENT kind=resize elapsed_us=12145
+[2026-12-26T15:19:03Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:19:03Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:19:03Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:19:03Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:19:03Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+UI_PRESENT kind=menu elapsed_us=7639
+[2026-12-26T15:19:05Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+GUI_SCREENSHOT_META={"backend":"gpu-wgl-d3d11","width":1400,"height":850,"path":"C:/Users/shuut/AppData/Local/Temp/helix-ui-cquh7jbe/restore.png"}
+Closed Helix Servo shell: tabs=5 webviews=5 contexts=1 frames=18 init_ms=669.44 elapsed_ms=3492.92 private_B=281219072 ws_B=148713472
+  tab-1 status=complete url=http://127.0.0.1:63513/0 title="Field notes" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://127.0.0.1:63513/1 title="Architecture" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:63513/2 title="Tools for teams" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://127.0.0.1:63513/3 title="Lab journal" hist=1 back=false fwd=false
+  tab-6 status=complete url=http://127.0.0.1:63513/4 title="A quieter workspace" hist=1 back=false fwd=false
+screenshot=C:\Users\shuut\AppData\Local\Temp\helix-ui-cquh7jbe\restore.png
+SHIELDS_STATS={"evaluated_requests":6,"blocked_requests":0,"cosmetic_injections":6,"active_rule_count":112,"engine_load_ms":0,"median_match_us":6.00,"p95_match_us":91.20,"blocked_by_type":{},"blocked_by_site":{}}

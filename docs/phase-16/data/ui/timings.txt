@@ -1,0 +1,78 @@
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+RENDER_BACKEND=gpu-wgl-d3d11 adapter="NVIDIA GeForce RTX 3050 Laptop GPU" luid=0xfee3 interop=true
+WEBRENDER_MEDIA_HANDLER=helix-gpu-wgl-d3d11
+UI_PRESENT kind=resize elapsed_us=12705
+[2026-12-26T15:35:17Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:35:17Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:35:17Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:35:17Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+[2026-12-26T15:35:17Z WARN  script::event_loop::timers] Resuming an already resumed timer.
+UI_PRESENT kind=switch elapsed_us=9949
+UI_PRESENT kind=switch elapsed_us=3269
+UI_PRESENT kind=switch elapsed_us=22865
+UI_PRESENT kind=switch elapsed_us=4794
+UI_PRESENT kind=switch elapsed_us=14613
+UI_PRESENT kind=switch elapsed_us=5834
+UI_PRESENT kind=switch elapsed_us=11153
+UI_PRESENT kind=switch elapsed_us=9660
+UI_PRESENT kind=switch elapsed_us=16603
+UI_PRESENT kind=switch elapsed_us=10929
+UI_PRESENT kind=switch elapsed_us=12735
+UI_PRESENT kind=switch elapsed_us=10460
+UI_PRESENT kind=switch elapsed_us=10886
+UI_PRESENT kind=switch elapsed_us=6180
+UI_PRESENT kind=switch elapsed_us=10935
+UI_PRESENT kind=switch elapsed_us=5517
+UI_PRESENT kind=switch elapsed_us=11471
+UI_PRESENT kind=switch elapsed_us=9627
+UI_PRESENT kind=switch elapsed_us=2493
+UI_PRESENT kind=switch elapsed_us=5703
+UI_PRESENT kind=menu elapsed_us=6292
+UI_PRESENT kind=menu elapsed_us=3784
+UI_PRESENT kind=menu elapsed_us=4361
+UI_PRESENT kind=menu elapsed_us=5701
+UI_PRESENT kind=menu elapsed_us=5063
+UI_PRESENT kind=menu elapsed_us=5624
+UI_PRESENT kind=menu elapsed_us=4543
+UI_PRESENT kind=menu elapsed_us=6813
+UI_PRESENT kind=menu elapsed_us=6809
+UI_PRESENT kind=menu elapsed_us=7167
+UI_PRESENT kind=address elapsed_us=4663
+UI_PRESENT kind=address elapsed_us=4862
+UI_PRESENT kind=address elapsed_us=2505
+UI_PRESENT kind=address elapsed_us=4295
+UI_PRESENT kind=address elapsed_us=4168
+UI_PRESENT kind=address elapsed_us=5140
+UI_PRESENT kind=address elapsed_us=3429
+UI_PRESENT kind=address elapsed_us=8584
+UI_PRESENT kind=address elapsed_us=3847
+UI_PRESENT kind=address elapsed_us=4081
+UI_PRESENT kind=address elapsed_us=1725
+UI_PRESENT kind=address elapsed_us=2146
+UI_PRESENT kind=address elapsed_us=1349
+UI_PRESENT kind=address elapsed_us=2527
+UI_PRESENT kind=address elapsed_us=2993
+UI_PRESENT kind=address elapsed_us=1778
+UI_PRESENT kind=address elapsed_us=1423
+UI_PRESENT kind=address elapsed_us=1627
+UI_PRESENT kind=address elapsed_us=2170
+UI_PRESENT kind=address elapsed_us=2152
+UI_PRESENT kind=resize elapsed_us=12401
+UI_PRESENT kind=resize elapsed_us=11211
+UI_PRESENT kind=resize elapsed_us=8217
+UI_PRESENT kind=resize elapsed_us=9260
+UI_PRESENT kind=resize elapsed_us=10705
+UI_PRESENT kind=resize elapsed_us=12527
+UI_PRESENT kind=resize elapsed_us=9301
+UI_PRESENT kind=resize elapsed_us=13777
+UI_PRESENT kind=resize elapsed_us=10821
+UI_PRESENT kind=resize elapsed_us=10994
+GUI_SCREENSHOT_META={"backend":"gpu-wgl-d3d11","width":1400,"height":850,"path":"C:/Users/shuut/AppData/Local/Temp/helix-ui-6ad_ve9a/timings.png"}
+Closed Helix Servo shell: tabs=5 webviews=5 contexts=1 frames=254 init_ms=985.14 elapsed_ms=20014.74 private_B=307990528 ws_B=159907840
+  tab-1 status=complete url=http://127.0.0.1:64644/0 title="Field notes" hist=1 back=false fwd=false
+  tab-2 status=complete url=http://127.0.0.1:64644/1 title="Architecture" hist=1 back=false fwd=false
+  tab-3 status=complete url=http://127.0.0.1:64644/2 title="Tools for teams" hist=1 back=false fwd=false
+  tab-4 status=complete url=http://127.0.0.1:64644/3 title="Lab journal" hist=1 back=false fwd=false
+  tab-5 status=complete url=http://127.0.0.1:64644/4 title="A quieter workspace" hist=1 back=false fwd=false
+screenshot=C:\Users\shuut\AppData\Local\Temp\helix-ui-6ad_ve9a\timings.png
+SHIELDS_STATS={"evaluated_requests":5,"blocked_requests":0,"cosmetic_injections":5,"active_rule_count":112,"engine_load_ms":0,"median_match_us":4.00,"p95_match_us":79.20,"blocked_by_type":{},"blocked_by_site":{}}

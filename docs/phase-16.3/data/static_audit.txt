@@ -1,0 +1,34 @@
+STATIC_AUDIT_DATE=2026-12-28T00:50:21.2206798+07:00
+FILES_SCANNED=39
+UNSAFE_HITS=0
+TRANSMUTE_HITS=0
+PROD_UNWRAP_HITS=29
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:132: cur.parent().unwrap().join("helix-servo.exe")
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:725: st.push(&bytes).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:727: let dec = WmfNv12GpuDecoder::open(&st, &prod, MediaLimits::default()).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:737: .unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:739: ImportedSharedTexture::open(&cons, surf.as_handle(), surf.metadata()).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:746: imp.acquire_sync(1, 500).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:747: imp.release_sync(0).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:758: st2.push(&bytes).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:760: let dec2 = WmfNv12GpuDecoder::open(&st2, &prod, MediaLimits::default()).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:773: imp.acquire_sync(1, 500).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:774: imp.release_sync(0).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:792: st3.push(&bytes).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:794: let dec3 = WmfNv12GpuDecoder::open(&st3, &prod, MediaLimits::default()).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:795: let converter = D3d11Nv12Converter::new(&cons, w, h).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:805: .unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:814: imp.acquire_sync(1, 500).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:816: dst_bgra.acquire_sync(0, 500).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:819: dst_bgra.release_sync(0).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:827: .unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:832: .unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:834: imp.release_sync(0).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:865: .unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:868: .unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:873: bgra_surf.acquire_sync(0, 500).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:875: bgra_surf.release_sync(1).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:876: imp.acquire_sync(1, 500).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:877: imp.release_sync(0).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:910: st.push(bytes).unwrap();
+C:\GiaThuanFile\Helix\helix\crates\helix-servo-shell\src\bin\media_benchmark.rs:912: let mut dec = WmfSourceDecoder::open(&st, MediaLimits::default(), try_hw).unwrap();

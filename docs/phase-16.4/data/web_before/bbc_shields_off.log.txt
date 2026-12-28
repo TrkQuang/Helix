@@ -1,0 +1,17 @@
+=== STDOUT ===
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+PROBE_JSON={"url":"https://www.bbc.com/","title":"Error loading page","ready":"complete","textLen":57,"elems":5,"svgs":0,"uses":0,"imgs":0,"imgsLoaded":0,"imgsBroken":0,"vids":0,"ytd":0,"scrollHeight":726,"scrollWidth":1280,"innerHeight":718,"innerWidth":1280,"overflowX":false,"sw":false,"wa":false,"caches":false,"mse":false,"lang":"en-US"}
+SCREENSHOT_META={"source":"servo_take_screenshot","capture_ms":15,"width":1280,"height":718,"navigation_generation":1,"frame_state":"presented"}
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=1032.60 elapsed_ms=9070.18 private_B=210526208 ws_B=124190720
+  tab-1 status=complete url=https://www.bbc.com/ title="Error loading page" hist=1 back=false fwd=false
+screenshot=C:\GiaThuanFile\Helix\helix\docs\phase-16.4\screenshots\before\bbc_shields_off.png
+metrics_json=C:\GiaThuanFile\Helix\helix\docs\phase-16.4\data\web_before\bbc_shields_off.metrics.json
+SHIELDS_STATS={"evaluated_requests":1,"blocked_requests":0,"cosmetic_injections":0,"active_rule_count":0,"engine_load_ms":0,"median_match_us":14.30,"p95_match_us":14.30,"blocked_by_type":{},"blocked_by_site":{}}
+
+=== STDERR ===
+[TRACE +83ms] tab-1 req GET https://www.bbc.com/
+[TRACE +1144ms] tab-1 url=https://www.bbc.com/
+[TRACE +1144ms] tab-1 status=head_parsed
+[TRACE +135ms] tab-1 req GET https://www.bbc.com/favicon.ico
+[TRACE +1162ms] tab-1 status=complete
+

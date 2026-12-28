@@ -1,0 +1,28 @@
+{
+  "case": "https",
+  "private_mode": false,
+  "tab_count": 1,
+  "window_ms": 624.5,
+  "dpi": 120,
+  "private_B": 286846976,
+  "working_set_B": 142897152,
+  "sampled_s": 0.701,
+  "messages": 1,
+  "cpu_single_core_pct": 6.69,
+  "title": "Example Domain \u2014 Helix",
+  "exit": 0,
+  "elapsed_s": 7.31,
+  "png": [
+    1400,
+    850
+  ],
+  "sha256": "0688359eb3623073326b773a4cba3ba5b00afc42f5f2e064f1f2cbfce9111697",
+  "viewport_sub_scanlines_sha256": "14947daf07e0847c4154e9ef492d7824a4208ccbdcc67328e7bd7e3e113f3197",
+  "tabs_at_exit": [
+    "tab-1"
+  ],
+  "checks": {
+    "title": true
+  },
+  "exe_sha256": "e0339832c6976bb1dff45c1895d103984555f0c79a69d68ce70bd567df1f7a78"
+}

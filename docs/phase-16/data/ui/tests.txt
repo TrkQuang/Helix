@@ -1,0 +1,149 @@
+﻿cargo fmt --check (exit 0)
+rustfmt --edition 2021 --check src/window_ui.rs (exit 0)
+cargo test --locked --features servo-engine --no-fail-fast --lib --test phase16_native_ui --test phase15_browser_runtime --test phase16_shields_ui --test phase16_cli_profile --test phase16_shields_integration --test phase16_web_compat --test phase16_media_mse --test phase16_memory_perf --test phase16_security_regression -- --test-threads=1 (exit 0)
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11m 54s
+     Running unittests src\lib.rs (target\debug\deps\helix_servo_shell-9e25f0075e15a5ad.exe)
+
+running 24 tests
+test chrome::design::tests::chrome_foreground_contrast ... ok
+test chrome::design::tests::icon_masks_have_coverage ... ok
+test chrome::design::tests::labels_are_clipped_and_proportional_at_monitor_scales ... ok
+test chrome::design::tests::windows_ui_font_order_and_advances ... ok
+test chrome::nav::tests::editing_moves_by_utf8_boundaries_and_replaces_the_selection ... ok
+test chrome::nav::tests::no_completion_for_dangerous_schemes_or_cancelled_edits ... ok
+test chrome::nav::tests::real_local_results_are_debounced_deduplicated_and_navigable ... ok
+test chrome::nav::tests::toolbar_and_popup_are_bounded_across_window_sizes ... ok
+test chrome::shields::tests::shields_hit_targets_are_ordered_and_contained_when_compact ... ok
+test chrome::strip::tests::active_tab_stays_visible_through_overflow_and_rapid_switches ... ok
+test chrome::tests::embedded_helix_icons_decode ... ok
+test chrome::tests::ntp_renders_helix_hero_logo ... ok
+test input::tests::address_bar_captures_typing_and_content_receives_when_focused ... ok
+test input::tests::pointer_translates_content_coords_and_shields_chrome_regions ... ok
+test input::tests::shortcuts_never_leak_to_web_content ... ok
+test memory_profiler::tests::sample_tree_reads_self_process_without_unsafe ... ok
+test memory_profiler::tests::series_summary_computes_median_and_p95 ... ok
+test metrics::tests::json_serialization_escapes_titles_and_reports_nulls_honestly ... ok
+test security::tests::allows_http_https_about_blank_and_newtab ... ok
+test security::tests::blocks_dangerous_and_disallowed_schemes ... ok
+test tabs::tests::independent_history_tracking_per_tab ... ok
+test tabs::tests::manages_1_2_5_10_tabs_independently ... ok
+test tabs::tests::pin_drag_restore_and_close_do_not_change_tab_identity ... ok
+test tabs::tests::suppresses_stale_events_after_close_and_handles_close_all ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests\phase15_browser_runtime.rs (target\debug\deps\phase15_browser_runtime-bdd65db6b282a5e5.exe)
+
+running 13 tests
+test atomic_write_replaces_existing_file_cleanly ... ok
+test bookmarks_store_toggle_dedup_and_atomic_persistence ... ok
+test browser_settings_clamps_zoom_and_builds_search_urls ... ok
+test chrome_bookmark_zoom_find_and_omnibox_routing ... ok
+test downloads_store_tracks_lifecycle_warning_and_bounds ... ok
+test history_store_enforces_1000_bound_and_searches_newest_first ... ok
+test keyboard_shortcuts_complete_matrix_never_leaks ... ok
+test private_mode_writes_zero_files_or_directories ... ok
+test session_snapshot_excludes_private_tabs_and_remaps_active_index ... ok
+test tab_registry_closed_stack_is_bounded_and_skips_newtab ... ok
+test tab_registry_crash_and_recovery_syncs_chrome_flags ... ok
+test tab_registry_duplicate_reorder_restore_and_private_exclusion ... ok
+test tsv_escaping_round_trips_control_chars_and_unicode ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\phase16_cli_profile.rs (target\debug\deps\phase16_cli_profile-1b84b5ad3d3d952d.exe)
+
+running 11 tests
+test cli_help_and_version_text_cover_phase16_flags ... ok
+test cli_parses_new_window_and_new_tab_variants ... ok
+test cli_parses_user_data_dir_and_rejects_missing_or_empty ... ok
+test cli_preserves_existing_flags_and_rejects_invalid_inputs ... ok
+test default_and_resolve_profile_dir_contract ... ok
+test private_mode_performs_zero_disk_writes_and_skips_dir_creation ... ok
+test runtime_ux_tabs_zoom_find_bookmarks_downloads_and_omnibox ... ok
+test session_restore_and_new_window_or_new_tab_precedence ... ok
+test subprocess_cli_help_version_invalid_and_no_bottles_leak ... ok
+test tab_registry_bounds_destroyed_tombstones ... ok
+test user_data_dir_profiles_are_strictly_isolated ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.91s
+
+     Running tests\phase16_media_mse.rs (target\debug\deps\phase16_media_mse-59269beb69078d05.exe)
+
+running 4 tests
+test honest_codec_and_mse_eme_drm_matrix ... ok
+test malformed_input_fails_gracefully_and_recovers ... ok
+test multi_video_concurrent_pause_resume_seek_and_cleanup ... ok
+test real_mp4_480p_720p_1080p_and_wav_decode ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.21s
+
+     Running tests\phase16_memory_perf.rs (target\debug\deps\phase16_memory_perf-c29a95f0be02190d.exe)
+
+running 5 tests
+test bounded_sample_log_evicts_oldest_and_computes_peak_and_growth_slope ... ok
+test churn_scenario_label_and_gpu_formatter_are_accurate ... ok
+test memory_attribution_sums_across_all_five_roles_and_recompute_matches ... ok
+test private_bytes_and_working_set_reported_separately_in_markdown_json_csv ... ok
+test soak_series_stats_handles_empty_single_flat_reclaim_and_unqueried_gpu ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\phase16_native_ui.rs (target\debug\deps\phase16_native_ui-e78031ba456aa133.exe)
+
+running 8 tests
+test changing_theme_survives_reopening_the_same_profile ... ok
+test ctrl_k_and_ctrl_l_route_to_the_editor_and_escape_restores_the_url ... ok
+test dpi_and_theme_change_chrome_pixels_without_painting_into_web_content ... ok
+test invalid_and_legacy_settings_fall_back_without_resetting_valid_fields ... ok
+test live_load_state_changes_the_reload_action_and_crash_indicator ... ok
+test overflow_close_and_restore_use_registry_indices_after_reorder ... ok
+test private_theme_changes_neither_import_nor_overwrite_normal_preferences ... ok
+test toolbar_hits_stay_distinct_for_large_counts_zoom_and_compact_windows ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+
+     Running tests\phase16_security_regression.rs (target\debug\deps\phase16_security_regression-1afb123104db66a6.exe)
+
+running 8 tests
+test download_sanitization_blocks_ads_reserved_names_traversal_and_spoofing ... ok
+test file_url_blocks_unc_shares_device_paths_nul_and_traversal ... ok
+test scheme_gate_blocks_dangerous_obfuscated_and_data_schemes ... ok
+test tab_crash_recovery_and_bounded_tracking_invariants ... ok
+test win_phase16_security::appcontainer_profile_and_host_token_invariants ... ok
+test win_phase16_security::media_utility_sandbox_enforces_low_il_job_and_isolation_probes ... ok
+test win_phase16_security::rejects_invalid_sddl_sids_and_unauthorized_pipe_clients ... ok
+test win_phase16_security::rejects_malformed_and_oversized_ipc_frames_and_payloads ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+     Running tests\phase16_shields_integration.rs (target\debug\deps\phase16_shields_integration-6c1a127b50d2abfd.exe)
+
+running 4 tests
+test live_shields::live_servo_shields_end_to_end ... ok
+test shields_cli_defaults_and_help_text ... ok
+test shields_cli_parses_disable_and_repeatable_lists_and_allow ... ok
+test shields_cli_rejects_empty_or_missing_values ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.48s
+
+     Running tests\phase16_shields_ui.rs (target\debug\deps\phase16_shields_ui-a1f3e632d7ca7c0f.exe)
+
+running 6 tests
+test alt_s_routes_to_shields_panel_shortcut ... ok
+test rasterize_shields_panel_narrow_desktop_and_closed_without_panics ... ok
+test shield_button_hit_test_and_panel_toggle ... ok
+test shield_button_reflects_active_vs_allowlisted_color ... ok
+test shields_panel_controls_emit_expected_actions ... ok
+test tab_registry_tracks_and_resets_blocked_counts_safely ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests\phase16_web_compat.rs (target\debug\deps\phase16_web_compat-1fb5d284bd198bf2.exe)
+
+running 1 test
+test phase16_web_compat::phase16_web_compat_and_bottles_isolation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.54s
+

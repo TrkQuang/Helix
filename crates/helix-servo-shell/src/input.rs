@@ -51,6 +51,10 @@ pub enum BrowserShortcut {
     FindInPage,
     /// Toggle fullscreen window mode (`F11`).
     ToggleFullscreen,
+    /// Toggle native Helix Shields panel (`Alt+S`).
+    ToggleShieldsPanel,
+    /// Toggle docked Developer Tools drawer (`F12` or `Ctrl+Shift+I`).
+    ToggleDevTools,
 }
 
 /// Routing destination for a pointer event inside the browser window.
@@ -94,7 +98,9 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
             KeyCode::Character(c) if c.eq_ignore_ascii_case("d") && !mods.shift => {
                 return Some(BrowserShortcut::ToggleBookmark);
             }
-            KeyCode::Character(c) if c.eq_ignore_ascii_case("l") && !mods.shift => {
+            KeyCode::Character(c)
+                if (c.eq_ignore_ascii_case("l") || c.eq_ignore_ascii_case("k")) && !mods.shift =>
+            {
                 return Some(BrowserShortcut::FocusAddressBar);
             }
             KeyCode::Character(c) if c.eq_ignore_ascii_case("r") && !mods.shift => {
@@ -105,6 +111,9 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
             }
             KeyCode::Character(c) if c.eq_ignore_ascii_case("b") && mods.shift => {
                 return Some(BrowserShortcut::ToggleBookmarksBar);
+            }
+            KeyCode::Character(c) if c.eq_ignore_ascii_case("i") && mods.shift => {
+                return Some(BrowserShortcut::ToggleDevTools);
             }
             KeyCode::Character(c) if c == "+" || c == "=" => {
                 return Some(BrowserShortcut::ZoomIn);
@@ -136,6 +145,9 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
             KeyCode::Character(c) if c.eq_ignore_ascii_case("d") => {
                 return Some(BrowserShortcut::FocusAddressBar);
             }
+            KeyCode::Character(c) if c.eq_ignore_ascii_case("s") => {
+                return Some(BrowserShortcut::ToggleShieldsPanel);
+            }
             KeyCode::ArrowLeft => return Some(BrowserShortcut::Back),
             KeyCode::ArrowRight => return Some(BrowserShortcut::Forward),
             _ => {}
@@ -145,6 +157,7 @@ pub fn match_browser_shortcut(key: &KeyCode, mods: Modifiers) -> Option<BrowserS
         match key {
             KeyCode::F5 => return Some(BrowserShortcut::Reload),
             KeyCode::F11 => return Some(BrowserShortcut::ToggleFullscreen),
+            KeyCode::F12 => return Some(BrowserShortcut::ToggleDevTools),
             KeyCode::Escape => return Some(BrowserShortcut::Escape),
             _ => {}
         }
@@ -162,7 +175,7 @@ pub fn route_pointer(
     overlay: ActiveOverlay,
     is_internal_page: bool,
 ) -> PointerRoute {
-    if overlay != ActiveOverlay::None || is_internal_page {
+    if !matches!(overlay, ActiveOverlay::None | ActiveOverlay::FindInPage) || is_internal_page {
         return PointerRoute::Chrome;
     }
     if y < f64::from(chrome_phys_h) {
@@ -256,6 +269,17 @@ mod tests {
                 false,
             ),
             KeyRoute::Shortcut(BrowserShortcut::Reload)
+        );
+        assert_eq!(
+            route_key_down(
+                &KeyCode::Character(String::from("s")),
+                alt,
+                FocusTarget::WebContent,
+                false,
+                false,
+                false,
+            ),
+            KeyRoute::Shortcut(BrowserShortcut::ToggleShieldsPanel)
         );
     }
 

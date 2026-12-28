@@ -1,0 +1,55 @@
+=== STDOUT ===
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+PROBE_JSON={"url":"https://www.youtube.com/results?search_query=danny+go!","title":"","ready":"loading","textLen":0,"elems":106,"svgs":3,"uses":0,"imgs":0,"imgsLoaded":0,"vids":0,"ytd":0,"scrollHeight":718,"innerHeight":718,"sw":false,"wa":true,"caches":false,"mse":false}
+
+=== STDERR ===
+[TRACE +1036ms] tab-1 req GET https://www.youtube.com/results?search_query=danny+go!
+[TRACE +10403ms] tab-1 url=https://www.youtube.com/results?search_query=danny+go!
+[TRACE +1999ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/img/favicon.ico
+[TRACE +2015ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/img/favicon_32x32.png
+[TRACE +2016ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/img/favicon_48x48.png
+[TRACE +2017ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/img/favicon_96x96.png
+[TRACE +2017ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/img/favicon_144x144.png
+[TRACE +2017ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/webcomponents-sd.vflset/webcomponents-sd.js
+[TRACE +2017ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/web-animations-next-lite.min.vflset/web-animations-next-lite.min.js
+[TRACE +2035ms] tab-1 req GET https://i.ytimg.com/generate_204
+[TRACE +2055ms] tab-1 req GET https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAACAAAAABEBq/d=1/exm=base/ed=1/br=1/rs=AGKMywFIbVaDG3Na4cdfuOm9daap5WGhMA/m=late,app
+[TRACE +2057ms] tab-1 req GET https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAACAAAAABEBq/d=1/br=1/rs=AGKMywFIbVaDG3Na4cdfuOm9daap5WGhMA/m=base
+[TRACE +2059ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/web-animations-next-lite.min.vflset/web-animations-next-lite.min.js
+[TRACE +2152ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/scheduler.vflset/scheduler.js
+[TRACE +2161ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/www-i18n-constants-en_US.vflset/www-i18n-constants.js
+[TRACE +2166ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/spf.vflset/spf.js
+[TRACE +2166ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/network.vflset/network.js
+[TRACE +2178ms] tab-1 req GET https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&family=YouTube+Marquee:opsz,wdth,wght@9..72,25..125,300..800&display=swap
+[TRACE +2232ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-onepick.css
+[TRACE +2241ms] tab-1 req GET https://www.youtube.com/s/_/ytmainappweb/_/ss/k=ytmainappweb.base_module_set.QxmnAvSzbSY.L.F4.O/am=AAAAAACAAAYABGB_/d=0/br=1/rs=AGKMywHA1OIZUBNXKhi2HRCynXO5vwGurQ
+[TRACE +2270ms] tab-1 req GET https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAACAAAAABEBq/d=1/br=1/rs=AGKMywFIbVaDG3Na4cdfuOm9daap5WGhMA/m=base
+[TRACE +2271ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-main-desktop-watch-page-skeleton.css
+[TRACE +2608ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/webcomponents-sd.vflset/webcomponents-sd.js
+[TRACE +11333ms] tab-1 status=head_parsed
+[TRACE +3022ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/scheduler.vflset/scheduler.js
+[TRACE +3126ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/www-i18n-constants-en_US.vflset/www-i18n-constants.js
+[TRACE +3168ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/spf.vflset/spf.js
+[TRACE +3331ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/jsbin/network.vflset/network.js
+[TRACE +3426ms] tab-1 req GET https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&family=YouTube+Marquee:opsz,wdth,wght@9..72,25..125,300..800&display=swap
+[TRACE +3522ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-onepick.css
+[TRACE +3525ms] tab-1 req GET https://www.youtube.com/s/_/ytmainappweb/_/ss/k=ytmainappweb.base_module_set.QxmnAvSzbSY.L.F4.O/am=AAAAAACAAAYABGB_/d=0/br=1/rs=AGKMywHA1OIZUBNXKhi2HRCynXO5vwGurQ
+[TRACE +23738ms] tab-1 req GET https://fonts.gstatic.com/s/youtubemarquee/v6/4C_uLib5EqLYrvNwmhJbK1iC8opN7itBEFVS6gWY.woff2
+[TRACE +23747ms] tab-1 req GET https://fonts.gstatic.com/s/youtubemarquee/v6/4C_uLib5EqLYrvNwmhJbK1iC8opN4StBEFVS6gWY3p0.woff2
+[TRACE +23747ms] tab-1 req GET https://fonts.gstatic.com/s/youtubemarquee/v6/4C_uLib5EqLYrvNwmhJbK1iC8opN4CtBEFVS6gWY3p0.woff2
+[TRACE +23748ms] tab-1 req GET https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3yUBA.woff2
+[TRACE +23750ms] tab-1 req GET https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3KUBGEe.woff2
+[TRACE +23751ms] tab-1 req GET https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMaxKUBGEe.woff2
+[TRACE +23751ms] tab-1 req GET https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3OUBGEe.woff2
+[TRACE +23752ms] tab-1 req GET https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMawCUBGEe.woff2
+[TRACE +23752ms] tab-1 req GET https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3-UBGEe.woff2
+[TRACE +23753ms] tab-1 req GET https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3GUBGEe.woff2
+[TRACE +23757ms] tab-1 req GET https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3CUBGEe.woff2
+[TRACE +23776ms] tab-1 req GET https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3iUBGEe.woff2
+[TRACE +25071ms] tab-1 req GET https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dpassive&hl=en
+[TRACE +25468ms] tab-1 req GET https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAACAAAAABEBq/d=1/br=1/rs=AGKMywFIbVaDG3Na4cdfuOm9daap5WGhMA/m=base
+[TRACE +25662ms] tab-1 req GET data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIGlkPSJtZW51LWljb24iIGNsYXNzPSJleHRlcm5hbC1pY29uIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBtZWV0Ij48ZyBpZD0ibWVudSIgY2xhc3M9Inl0LWljb25zLWV4dCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBkPSJNMjEsNkgzVjVoMThWNnogTTIxLDExSDN2MWgxOFYxMXogTTIxLDE3SDN2MWgxOFYxN3oiPjwvcGF0aD48L2c+PC9zdmc+
+[TRACE +26910ms] tab-1 req GET https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.base_module_set.en_US.7y4BxdKEazE.2021.O/am=AAAAAACAAAAABEBq/d=1/exm=base/ed=1/br=1/rs=AGKMywFIbVaDG3Na4cdfuOm9daap5WGhMA/m=late,app
+[TRACE +27274ms] tab-1 req GET https://www.youtube.com/s/desktop/10f48ce7/cssbin/www-main-desktop-watch-page-skeleton.css
+[TRACE +27701ms] tab-1 req GET https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_150x54dp.png
+
