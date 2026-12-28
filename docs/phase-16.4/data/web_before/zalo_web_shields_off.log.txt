@@ -1,0 +1,92 @@
+=== STDOUT ===
+surfman: Could not find the NVIDIA and/or AMD GPU selection symbols. Your application may end up using the wrong GPU (discrete vs. integrated). To fix this issue, ensure that you are using the MSVC version of Rust and invoke the `declare_surfman!()` macro at the root of your crate.
+PROBE_JSON={"url":"https://chat.zalo.me/","title":"Zalo","ready":"complete","textLen":17,"elems":56,"svgs":0,"uses":0,"imgs":2,"imgsLoaded":2,"imgsBroken":0,"vids":0,"ytd":0,"scrollHeight":718,"scrollWidth":1280,"innerHeight":718,"innerWidth":1280,"overflowX":false,"sw":false,"wa":false,"caches":false,"mse":false,"lang":"en-US"}
+SCREENSHOT_META={"source":"servo_take_screenshot","capture_ms":28,"width":1280,"height":718,"navigation_generation":1,"frame_state":"presented"}
+Closed Helix Servo shell: tabs=1 webviews=1 contexts=1 frames=1 init_ms=866.56 elapsed_ms=8927.03 private_B=288407552 ws_B=189915136
+  tab-1 status=complete url=https://chat.zalo.me/ title="Zalo" hist=2 back=true fwd=false
+screenshot=C:\GiaThuanFile\Helix\helix\docs\phase-16.4\screenshots\before\zalo_web_shields_off.png
+metrics_json=C:\GiaThuanFile\Helix\helix\docs\phase-16.4\data\web_before\zalo_web_shields_off.metrics.json
+SHIELDS_STATS={"evaluated_requests":70,"blocked_requests":0,"cosmetic_injections":0,"active_rule_count":0,"engine_load_ms":0,"median_match_us":1.20,"p95_match_us":27.50,"blocked_by_type":{},"blocked_by_site":{}}
+[tab-1 console.error] Error at https://chat.zalo.me/libs/libsignal-protocol.static.js:1:600981 WebCrypto not found
+[tab-1 console.log] User not login yet
+[tab-1 console.error] do open indexeddb zlocalstorage undefined
+
+=== STDERR ===
+[TRACE +81ms] tab-1 req GET https://chat.zalo.me/
+[TRACE +165ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/vendors-embed-render-trusted-device-bridge.8a57b17e835958577bee.js
+[TRACE +165ms] tab-1 req GET https://stc-sp.zadn.vn/session-sdk/session-sdk.min.js
+[TRACE +165ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/vendors-embed-render.db1eb281d246c47176cc.js
+[TRACE +165ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/default-embed-render.ac8ca84b70e689cb032d.js
+[TRACE +165ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/13.a2663a37c2ff966c3759.js
+[TRACE +165ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/render.73198db0f155af067154.js
+[TRACE +165ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/default-embed-render-trusted-device-bridge.e31bac01c8ff6571b71a.js
+[TRACE +165ms] tab-1 req GET https://chat.zalo.me/libs/libsignal-protocol.static.js
+[TRACE +1025ms] tab-1 url=https://chat.zalo.me/
+[TRACE +181ms] tab-1 req GET https://chat.zalo.me/favicon-96x96.v1.png
+[TRACE +181ms] tab-1 req GET https://chat.zalo.me/apple-icon-57x57.png
+[TRACE +181ms] tab-1 req GET https://chat.zalo.me/apple-icon-60x60.png
+[TRACE +181ms] tab-1 req GET https://chat.zalo.me/apple-icon-72x72.png
+[TRACE +182ms] tab-1 req GET https://chat.zalo.me/apple-icon-76x76.png
+[TRACE +182ms] tab-1 req GET https://chat.zalo.me/apple-icon-114x114.png
+[TRACE +182ms] tab-1 req GET https://chat.zalo.me/apple-icon-120x120.png
+[TRACE +182ms] tab-1 req GET https://chat.zalo.me/apple-icon-152x152.png
+[TRACE +182ms] tab-1 req GET https://chat.zalo.me/apple-icon-144x144.png
+[TRACE +182ms] tab-1 req GET https://chat.zalo.me/android-icon-192x192.png
+[TRACE +182ms] tab-1 req GET https://chat.zalo.me/apple-icon-180x180.png
+[TRACE +208ms] tab-1 req GET https://stc-sp.zadn.vn/session-sdk/session-sdk.min.js
+[TRACE +1068ms] tab-1 status=head_parsed
+[TRACE +241ms] tab-1 req GET https://chat.zalo.me/libs/libsignal-protocol.static.js
+[TRACE +368ms] tab-1 req GET https://jr.zalo.me/jr/trackingSdkFunction?funcName=init
+[TRACE +368ms] tab-1 req GET https://jr.chat.zalo.me/jr/userinfo
+[TRACE +368ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/vendors-embed-render-trusted-device-bridge.8a57b17e835958577bee.js
+[TRACE +1228ms] tab-1 url=https://chat.zalo.me/
+[TRACE +386ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/vendors-embed-render.db1eb281d246c47176cc.js
+[TRACE +453ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/13.a2663a37c2ff966c3759.js
+[TRACE +469ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/default-embed-render-trusted-device-bridge.e31bac01c8ff6571b71a.js
+[TRACE +487ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/default-embed-render.ac8ca84b70e689cb032d.js
+[TRACE +522ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/render.73198db0f155af067154.js
+[TRACE +624ms] tab-1 req GET https://za.zdn.vn/v3/za.js
+[TRACE +1484ms] tab-1 status=complete
+[TRACE +723ms] tab-1 req POST https://za.zalo.me/v3/w/t
+[TRACE +1083ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/0.f94f3ca2d09681d7f32c.js
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/3.3d1f4fc7bab675cce6e8.css
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/vendors-web-startup.6b62a38562aaab8711ef.js
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/3.7d244b13dd603ee27292.js
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/1.7a7f2a83f1313a69682d.js
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/vendors-trusted-device-bridge-web-startup.7293fd151e9302974627.js
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/2.45b8a1f1b68f0ac932e4.css
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/2.a535a15118197b31da67.js
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/default-trusted-device-bridge-web-startup.e2727e185aacd2843ee8.js
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/8.426688511f2603f97a1d.js
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/web-startup.818b96be6a260735fab9.css
+[TRACE +1100ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/web-startup.dcbcce7e767735a7a156.js
+[TRACE +2003ms] tab-1 req GET https://chat.zalo.me/mainless-worker.73198db0f155af067154.js
+[TRACE +2068ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/lang-vi.dd2ea8af411e448a381f.js
+[TRACE +2068ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/lazy/lang-en.764f3a19371f179e6744.js
+[TRACE +2151ms] tab-1 req GET https://chat.zalo.me/zd-worker.73198db0f155af067154.js
+[TRACE +2167ms] tab-1 req GET https://chat.zalo.me/zd-worker.73198db0f155af067154.js
+[TRACE +3136ms] tab-1 req GET https://chat.zalo.me/soc-worker.73198db0f155af067154.js
+[TRACE +3613ms] tab-1 req GET https://chat.zalo.me/opfs-worker.73198db0f155af067154.js
+[TRACE +3614ms] tab-1 req GET https://stc-chat.zdn.vn/images/icons/image25_1484838643007.png
+[TRACE +3614ms] tab-1 req GET https://stc-chat.zdn.vn/images/icons/effect_icon_heart_1484223878985.png
+[TRACE +3614ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/favicon-96x96.v1.png
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/Unbounded-Bold.0c54d6e100bb5ec11f3ad42c0c47d1c7.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/Roboto-Regular.04b605aa85f24816e3e6cc19b10c3d09.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/SVN-Hand-Of-Sean-Pro.1d093474b36fe2949fa5a95a640405f6.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/iCielBCCubano-Normal.c2f988d66f320ec42d203fd6b7aa3388.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/Zalo-Segoe-UI-Text-Semibold.31b88123174d1cbf3761fc6422fd607a.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/Zalo-Segoe-UI-Semilight.a456b6b70657679292fbb6b0dff953e1.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/Zalo-Segoe-UI-Semibold.8de26695631b05cf79e17378f6d1f134.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/Zalo-Segoe-UI-Light.59fe5c1f89938a17b393b5ae607255ee.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/Zalo-Segoe-UI-Text.41364bc2c9bcbffced63c4bad472bfa9.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/Zalo-Segoe-UI-Bold.18b859523696ff3330adac79b99ef554.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/Zalo-Segoe-UI.dc1a7d868a0b3a0e2daa8b36567e9ea9.ttf
+[TRACE +3714ms] tab-1 req GET https://zalo-chat-static.zadn.vn/v1/fonts/zalo-font.d6e45a0c6d97ea6272372af8946e5878.woff2
+[TRACE +3714ms] tab-1 req GET https://chat.zalo.me/favicon.ico
+[TRACE +3731ms] tab-1 req GET https://chat.zalo.me/trust-worker.73198db0f155af067154.js
+[TRACE +3731ms] tab-1 req GET data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyB3aWR0aD0iMTA0cHgiIGhlaWdodD0iMzlweCIgdmlld0JveD0iMCAwIDEwNCAzOSIgdmVyc2lvbj0iMS4xIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIj4KICAgIDwhLS0gR2VuZXJhdG9yOiBTa2V0Y2ggNDkuMiAoNTExNjApIC0gaHR0cDovL3d3dy5ib2hlbWlhbmNvZGluZy5jb20vc2tldGNoIC0tPgogICAgPHRpdGxlPkxvZyBpbjwvdGl0bGU+CiAgICA8ZGVzYz5DcmVhdGVkIHdpdGggU2tldGNoLjwvZGVzYz4KICAgIDxkZWZzPjwvZGVmcz4KICAgIDxnIGlkPSJMb2dpbi1zY3JlZW4iIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIiBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPgogICAgICAgIDxnIGlkPSJMb2ctaW4iIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0xNTguMDAwMDAwLCAtNDQuMDAwMDAwKSIgZmlsbD0iIzAwNjhGRiI+CiAgICAgICAgICAgIDxwYXRoIGQ9Ik0xNjAuODAwMzkyLDUxLjkwNDc0NTEgTDE2MC44MDAzOTIsNDUuOTAyIEwxODguODEzMzMzLDQ1LjkwMiBMMTg4LjgxMzMzMyw0Ni43NTYxMTc2IEMxODguODEzMzMzLDQ4LjM0OTQ1MSAxODguNjAwNTg4LDQ5LjY0OTg0MzEgMTg3LjU2NTg4Miw1MS4xNzU3MjU1IEwxODcuNDQxMTc2LDUxLjMxODA3ODQgQzE4Ny4yMTQ5MDIsNTEuNTc1MTM3MyAxODYuNjg0NTEsNTIuMTc2NzA1OSAxODYuNDMyNTQ5LDUyLjUwMzc2NDcgTDE2OC40Mjg4MjQsNzUuMTE1NTI5NCBMMTg4LjgxMzMzMyw3NS4xMTU1Mjk0IEwxODguODEzMzMzLDc4LjMxNjUwOTggQzE4OC44MTMzMzMsNzkuNjQyNzg0MyAxODcuNzM4MDM5LDgwLjcxNzg4MjQgMTg2LjQxMTc2NSw4MC43MTc4ODI0IEwxNjAsODAuNzE3ODgyNCBMMTYwLDc5LjIwODI3NDUgQzE2MCw3Ny4zNTk2NDcxIDE2MC40NTkyMTYsNzYuNTM0NzQ1MSAxNjEuMDM5NjA4LDc1LjY3NTUyOTQgTDE4MC4yMzE1NjksNTEuOTA0NzQ1MSBMMTYwLjgwMDM5Miw1MS45MDQ3NDUxIFogTTIyMi40MjQ0NTEsNzguNzE4Mjc0NSBMMjIyLjQyNDQ1MSw0NS45MDIgTDIyOC40MjcxOTYsNDUuOTAyIEwyMjguNDI3MTk2LDgwLjcxNzg4MjQgTDIyNC40MjQyNTUsODAuNzE3ODgyNCBDMjIzLjMyMTMxNCw4MC43MTc4ODI0IDIyMi40MjQ0NTEsNzkuODIxMDE5NiAyMjIuNDI0NDUxLDc4LjcxODI3NDUgWiBNMjEyLjAxNDE1Nyw1Ni4yNDkyNTQ5IEwyMTIuMDE0MTU3LDU0LjM3Mzk2MDggTDIxNy42MjIxOTYsNTQuMzczOTYwOCBMMjE3LjYyMjE5Niw4MC43MTc4ODI0IEwyMTQuNDEzNzY1LDgwLjcxNzg4MjQgQzIxMy4wOTI5OCw4MC43MTc4ODI0IDIxMi4wMjIsNzkuNjUwNjI3NSAyMTIuMDE0NzQ1LDc4LjMzMTYwNzggQzIwOS43NTIzOTIsNzkuOTg4MDc4NCAyMDYuOTYzNTY5LDgwLjk2ODI3NDUgMjAzLjk0NDc0NSw4MC45NjgyNzQ1IEMxOTYuMzkwODI0LDgwLjk2ODI3NDUgMTkwLjI2NzA5OCw3NC44NDQ1NDkgMTkwLjI2NzA5OCw2Ny4yOTA2Mjc1IEMxOTAuMjY3MDk4LDU5LjczNjcwNTkgMTk2LjM5MDgyNCw1My42MTMxNzY1IDIwMy45NDQ3NDUsNTMuNjEzMTc2NSBDMjA2Ljk2MzM3Myw1My42MTMxNzY1IDIwOS43NTE4MDQsNTQuNTkzMTc2NSAyMTIuMDE0MTU3LDU2LjI0OTI1NDkgWiBNMjAzLjk0NDc0NSw3NS4zMzYzMTM3IEMyMDguMzg4MDc4LDc1LjMzNjMxMzcgMjExLjk5MDIzNSw3MS43MzQxNTY5IDIxMS45OTAyMzUsNjcuMjkwNjI3NSBDMjExLjk5MDIzNSw2Mi44NDcyOTQxIDIwOC4zODgwNzgsNTkuMjQ1MTM3MyAyMDMuOTQ0NzQ1LDU5LjI0NTEzNzMgQzE5OS41MDEyMTYsNTkuMjQ1MTM3MyAxOTUuODk5MDU5LDYyLjg0NzI5NDEgMTk1Ljg5OTA1OSw2Ny4yOTA2Mjc1IEMxOTUuODk5MDU5LDcxLjczNDE1NjkgMTk5LjUwMTIxNiw3NS4zMzYzMTM3IDIwMy45NDQ3NDUsNzUuMzM2MzEzNyBaIE0yNDYuMTc1MjM1LDUzLjQ0ODY2NjcgQzI1My43ODA3MjUsNTMuNDQ4NjY2NyAyNTkuOTQ2MDIsNTkuNjEzOTYwOCAyNTkuOTQ2MDIsNjcuMjE5NDUxIEMyNTkuOTQ2MDIsNzQuODI0OTQxMiAyNTMuNzgwNzI1LDgwLjk5MDIzNTMgMjQ2LjE3NTIzNSw4MC45OTAyMzUzIEMyMzguNTY5NzQ1LDgwLjk5MDIzNTMgMjMyLjQwNDQ1MSw3NC44MjQ5NDEyIDIzMi40MDQ0NTEsNjcuMjE5NDUxIEMyMzIuNDA0NDUxLDU5LjYxMzk2MDggMjM4LjU2OTc0NSw1My40NDg2NjY3IDI0Ni4xNzUyMzUsNTMuNDQ4NjY2NyBaIE0yNDYuMTc1MjM1LDc1LjMxOTg0MzEgQzI1MC42NDg5NjEsNzUuMzE5ODQzMSAyNTQuMjc1NjI3LDcxLjY5MzE3NjUgMjU0LjI3NTYyNyw2Ny4yMTk0NTEgQzI1NC4yNzU2MjcsNjIuNzQ1NzI1NSAyNTAuNjQ4OTYxLDU5LjExODg2MjcgMjQ2LjE3NTIzNSw1OS4xMTg4NjI3IEMyNDEuNzAxNTEsNTkuMTE4ODYyNyAyMzguMDc0NjQ3LDYyLjc0NTcyNTUgMjM4LjA3NDY0Nyw2Ny4yMTk0NTEgQzIzOC4wNzQ2NDcsNzEuNjkzMTc2NSAyNDEuNzAxNTEsNzUuMzE5ODQzMSAyNDYuMTc1MjM1LDc1LjMxOTg0MzEgWiIgaWQ9IkNvbWJpbmVkLVNoYXBlIj48L3BhdGg+CiAgICAgICAgPC9nPgogICAgPC9nPgo8L3N2Zz4=
+[TRACE +3769ms] tab-1 req GET https://wpa.chat.zalo.me/api/login/getServerInfo?imei=0d1067d0-c4dc-4abb-ab31-70ca62a8dd60-84e423ce55298c7510bc3d3c1266d539&type=30&client_version=700&computer_name=Web&sp_mtn=-1&bkt=-1&signkey=0681549a7fd04f0a67bef4a0641f5d51
+[TRACE +3808ms] tab-1 req GET https://chat.zalo.me/libs/trusted_device_protocol_bg.cf1048cee6263d0883c7dea3f7807210.wasm
+[TRACE +3924ms] tab-1 req GET https://chat.zalo.me/assets/logo-new.146dfa01c78183631d33b77999a18288.svg
+[TRACE +3924ms] tab-1 req GET data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAUdJREFUeNqs1c8rRFEYxvEzQ7OxtRB2LGxEZIEVK1YoY+MvsFAzU5TsJVOsWCprYpJIWShbv6Ms2JDs7UyU71vP1DUG457z1qdu997zdG7nnPcm3Marq1ApjEovGrGOKfdH1Va4N4YltOIKe3jCkauiooE1WMAsDjGBC/fPSkauLWwG8xiOExad4bhmlsOK86gEi2IL8IBbDDnPshmm0YwRF6CS2hp3OA8RaDPswW6ArHr02wwb8BggcBLbFljUyfCtOrxb4IsWxbeaLMsCrzEQIHAQpxZYQBu6PMI6lVGIbuwbHbk4dYB2tJQWJadTkokRltHYLN5KzWETeSzrQbWV1Zi8Mr50mzms6gX7hI5fguzZvt5d09hv/fAD0zjGIi7VYE+08VPaGn0KvFcf2CrvNj/9AtLq3t0KsnrGGXb0icXygZ8CDABUx0IecR6kdAAAAABJRU5ErkJggg==
+

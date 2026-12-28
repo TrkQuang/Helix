@@ -1,0 +1,3691 @@
+[
+    {
+        "site":  "youtube_home",
+        "mode":  "shields_on",
+        "url":  "https://www.youtube.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  28213,
+        "status":  "complete",
+        "png_bytes":  68099,
+        "req_count":  73,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  1,
+        "shields_stats":  {
+                              "evaluated_requests":  65,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  18,
+                              "median_match_us":  88.90,
+                              "p95_match_us":  4009.90,
+                              "blocked_by_type":  {
+                                                      "Fetch":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.youtube.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  3238,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/",
+                      "title":  "YouTube",
+                      "ready":  "interactive",
+                      "textLen":  0,
+                      "elems":  1320,
+                      "svgs":  29,
+                      "uses":  6,
+                      "imgs":  3,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  12234,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +13795ms] tab-1 SHIELDS_BLOCK (Fetch) https://googleads.g.doubleclick.net/pagead/id"
+                           ]
+    },
+    {
+        "site":  "youtube_home",
+        "mode":  "shields_off",
+        "url":  "https://www.youtube.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  14933,
+        "status":  "complete",
+        "png_bytes":  68099,
+        "req_count":  83,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  75,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  23.10,
+                              "p95_match_us":  56.60,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  2909,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/",
+                      "title":  "YouTube",
+                      "ready":  "interactive",
+                      "textLen":  0,
+                      "elems":  1186,
+                      "svgs":  29,
+                      "uses":  6,
+                      "imgs":  3,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "youtube_search",
+        "mode":  "shields_on",
+        "url":  "https://www.youtube.com/results?search_query=danny+go!",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  21428,
+        "status":  "complete",
+        "png_bytes":  40622,
+        "req_count":  73,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  1,
+        "shields_stats":  {
+                              "evaluated_requests":  65,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  0,
+                              "median_match_us":  80.70,
+                              "p95_match_us":  1144.30,
+                              "blocked_by_type":  {
+                                                      "Fetch":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.youtube.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  7469,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/results?search_query=danny+go%21",
+                      "title":  "danny go! - YouTube",
+                      "ready":  "interactive",
+                      "textLen":  54,
+                      "elems":  1584,
+                      "svgs":  29,
+                      "uses":  6,
+                      "imgs":  10,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  3,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +6395ms] tab-1 SHIELDS_BLOCK (Fetch) https://googleads.g.doubleclick.net/pagead/id"
+                           ]
+    },
+    {
+        "site":  "youtube_search",
+        "mode":  "shields_off",
+        "url":  "https://www.youtube.com/results?search_query=danny+go!",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  17436,
+        "status":  "complete",
+        "png_bytes":  40622,
+        "req_count":  70,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  62,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  30.30,
+                              "p95_match_us":  75.40,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  5645,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/results?search_query=danny+go%21",
+                      "title":  "danny go! - YouTube",
+                      "ready":  "interactive",
+                      "textLen":  54,
+                      "elems":  1647,
+                      "svgs":  29,
+                      "uses":  6,
+                      "imgs":  11,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  4,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "youtube_watch",
+        "mode":  "shields_on",
+        "url":  "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  27757,
+        "status":  "complete",
+        "png_bytes":  466224,
+        "req_count":  119,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  2,
+        "shields_stats":  {
+                              "evaluated_requests":  88,
+                              "blocked_requests":  2,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  1,
+                              "median_match_us":  79.30,
+                              "p95_match_us":  750.30,
+                              "blocked_by_type":  {
+                                                      "Fetch":  1,
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.youtube.com":  2
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  13576,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                      "title":  "Me at the zoo - YouTube",
+                      "ready":  "interactive",
+                      "textLen":  71,
+                      "elems":  1505,
+                      "svgs":  64,
+                      "uses":  12,
+                      "imgs":  4,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  872,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +5927ms] tab-1 SHIELDS_BLOCK (Script) https://static.doubleclick.net/instream/ad_status.js",
+                               "[TRACE +10949ms] tab-1 SHIELDS_BLOCK (Fetch) https://googleads.g.doubleclick.net/pagead/id"
+                           ]
+    },
+    {
+        "site":  "youtube_watch",
+        "mode":  "shields_off",
+        "url":  "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  24937,
+        "status":  "complete",
+        "png_bytes":  518476,
+        "req_count":  128,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  95,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  3.50,
+                              "p95_match_us":  82.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  12670,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                      "title":  "Me at the zoo - YouTube",
+                      "ready":  "interactive",
+                      "textLen":  71,
+                      "elems":  1505,
+                      "svgs":  64,
+                      "uses":  12,
+                      "imgs":  4,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  872,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "google",
+        "mode":  "shields_on",
+        "url":  "https://www.google.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  10379,
+        "status":  "complete",
+        "png_bytes":  87274,
+        "req_count":  47,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  36,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  2,
+                              "median_match_us":  109.50,
+                              "p95_match_us":  299.40,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  35,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.google.com/",
+                      "title":  "Google",
+                      "ready":  "complete",
+                      "textLen":  253,
+                      "elems":  501,
+                      "svgs":  26,
+                      "uses":  0,
+                      "imgs":  7,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "google",
+        "mode":  "shields_off",
+        "url":  "https://www.google.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  10437,
+        "status":  "complete",
+        "png_bytes":  87274,
+        "req_count":  47,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  36,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  25.60,
+                              "p95_match_us":  58.10,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  35,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.google.com/",
+                      "title":  "Google",
+                      "ready":  "complete",
+                      "textLen":  253,
+                      "elems":  499,
+                      "svgs":  26,
+                      "uses":  0,
+                      "imgs":  7,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "gmail",
+        "mode":  "shields_on",
+        "url":  "https://mail.google.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11963,
+        "status":  "complete",
+        "png_bytes":  89456,
+        "req_count":  55,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  52,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  1,
+                              "median_match_us":  41.20,
+                              "p95_match_us":  327.50,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  12,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/\u0026emr=1\u0026followup=https://mail.google.com/mail/u/0/\u0026osid=1\u0026passive=1209600\u0026service=mail\u0026flowName=GlifWebSignIn\u0026flowEntry=ServiceLogin\u0026dsh=S-855590525:1798446222491410",
+                      "title":  "Gmail",
+                      "ready":  "complete",
+                      "textLen":  275,
+                      "elems":  631,
+                      "svgs":  3,
+                      "uses":  0,
+                      "imgs":  2,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "gmail",
+        "mode":  "shields_off",
+        "url":  "https://mail.google.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11081,
+        "status":  "complete",
+        "png_bytes":  89249,
+        "req_count":  55,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  52,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  27.40,
+                              "p95_match_us":  94.10,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  23,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/\u0026emr=1\u0026followup=https://mail.google.com/mail/u/0/\u0026osid=1\u0026passive=1209600\u0026service=mail\u0026flowName=GlifWebSignIn\u0026flowEntry=ServiceLogin\u0026dsh=S-164887066:1798446233507268",
+                      "title":  "Gmail",
+                      "ready":  "complete",
+                      "textLen":  275,
+                      "elems":  630,
+                      "svgs":  3,
+                      "uses":  0,
+                      "imgs":  2,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "github",
+        "mode":  "shields_on",
+        "url":  "https://github.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  17863,
+        "status":  "complete",
+        "png_bytes":  47362,
+        "req_count":  208,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  168,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  9,
+                              "median_match_us":  17.90,
+                              "p95_match_us":  1446.60,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  34,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://github.com/",
+                      "title":  "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+                      "ready":  "complete",
+                      "textLen":  3641,
+                      "elems":  2095,
+                      "svgs":  81,
+                      "uses":  0,
+                      "imgs":  21,
+                      "imgsLoaded":  21,
+                      "imgsBroken":  0,
+                      "vids":  2,
+                      "ytd":  0,
+                      "scrollHeight":  7242,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "github",
+        "mode":  "shields_off",
+        "url":  "https://github.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  10785,
+        "status":  "complete",
+        "png_bytes":  47362,
+        "req_count":  208,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  168,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.20,
+                              "p95_match_us":  40.20,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  168,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://github.com/",
+                      "title":  "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+                      "ready":  "complete",
+                      "textLen":  3626,
+                      "elems":  2094,
+                      "svgs":  81,
+                      "uses":  0,
+                      "imgs":  21,
+                      "imgsLoaded":  21,
+                      "imgsBroken":  0,
+                      "vids":  2,
+                      "ytd":  0,
+                      "scrollHeight":  7242,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "discord",
+        "mode":  "shields_on",
+        "url":  "https://discord.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  27922,
+        "status":  "complete",
+        "png_bytes":  640981,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  408,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  1,
+                              "median_match_us":  8.70,
+                              "p95_match_us":  177.50,
+                              "blocked_by_type":  {
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "discord.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  13896,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://discord.com/",
+                      "title":  "Discord - Group Chat That’s All Fun \u0026 Games",
+                      "ready":  "loading",
+                      "textLen":  2135,
+                      "elems":  1050,
+                      "svgs":  31,
+                      "uses":  0,
+                      "imgs":  171,
+                      "imgsLoaded":  165,
+                      "imgsBroken":  0,
+                      "vids":  6,
+                      "ytd":  0,
+                      "scrollHeight":  7980,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "discord",
+        "mode":  "shields_off",
+        "url":  "https://discord.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  25683,
+        "status":  "complete",
+        "png_bytes":  636915,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  412,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.10,
+                              "p95_match_us":  39.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  8084,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://discord.com/",
+                      "title":  "Discord - Group Chat That’s All Fun \u0026 Games",
+                      "ready":  "loading",
+                      "textLen":  2135,
+                      "elems":  1056,
+                      "svgs":  31,
+                      "uses":  0,
+                      "imgs":  171,
+                      "imgsLoaded":  171,
+                      "imgsBroken":  0,
+                      "vids":  6,
+                      "ytd":  0,
+                      "scrollHeight":  7980,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "reddit",
+        "mode":  "shields_on",
+        "url":  "https://www.reddit.com/",
+        "exit_code":  1,
+        "timed_out":  false,
+        "elapsed_ms":  20605,
+        "status":  "unknown",
+        "png_bytes":  0,
+        "req_count":  236,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  null,
+        "screenshot_meta":  null,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.reddit.com/?solution=6f3ea42428f206e26f3ea42428f206e2\u0026js_challenge=1\u0026jsc_token=2824be10929bdc604753c70a67a1c331ce654b6a7c0dec4dc8a20976dae423b2\u0026jsc_orig_r=",
+                      "title":  "Reddit - Trái tim của Internet",
+                      "ready":  "interactive",
+                      "textLen":  1268,
+                      "elems":  1360,
+                      "svgs":  14,
+                      "uses":  0,
+                      "imgs":  37,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2337,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "SERVO SHELL ERROR: render error: tab tab-1 closed or crashed during screenshot"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "reddit",
+        "mode":  "shields_off",
+        "url":  "https://www.reddit.com/",
+        "exit_code":  1,
+        "timed_out":  false,
+        "elapsed_ms":  22301,
+        "status":  "unknown",
+        "png_bytes":  0,
+        "req_count":  238,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  null,
+        "screenshot_meta":  null,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.reddit.com/?solution=da613d657611c536da613d657611c536\u0026js_challenge=1\u0026jsc_token=2824be10929bdc604753c70a67a1c331040885ffedbaf1e325ef81127ddf7a02\u0026jsc_orig_r=",
+                      "title":  "Reddit - Trái tim của Internet",
+                      "ready":  "interactive",
+                      "textLen":  1220,
+                      "elems":  1361,
+                      "svgs":  14,
+                      "uses":  0,
+                      "imgs":  37,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2337,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "SERVO SHELL ERROR: render error: tab tab-1 closed or crashed during screenshot"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "facebook",
+        "mode":  "shields_on",
+        "url":  "https://www.facebook.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11149,
+        "status":  "complete",
+        "png_bytes":  757951,
+        "req_count":  193,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  92,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  2,
+                              "median_match_us":  14.30,
+                              "p95_match_us":  177.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  27,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.facebook.com/",
+                      "title":  "Facebook - Đăng nhập hoặc đăng ký",
+                      "ready":  "complete",
+                      "textLen":  643,
+                      "elems":  398,
+                      "svgs":  2,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  880,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "facebook",
+        "mode":  "shields_off",
+        "url":  "https://www.facebook.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  10690,
+        "status":  "complete",
+        "png_bytes":  757710,
+        "req_count":  192,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  91,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.60,
+                              "p95_match_us":  47.60,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  35,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.facebook.com/",
+                      "title":  "Facebook - Đăng nhập hoặc đăng ký",
+                      "ready":  "complete",
+                      "textLen":  643,
+                      "elems":  397,
+                      "svgs":  2,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  880,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "wikipedia",
+        "mode":  "shields_on",
+        "url":  "https://vi.wikipedia.org/wiki/Vi%E1%BB%87t_Nam",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  42698,
+        "status":  "complete",
+        "png_bytes":  341554,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  389,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  4,
+                              "median_match_us":  14.30,
+                              "p95_match_us":  174.90,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20031,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  null,
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "wikipedia",
+        "mode":  "shields_off",
+        "url":  "https://vi.wikipedia.org/wiki/Vi%E1%BB%87t_Nam",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  21761,
+        "status":  "complete",
+        "png_bytes":  411077,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  393,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.70,
+                              "p95_match_us":  43.90,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  10212,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://vi.wikipedia.org/wiki/Vi%E1%BB%87t_Nam",
+                      "title":  "Việt Nam – Wikipedia tiếng Việt",
+                      "ready":  "interactive",
+                      "textLen":  194212,
+                      "elems":  19817,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  203,
+                      "imgsLoaded":  36,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  75007,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "mdn",
+        "mode":  "shields_on",
+        "url":  "https://developer.mozilla.org/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11368,
+        "status":  "complete",
+        "png_bytes":  271435,
+        "req_count":  102,
+        "console_errors":  1,
+        "console_warns":  0,
+        "uncaught_exceptions":  1,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  94,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  10,
+                              "median_match_us":  16.90,
+                              "p95_match_us":  439.80,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  30,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://developer.mozilla.org/en-US/",
+                      "title":  "MDN Web Docs",
+                      "ready":  "complete",
+                      "textLen":  4165,
+                      "elems":  722,
+                      "svgs":  5,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2872,
+                      "scrollWidth":  2723,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  true,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                         ],
+        "first_uncaught":  [
+                               "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "mdn",
+        "mode":  "shields_off",
+        "url":  "https://developer.mozilla.org/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9677,
+        "status":  "complete",
+        "png_bytes":  271435,
+        "req_count":  102,
+        "console_errors":  1,
+        "console_warns":  0,
+        "uncaught_exceptions":  1,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  94,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  2.20,
+                              "p95_match_us":  21.30,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://developer.mozilla.org/en-US/",
+                      "title":  "MDN Web Docs",
+                      "ready":  "complete",
+                      "textLen":  4165,
+                      "elems":  721,
+                      "svgs":  5,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2872,
+                      "scrollWidth":  2723,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  true,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                         ],
+        "first_uncaught":  [
+                               "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "bbc",
+        "mode":  "shields_on",
+        "url":  "https://www.bbc.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9196,
+        "status":  "complete",
+        "png_bytes":  28776,
+        "req_count":  2,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  1,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  0,
+                              "median_match_us":  60.40,
+                              "p95_match_us":  60.40,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  22,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.bbc.com/",
+                      "title":  "Error loading page",
+                      "ready":  "complete",
+                      "textLen":  57,
+                      "elems":  6,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  726,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "  tab-1 status=complete url=https://www.bbc.com/ title=\"Error loading page\" hist=1 back=false fwd=false"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "bbc",
+        "mode":  "shields_off",
+        "url":  "https://www.bbc.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  10571,
+        "status":  "complete",
+        "png_bytes":  28776,
+        "req_count":  2,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  1,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  26.60,
+                              "p95_match_us":  26.60,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.bbc.com/",
+                      "title":  "Error loading page",
+                      "ready":  "complete",
+                      "textLen":  57,
+                      "elems":  5,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  726,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "  tab-1 status=complete url=https://www.bbc.com/ title=\"Error loading page\" hist=1 back=false fwd=false"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "amazon",
+        "mode":  "shields_on",
+        "url":  "https://www.amazon.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  30377,
+        "status":  "complete",
+        "png_bytes":  732171,
+        "req_count":  130,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  1,
+        "shields_stats":  {
+                              "evaluated_requests":  123,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  2,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  10,
+                              "median_match_us":  23.60,
+                              "p95_match_us":  124.00,
+                              "blocked_by_type":  {
+                                                      "Subdocument":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.amazon.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20009,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  2,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.amazon.com/",
+                      "title":  "Amazon.com. Spend less. Smile more.",
+                      "ready":  "complete",
+                      "textLen":  2229,
+                      "elems":  1603,
+                      "svgs":  8,
+                      "uses":  0,
+                      "imgs":  40,
+                      "imgsLoaded":  40,
+                      "imgsBroken":  0,
+                      "vids":  2,
+                      "ytd":  0,
+                      "scrollHeight":  1642,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +5196ms] tab-1 SHIELDS_BLOCK (Subdocument) https://s.amazon-adsystem.com/iu3?d=amazon.com\u0026slot=navFooter\u0026a2=0101babb46f24432162b8eb0582b5e2ad40d235e6719fcc881e0f5b8dd44c721ebee\u0026old_oo=0\u0026ts=1798446497469\u0026s=AVv2J-HKXWkbQZUvy3sSu9d6tTndJ0BgUaMPIDmMIDUO\u0026gdpr_consent=\u0026gdpr_consent_avl=\u0026cb=1798446497469"
+                           ]
+    },
+    {
+        "site":  "amazon",
+        "mode":  "shields_off",
+        "url":  "https://www.amazon.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11040,
+        "status":  "complete",
+        "png_bytes":  732171,
+        "req_count":  217,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  210,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  2.10,
+                              "p95_match_us":  39.40,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  1025,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  2,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.amazon.com/",
+                      "title":  "Amazon.com. Spend less. Smile more.",
+                      "ready":  "complete",
+                      "textLen":  2207,
+                      "elems":  1586,
+                      "svgs":  8,
+                      "uses":  0,
+                      "imgs":  40,
+                      "imgsLoaded":  40,
+                      "imgsBroken":  0,
+                      "vids":  2,
+                      "ytd":  0,
+                      "scrollHeight":  1682,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "microsoft",
+        "mode":  "shields_on",
+        "url":  "https://www.microsoft.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  43782,
+        "status":  "complete",
+        "png_bytes":  213808,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  314,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  2,
+                              "median_match_us":  14.60,
+                              "p95_match_us":  237.00,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20027,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  null,
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "microsoft",
+        "mode":  "shields_off",
+        "url":  "https://www.microsoft.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  18682,
+        "status":  "complete",
+        "png_bytes":  213808,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  318,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.60,
+                              "p95_match_us":  55.10,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  3119,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.microsoft.com/vi-vn",
+                      "title":  "Microsoft – AI, Đám mây, Năng suất, Điện toán, Trò chơi \u0026 Ứng dụng",
+                      "ready":  "interactive",
+                      "textLen":  2819,
+                      "elems":  764,
+                      "svgs":  1,
+                      "uses":  0,
+                      "imgs":  15,
+                      "imgsLoaded":  15,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  6249,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "chatgpt",
+        "mode":  "shields_on",
+        "url":  "https://chatgpt.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  13055,
+        "status":  "complete",
+        "png_bytes":  177308,
+        "req_count":  233,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  208,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  11,
+                              "median_match_us":  13.20,
+                              "p95_match_us":  189.80,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  46,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://chatgpt.com/",
+                      "title":  "ChatGPT: Chat, Work, Create \u0026 Code with AI",
+                      "ready":  "complete",
+                      "textLen":  793,
+                      "elems":  942,
+                      "svgs":  66,
+                      "uses":  56,
+                      "imgs":  2,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  928,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "chatgpt",
+        "mode":  "shields_off",
+        "url":  "https://chatgpt.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  13689,
+        "status":  "complete",
+        "png_bytes":  175803,
+        "req_count":  232,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  208,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.60,
+                              "p95_match_us":  47.80,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  27,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://chatgpt.com/",
+                      "title":  "ChatGPT: Chat, Work, Create \u0026 Code with AI",
+                      "ready":  "complete",
+                      "textLen":  785,
+                      "elems":  929,
+                      "svgs":  64,
+                      "uses":  54,
+                      "imgs":  2,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  928,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "notion",
+        "mode":  "shields_on",
+        "url":  "https://www.notion.so/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  31596,
+        "status":  "complete",
+        "png_bytes":  369172,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  510,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  8,
+                              "median_match_us":  9.60,
+                              "p95_match_us":  187.60,
+                              "blocked_by_type":  {
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.notion.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20025,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.notion.com/",
+                      "title":  "A shared brain for your team and agents | Notion",
+                      "ready":  "complete",
+                      "textLen":  2864,
+                      "elems":  2077,
+                      "svgs":  114,
+                      "uses":  15,
+                      "imgs":  101,
+                      "imgsLoaded":  101,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  6395,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "notion",
+        "mode":  "shields_off",
+        "url":  "https://www.notion.so/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  32619,
+        "status":  "complete",
+        "png_bytes":  399790,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  596,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.50,
+                              "p95_match_us":  46.20,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20039,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.notion.com/",
+                      "title":  "A shared brain for your team and agents | Notion",
+                      "ready":  "interactive",
+                      "textLen":  2889,
+                      "elems":  2052,
+                      "svgs":  114,
+                      "uses":  15,
+                      "imgs":  101,
+                      "imgsLoaded":  80,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  6395,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.info] 2026-12-28T08:31:07.715Z [error] eventTrailApiHelpers: initialize {\"error\": {\"name\": \"TypeError\", \"message\": \"can\u0027t access property \\\"request\\\", navigator.locks is undefined\", \"stack\": \"@https://www.notion.com/_next/static/chunks/26nmz_3f-c33d.js:2:22214\\n$\u003c/\u003c@https://www.notion.com/_next/static/chunks/26nmz_3f-c33d.js:2:12015\\n$\u003c@https://www.notion.com/_next/static/chunks/26nmz_3f-c33d.js:2:11394\\n\"}}"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "vnexpress",
+        "mode":  "shields_on",
+        "url":  "https://vnexpress.net/",
+        "exit_code":  1,
+        "timed_out":  false,
+        "elapsed_ms":  19576,
+        "status":  "unknown",
+        "png_bytes":  0,
+        "req_count":  251,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  49,
+        "shields_stats":  null,
+        "screenshot_meta":  null,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://vnexpress.net/",
+                      "title":  "Báo VnExpress - Báo tiếng Việt nhiều người xem nhất",
+                      "ready":  "interactive",
+                      "textLen":  9576,
+                      "elems":  2373,
+                      "svgs":  103,
+                      "uses":  95,
+                      "imgs":  62,
+                      "imgsLoaded":  8,
+                      "imgsBroken":  27,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  4664,
+                      "scrollWidth":  1510,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  true,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "SERVO SHELL ERROR: render error: navigation superseded during screenshot (expected gen 4, now 5)"
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +782ms] tab-1 SHIELDS_BLOCK (Script) https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+                               "[TRACE +787ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/prebid.js",
+                               "[TRACE +788ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/do_pc_vne_home_home.js",
+                               "[TRACE +927ms] tab-1 SHIELDS_BLOCK (Script) https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+                               "[TRACE +928ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/prebid.js",
+                               "[TRACE +928ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/do_pc_vne_home_home.js",
+                               "[TRACE +928ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/zone/1000000/do_pc_home_1000000.js",
+                               "[TRACE +929ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/dfpbrand.js",
+                               "[TRACE +947ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/inventory.js",
+                               "[TRACE +948ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-N3FNJF",
+                               "[TRACE +950ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-NMB96XWK",
+                               "[TRACE +950ms] tab-1 SHIELDS_BLOCK (Script) https://www.google-analytics.com/analytics.js",
+                               "[TRACE +950ms] tab-1 SHIELDS_BLOCK (Script) https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+                               "[TRACE +950ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/dfpbrand.js",
+                               "[TRACE +950ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/prebid.js"
+                           ]
+    },
+    {
+        "site":  "vnexpress",
+        "mode":  "shields_off",
+        "url":  "https://vnexpress.net/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  36878,
+        "status":  "complete",
+        "png_bytes":  108429,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  396,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  10.20,
+                              "p95_match_us":  78.60,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20018,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  3,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://vnexpress.net/",
+                      "title":  "Báo VnExpress - Báo tiếng Việt nhiều người xem nhất",
+                      "ready":  "interactive",
+                      "textLen":  3704,
+                      "elems":  793,
+                      "svgs":  37,
+                      "uses":  37,
+                      "imgs":  27,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  19,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  4039,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "thanhnien",
+        "mode":  "shields_on",
+        "url":  "https://thanhnien.vn/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  12578,
+        "status":  "complete",
+        "png_bytes":  312339,
+        "req_count":  262,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  8,
+        "shields_stats":  {
+                              "evaluated_requests":  230,
+                              "blocked_requests":  8,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  5,
+                              "median_match_us":  21.50,
+                              "p95_match_us":  298.70,
+                              "blocked_by_type":  {
+                                                      "Script":  8
+                                                  },
+                              "blocked_by_site":  {
+                                                      "thanhnien.vn":  8
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  25,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://thanhnien.vn/",
+                      "title":  "Tin tức 24h mới nhất, tin nhanh, tin nóng hàng ngày | Báo Thanh Niên",
+                      "ready":  "complete",
+                      "textLen":  2171,
+                      "elems":  1301,
+                      "svgs":  67,
+                      "uses":  26,
+                      "imgs":  60,
+                      "imgsLoaded":  60,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  4991,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +832ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtag/js?id=G-DDKGVNZ9BG",
+                               "[TRACE +946ms] tab-1 SHIELDS_BLOCK (Script) https://sdk.mrf.io/statics/marfeel-sdk.js?id=8312",
+                               "[TRACE +947ms] tab-1 SHIELDS_BLOCK (Script) https://static.amcdn.vn/tka/cdn.js",
+                               "[TRACE +947ms] tab-1 SHIELDS_BLOCK (Script) https://media1.admicro.vn/cms/Arf.min.js",
+                               "[TRACE +947ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-N6KHZR6C",
+                               "[TRACE +947ms] tab-1 SHIELDS_BLOCK (Script) https://deqik.com/tag/corejs/ATM5SR6XGS3FO.js",
+                               "[TRACE +1450ms] tab-1 SHIELDS_BLOCK (Script) https://cdn.onthe.io/io.js/Et5BLNwqiW2L",
+                               "[TRACE +1455ms] tab-1 SHIELDS_BLOCK (Script) https://prod.uidapi.com/static/js/uid2-sdk-2.0.0.js"
+                           ]
+    },
+    {
+        "site":  "thanhnien",
+        "mode":  "shields_off",
+        "url":  "https://thanhnien.vn/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  31915,
+        "status":  "complete",
+        "png_bytes":  286121,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  1,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  303,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  2.80,
+                              "p95_match_us":  74.60,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20030,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://thanhnien.vn/",
+                      "title":  "Tin tức 24h mới nhất, tin nhanh, tin nóng hàng ngày | Báo Thanh Niên",
+                      "ready":  "interactive",
+                      "textLen":  1859,
+                      "elems":  1281,
+                      "svgs":  65,
+                      "uses":  26,
+                      "imgs":  59,
+                      "imgsLoaded":  59,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  4992,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "shopee",
+        "mode":  "shields_on",
+        "url":  "https://shopee.vn/",
+        "exit_code":  -1,
+        "timed_out":  true,
+        "elapsed_ms":  49179,
+        "status":  "unknown",
+        "png_bytes":  148254,
+        "req_count":  137,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  1,
+        "failed_subresources":  1,
+        "shields_blocks":  1,
+        "shields_stats":  null,
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  5836,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://shopee.vn/",
+                      "title":  "Shopee Việt Nam | Mua và Bán Trên Ứng Dụng Di Động Hoặc Website",
+                      "ready":  "complete",
+                      "textLen":  21,
+                      "elems":  81,
+                      "svgs":  1,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+                               "thread \u0027IndexedDBManager\u0027 (6168) panicked at C:\\Users\\lamgi\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\servo-storage-traits-0.9.0\\client_storage.rs:71:35:"
+                           ],
+        "first_failed":  [
+                             "called `Result::unwrap()` on an `Err` value: SerializationError(\"Error in IO: The pipe is being closed. (os error -2147024664).\")"
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +1015ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-WJZQSJF"
+                           ]
+    },
+    {
+        "site":  "shopee",
+        "mode":  "shields_off",
+        "url":  "https://shopee.vn/",
+        "exit_code":  -1,
+        "timed_out":  true,
+        "elapsed_ms":  48721,
+        "status":  "unknown",
+        "png_bytes":  148254,
+        "req_count":  144,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  1,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  null,
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  6858,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://shopee.vn/",
+                      "title":  "",
+                      "ready":  "interactive",
+                      "textLen":  0,
+                      "elems":  69,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  1,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+                               "thread \u0027IndexedDBManager\u0027 (1648) panicked at C:\\Users\\lamgi\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\servo-storage-traits-0.9.0\\client_storage.rs:71:35:"
+                           ],
+        "first_failed":  [
+                             "called `Result::unwrap()` on an `Err` value: SerializationError(\"Error in IO: The pipe is being closed. (os error -2147024664).\")"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "tiki",
+        "mode":  "shields_on",
+        "url":  "https://tiki.vn/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11791,
+        "status":  "complete",
+        "png_bytes":  847911,
+        "req_count":  253,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  2,
+        "shields_stats":  {
+                              "evaluated_requests":  240,
+                              "blocked_requests":  2,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  6,
+                              "median_match_us":  14.10,
+                              "p95_match_us":  211.40,
+                              "blocked_by_type":  {
+                                                      "Script":  2
+                                                  },
+                              "blocked_by_site":  {
+                                                      "tiki.vn":  2
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  24,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://tiki.vn/",
+                      "title":  "Tiki - Mua hàng online giá tốt, hàng chuẩn, ship nhanh",
+                      "ready":  "complete",
+                      "textLen":  9828,
+                      "elems":  1583,
+                      "svgs":  19,
+                      "uses":  0,
+                      "imgs":  91,
+                      "imgsLoaded":  91,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  5918,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.log] Error DMCA Badge update url failed"
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +980ms] tab-1 SHIELDS_BLOCK (Script) https://cdn.amplitude.com/libs/amplitude-8.18.4-min.gz.js",
+                               "[TRACE +3143ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtag/js?id=GT-KTPLZJF"
+                           ]
+    },
+    {
+        "site":  "tiki",
+        "mode":  "shields_off",
+        "url":  "https://tiki.vn/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11412,
+        "status":  "complete",
+        "png_bytes":  849152,
+        "req_count":  262,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  249,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  5.70,
+                              "p95_match_us":  90.40,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  23,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://tiki.vn/",
+                      "title":  "Tiki - Mua hàng online giá tốt, hàng chuẩn, ship nhanh",
+                      "ready":  "complete",
+                      "textLen":  9832,
+                      "elems":  1638,
+                      "svgs":  19,
+                      "uses":  0,
+                      "imgs":  89,
+                      "imgsLoaded":  89,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  5917,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.log] Error DMCA Badge update url failed"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "zalo_web",
+        "mode":  "shields_on",
+        "url":  "https://chat.zalo.me/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  14248,
+        "status":  "complete",
+        "png_bytes":  27258,
+        "req_count":  73,
+        "console_errors":  2,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  70,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  5,
+                              "median_match_us":  52.80,
+                              "p95_match_us":  393.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  909,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://chat.zalo.me/",
+                      "title":  "Zalo",
+                      "ready":  "complete",
+                      "textLen":  0,
+                      "elems":  51,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at https://chat.zalo.me/libs/libsignal-protocol.static.js:1:600981 WebCrypto not found",
+                             "[tab-1 console.error] do open indexeddb zlocalstorage undefined"
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.error] Error at https://chat.zalo.me/libs/libsignal-protocol.static.js:1:600981 WebCrypto not found"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "zalo_web",
+        "mode":  "shields_off",
+        "url":  "https://chat.zalo.me/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  13559,
+        "status":  "complete",
+        "png_bytes":  27260,
+        "req_count":  73,
+        "console_errors":  2,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  70,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  4.80,
+                              "p95_match_us":  54.10,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  995,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://chat.zalo.me/",
+                      "title":  "Zalo",
+                      "ready":  "complete",
+                      "textLen":  0,
+                      "elems":  50,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at https://chat.zalo.me/libs/libsignal-protocol.static.js:1:600981 WebCrypto not found",
+                             "[tab-1 console.error] do open indexeddb zlocalstorage undefined"
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.error] Error at https://chat.zalo.me/libs/libsignal-protocol.static.js:1:600981 WebCrypto not found"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "stackoverflow",
+        "mode":  "shields_on",
+        "url":  "https://stackoverflow.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  18975,
+        "status":  "complete",
+        "png_bytes":  100865,
+        "req_count":  24,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  12,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  1,
+                              "median_match_us":  193.10,
+                              "p95_match_us":  615.10,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  7504,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://stackoverflow.com/",
+                      "title":  "Chờ một chút...",
+                      "ready":  "complete",
+                      "textLen":  258,
+                      "elems":  48,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  1,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "stackoverflow",
+        "mode":  "shields_off",
+        "url":  "https://stackoverflow.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  27361,
+        "status":  "complete",
+        "png_bytes":  100846,
+        "req_count":  20,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  11,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  37.80,
+                              "p95_match_us":  509.30,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  14627,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://stackoverflow.com/",
+                      "title":  "Chờ một chút...",
+                      "ready":  "complete",
+                      "textLen":  258,
+                      "elems":  47,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  1,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "figma_landing",
+        "mode":  "shields_on",
+        "url":  "https://www.figma.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  37892,
+        "status":  "complete",
+        "png_bytes":  433998,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  538,
+                              "blocked_requests":  2,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  11,
+                              "median_match_us":  16.20,
+                              "p95_match_us":  291.30,
+                              "blocked_by_type":  {
+                                                      "Script":  2
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.figma.com":  2
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20022,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.figma.com/",
+                      "title":  "Figma: The collaborative canvas for design, code, and AI",
+                      "ready":  "complete",
+                      "textLen":  2769,
+                      "elems":  1573,
+                      "svgs":  59,
+                      "uses":  0,
+                      "imgs":  124,
+                      "imgsLoaded":  124,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  8183,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "figma_landing",
+        "mode":  "shields_off",
+        "url":  "https://www.figma.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  13117,
+        "status":  "complete",
+        "png_bytes":  66092,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  250,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.20,
+                              "p95_match_us":  37.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  181,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.figma.com/",
+                      "title":  "Figma: The collaborative canvas for design, code, and AI",
+                      "ready":  "complete",
+                      "textLen":  2717,
+                      "elems":  1580,
+                      "svgs":  58,
+                      "uses":  0,
+                      "imgs":  140,
+                      "imgsLoaded":  140,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  7783,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "spotify_landing",
+        "mode":  "shields_on",
+        "url":  "https://open.spotify.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11168,
+        "status":  "complete",
+        "png_bytes":  22105,
+        "req_count":  121,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  1,
+        "shields_stats":  {
+                              "evaluated_requests":  119,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  2,
+                              "median_match_us":  12.80,
+                              "p95_match_us":  259.40,
+                              "blocked_by_type":  {
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "open.spotify.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  183,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://open.spotify.com/intl-vi/",
+                      "title":  "Spotify – Web Player",
+                      "ready":  "complete",
+                      "textLen":  0,
+                      "elems":  89,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +7736ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-PZHN3VD"
+                           ]
+    },
+    {
+        "site":  "spotify_landing",
+        "mode":  "shields_off",
+        "url":  "https://open.spotify.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  20341,
+        "status":  "complete",
+        "png_bytes":  118988,
+        "req_count":  200,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  190,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  4.30,
+                              "p95_match_us":  68.50,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  8594,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://open.spotify.com/intl-vi/",
+                      "title":  "Spotify – Web Player",
+                      "ready":  "interactive",
+                      "textLen":  0,
+                      "elems":  85,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "cloudflare_docs",
+        "mode":  "shields_on",
+        "url":  "https://developers.cloudflare.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  14479,
+        "status":  "complete",
+        "png_bytes":  231893,
+        "req_count":  135,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  85,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  140,
+                              "engine_load_ms":  0,
+                              "median_match_us":  17.30,
+                              "p95_match_us":  213.60,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  110,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://developers.cloudflare.com/",
+                      "title":  "Cloudflare Developer Docs | Cloudflare Docs",
+                      "ready":  "complete",
+                      "textLen":  9272,
+                      "elems":  1848,
+                      "svgs":  115,
+                      "uses":  0,
+                      "imgs":  19,
+                      "imgsLoaded":  19,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  7145,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "cloudflare_docs",
+        "mode":  "shields_off",
+        "url":  "https://developers.cloudflare.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  13051,
+        "status":  "complete",
+        "png_bytes":  231893,
+        "req_count":  135,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  85,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  3.50,
+                              "p95_match_us":  76.60,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  207,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://developers.cloudflare.com/",
+                      "title":  "Cloudflare Developer Docs | Cloudflare Docs",
+                      "ready":  "complete",
+                      "textLen":  9272,
+                      "elems":  1847,
+                      "svgs":  115,
+                      "uses":  0,
+                      "imgs":  19,
+                      "imgsLoaded":  19,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  7145,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "vi-VN"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    }
+]

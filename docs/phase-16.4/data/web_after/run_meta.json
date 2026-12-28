@@ -1,0 +1,13 @@
+{
+    "label":  "after",
+    "binary":  "C:\\GiaThuanFile\\Helix\\helix\\crates\\helix-servo-shell\\target\\release\\helix-servo.exe",
+    "site_count":  25,
+    "run_count":  50,
+    "include_shields_off":  true,
+    "total_elapsed_s":  1041.7,
+    "timed_out_runs":  2,
+    "nonzero_exit_runs":  5,
+    "bottles_leaked":  false,
+    "stray_helix_servo":  0,
+    "completed_utc":  "2026-12-28T08:38:20.1907168Z"
+}

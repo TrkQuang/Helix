@@ -1,0 +1,3686 @@
+[
+    {
+        "site":  "youtube_home",
+        "mode":  "shields_on",
+        "url":  "https://www.youtube.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  10454,
+        "status":  "complete",
+        "png_bytes":  67938,
+        "req_count":  191,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  2,
+        "shields_stats":  {
+                              "evaluated_requests":  176,
+                              "blocked_requests":  2,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  3,
+                              "median_match_us":  9.40,
+                              "p95_match_us":  83.20,
+                              "blocked_by_type":  {
+                                                      "Fetch":  1,
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.youtube.com":  2
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  18,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/",
+                      "title":  "YouTube",
+                      "ready":  "complete",
+                      "textLen":  124,
+                      "elems":  2028,
+                      "svgs":  82,
+                      "uses":  15,
+                      "imgs":  7,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +2573ms] tab-1 SHIELDS_BLOCK (Fetch) https://googleads.g.doubleclick.net/pagead/id",
+                               "[TRACE +6843ms] tab-1 SHIELDS_BLOCK (Script) https://static.doubleclick.net/instream/ad_status.js"
+                           ]
+    },
+    {
+        "site":  "youtube_home",
+        "mode":  "shields_off",
+        "url":  "https://www.youtube.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9520,
+        "status":  "complete",
+        "png_bytes":  67931,
+        "req_count":  204,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  188,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  0.90,
+                              "p95_match_us":  26.10,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/",
+                      "title":  "YouTube",
+                      "ready":  "complete",
+                      "textLen":  124,
+                      "elems":  2028,
+                      "svgs":  82,
+                      "uses":  15,
+                      "imgs":  7,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "youtube_search",
+        "mode":  "shields_on",
+        "url":  "https://www.youtube.com/results?search_query=danny+go!",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9419,
+        "status":  "complete",
+        "png_bytes":  49052,
+        "req_count":  206,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  2,
+        "shields_stats":  {
+                              "evaluated_requests":  188,
+                              "blocked_requests":  2,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  8.50,
+                              "p95_match_us":  72.30,
+                              "blocked_by_type":  {
+                                                      "Fetch":  1,
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.youtube.com":  2
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  130,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/results?search_query=danny+go%21",
+                      "title":  "danny go! - YouTube",
+                      "ready":  "complete",
+                      "textLen":  78,
+                      "elems":  6598,
+                      "svgs":  161,
+                      "uses":  14,
+                      "imgs":  113,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  19,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +1851ms] tab-1 SHIELDS_BLOCK (Fetch) https://googleads.g.doubleclick.net/pagead/id",
+                               "[TRACE +8066ms] tab-1 SHIELDS_BLOCK (Script) https://static.doubleclick.net/instream/ad_status.js"
+                           ]
+    },
+    {
+        "site":  "youtube_search",
+        "mode":  "shields_off",
+        "url":  "https://www.youtube.com/results?search_query=danny+go!",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9165,
+        "status":  "complete",
+        "png_bytes":  49052,
+        "req_count":  203,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  185,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.20,
+                              "p95_match_us":  19.20,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  16,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/results?search_query=danny+go%21",
+                      "title":  "danny go! - YouTube",
+                      "ready":  "complete",
+                      "textLen":  78,
+                      "elems":  6735,
+                      "svgs":  203,
+                      "uses":  15,
+                      "imgs":  113,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  19,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "youtube_watch",
+        "mode":  "shields_on",
+        "url":  "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  41120,
+        "status":  "complete",
+        "png_bytes":  64018,
+        "req_count":  82,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  2,
+        "shields_stats":  {
+                              "evaluated_requests":  69,
+                              "blocked_requests":  2,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  13.30,
+                              "p95_match_us":  110.30,
+                              "blocked_by_type":  {
+                                                      "Fetch":  1,
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.youtube.com":  2
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20005,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  null,
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +2294ms] tab-1 SHIELDS_BLOCK (Script) https://static.doubleclick.net/instream/ad_status.js",
+                               "[TRACE +3591ms] tab-1 SHIELDS_BLOCK (Fetch) https://googleads.g.doubleclick.net/pagead/id"
+                           ]
+    },
+    {
+        "site":  "youtube_watch",
+        "mode":  "shields_off",
+        "url":  "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9145,
+        "status":  "complete",
+        "png_bytes":  495982,
+        "req_count":  230,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  183,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.20,
+                              "p95_match_us":  19.10,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  18,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                      "title":  "Me at the zoo - YouTube",
+                      "ready":  "complete",
+                      "textLen":  1849,
+                      "elems":  5147,
+                      "svgs":  187,
+                      "uses":  14,
+                      "imgs":  61,
+                      "imgsLoaded":  8,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  2603,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  true,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "google",
+        "mode":  "shields_on",
+        "url":  "https://www.google.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  8951,
+        "status":  "complete",
+        "png_bytes":  87274,
+        "req_count":  47,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  36,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  41.50,
+                              "p95_match_us":  87.20,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.google.com/",
+                      "title":  "Google",
+                      "ready":  "complete",
+                      "textLen":  253,
+                      "elems":  500,
+                      "svgs":  26,
+                      "uses":  0,
+                      "imgs":  7,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "google",
+        "mode":  "shields_off",
+        "url":  "https://www.google.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  8950,
+        "status":  "complete",
+        "png_bytes":  87274,
+        "req_count":  47,
+        "console_errors":  1,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  36,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  8.60,
+                              "p95_match_us":  20.80,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.google.com/",
+                      "title":  "Google",
+                      "ready":  "complete",
+                      "textLen":  253,
+                      "elems":  502,
+                      "svgs":  26,
+                      "uses":  0,
+                      "imgs":  7,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at https://www.google.com/:31:1147 document.fonts.check is not a function"
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.error] Error at https://www.google.com/:31:1147 document.fonts.check is not a function"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "gmail",
+        "mode":  "shields_on",
+        "url":  "https://mail.google.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9297,
+        "status":  "complete",
+        "png_bytes":  72403,
+        "req_count":  55,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  52,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  14.80,
+                              "p95_match_us":  77.50,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  14,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/\u0026emr=1\u0026followup=https://mail.google.com/mail/u/0/\u0026osid=1\u0026passive=1209600\u0026service=mail\u0026flowName=GlifWebSignIn\u0026flowEntry=ServiceLogin\u0026dsh=S-855590525:1798438584333872",
+                      "title":  "Gmail",
+                      "ready":  "complete",
+                      "textLen":  212,
+                      "elems":  631,
+                      "svgs":  3,
+                      "uses":  0,
+                      "imgs":  2,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "gmail",
+        "mode":  "shields_off",
+        "url":  "https://mail.google.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  8948,
+        "status":  "complete",
+        "png_bytes":  72403,
+        "req_count":  55,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  52,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  4.70,
+                              "p95_match_us":  20.40,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  16,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/\u0026emr=1\u0026followup=https://mail.google.com/mail/u/0/\u0026osid=1\u0026passive=1209600\u0026service=mail\u0026flowName=GlifWebSignIn\u0026flowEntry=ServiceLogin\u0026dsh=S1376020326:1798438593688899",
+                      "title":  "Gmail",
+                      "ready":  "complete",
+                      "textLen":  212,
+                      "elems":  630,
+                      "svgs":  3,
+                      "uses":  0,
+                      "imgs":  2,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "github",
+        "mode":  "shields_on",
+        "url":  "https://github.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11212,
+        "status":  "complete",
+        "png_bytes":  191733,
+        "req_count":  265,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  181,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  8.60,
+                              "p95_match_us":  76.30,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  90,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://github.com/",
+                      "title":  "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+                      "ready":  "complete",
+                      "textLen":  5739,
+                      "elems":  2054,
+                      "svgs":  92,
+                      "uses":  0,
+                      "imgs":  24,
+                      "imgsLoaded":  24,
+                      "imgsBroken":  0,
+                      "vids":  2,
+                      "ytd":  0,
+                      "scrollHeight":  7329,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "github",
+        "mode":  "shields_off",
+        "url":  "https://github.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11657,
+        "status":  "complete",
+        "png_bytes":  191733,
+        "req_count":  261,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  181,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  0.90,
+                              "p95_match_us":  23.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  85,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://github.com/",
+                      "title":  "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+                      "ready":  "complete",
+                      "textLen":  4333,
+                      "elems":  2051,
+                      "svgs":  92,
+                      "uses":  0,
+                      "imgs":  24,
+                      "imgsLoaded":  24,
+                      "imgsBroken":  0,
+                      "vids":  2,
+                      "ytd":  0,
+                      "scrollHeight":  7329,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "discord",
+        "mode":  "shields_on",
+        "url":  "https://discord.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  16673,
+        "status":  "complete",
+        "png_bytes":  638621,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  408,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  3,
+                              "median_match_us":  7.50,
+                              "p95_match_us":  106.20,
+                              "blocked_by_type":  {
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "discord.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  4612,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://discord.com/",
+                      "title":  "Discord - Group Chat That’s All Fun \u0026 Games",
+                      "ready":  "loading",
+                      "textLen":  2135,
+                      "elems":  1057,
+                      "svgs":  31,
+                      "uses":  0,
+                      "imgs":  171,
+                      "imgsLoaded":  166,
+                      "imgsBroken":  0,
+                      "vids":  6,
+                      "ytd":  0,
+                      "scrollHeight":  7980,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "discord",
+        "mode":  "shields_off",
+        "url":  "https://discord.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  12250,
+        "status":  "complete",
+        "png_bytes":  637353,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  412,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  0.80,
+                              "p95_match_us":  18.80,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  712,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://discord.com/",
+                      "title":  "Discord - Group Chat That’s All Fun \u0026 Games",
+                      "ready":  "complete",
+                      "textLen":  2133,
+                      "elems":  1203,
+                      "svgs":  31,
+                      "uses":  0,
+                      "imgs":  171,
+                      "imgsLoaded":  171,
+                      "imgsBroken":  0,
+                      "vids":  6,
+                      "ytd":  0,
+                      "scrollHeight":  7980,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "reddit",
+        "mode":  "shields_on",
+        "url":  "https://www.reddit.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9463,
+        "status":  "complete",
+        "png_bytes":  757344,
+        "req_count":  207,
+        "console_errors":  2,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  164,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  2,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  3,
+                              "median_match_us":  13.70,
+                              "p95_match_us":  108.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  17,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  2,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.reddit.com/?solution=b62e8d7af91b96b7b62e8d7af91b96b7\u0026js_challenge=1\u0026jsc_token=2824be10929bdc604753c70a67a1c33166088a43d23818e82f0a42ce8c201a19\u0026jsc_orig_r=",
+                      "title":  "Reddit - The heart of the internet",
+                      "ready":  "complete",
+                      "textLen":  1831,
+                      "elems":  1630,
+                      "svgs":  30,
+                      "uses":  0,
+                      "imgs":  36,
+                      "imgsLoaded":  36,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2698,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+                             "[TRACE +909ms] tab-1 req GET data:text/javascript,let%20navPromise%2ChasNativeNavigation%3Dtypeof%20window%3C%60u%60%26%26!!window.navigation%3Basync%20function%20getNavigation()%7Bif(!navPromise)if(prefersNavigationPolyfill())%7Bvar%20t%3BnavPromise%3D(t%3Dwindow).__shredditNavigationPolyfillInstall%3F%3F(t.__shredditNavigationPolyfillInstall%3DinstallPolyfill())%7Delse%20navPromise%3Dwindow.navigation%3FPromise.resolve(!1)%3AinstallPolyfill()%3Breturn%20await%20navPromise%2Cwindow.navigation%7Dfunction%20prefersNavigationPolyfill()%7Breturn%20document.documentElement.hasAttribute(%60data-prefer-navigation-polyfill%60)%26%26%2F%5Cb(%3F%3AFirefox%7CFxiOS)%5C%2F%2Fi.test(window.navigator.userAgent)%7Dasync%20function%20installPolyfill()%7Btry%7Blet%7BapplyPolyfill%3Ae%7D%3Dawait%20import(%60https%3A%2F%2Fwww.redditstatic.com%2Fshreddit%2Fapply-polyfill-V7rfsCUB.js%60)%3Breturn%20e()%2C!0%7Dcatch(e)%7Breturn%20window.Sentry%3F.captureException(Error(%60Navigation%20polyfill%20failed%20to%20initialize.%60%2C%7Bcause%3Ae%7D))%2C!1%7D%7Dconst%20sentryLazyLoader%3D(e%2Ct%2Cr%2Ci%2Ca%2Co%2Cs)%3D%3E%7Bvar%20c%3D!0%2Cl%3D!1%2Cu%3D!1%2Cd%3D%5B%5D%2Cf%3Dfunction(e)%7B(%60e%60in%20e%7C%7C%60p%60in%20e%7C%7Ce.f%26%26e.f.indexOf(%60capture%60)%3E-1%7C%7Ce.f%26%26e.f.indexOf(%60withScope%60)%3E-1%7C%7Ce.f%26%26e.f.indexOf(%60showReportDialog%60)%3E-1)%26%26c%26%26p(d)%2Cf.data.push(e)%7D%3Bf.data%3D%5B%5D%3Bfunction%20p(t)%7Bif(u)return%3Bu%3D!0%3Bfunction%20r()%7BgetNavigation().then(()%3D%3Eimport(%60https%3A%2F%2Fwww.redditstatic.com%2Fshreddit%2Fsentry-BnateBsO.js%60)).then(n%3D%3E%7Btry%7Be%5Bo%5D%3Dn.default%2Ce%5Bi%5D%3Dh%2Ce%5Ba%5D%3Dg%3Bvar%20r%3De%5Bo%5D%2Cc%3Dr.init%3Br.init%3Dfunction(e)%7Bvar%20t%3Ds%3Bfor(var%20n%20in%20e)Object.prototype.hasOwnProperty.call(e%2Cn)%26%26(t%5Bn%5D%3De%5Bn%5D)%3Bc(t)%7D%2Cm(t%2Cr)%7Dcatch(e)%7Bconsole.error(e)%7D%7D)%7D%60requestIdleCallback%60in%20e%3Fe.requestIdleCallback(r%2C%7Btimeout%3A3e3%7D)%3Ae.setTimeout(r%2C0)%7Dfunction%20m(t%2Cn)%7Btry%7Bfor(var%20r%3Df.data%2Co%3D0%3Bo%3Ct.length%3Bo%2B%2B)typeof%20t%5Bo%5D%3D%3D%60function%60%26%26t%5Bo%5D()%3Bvar%20s%3D!1%2Cc%3De.__SENTRY__%3Bc!%3D%3Dvoid%200%26%26c.hub%26%26c.hub.getClient()%26%26(s%3D!0)%3Bfor(var%20l%3D!1%2Co%3D0%3Bo%3Cr.length%3Bo%2B%2B)if(r%5Bo%5D.f)%7Bl%3D!0%3Bvar%20u%3Dr%5Bo%5D%3Bs%3D%3D%3D!1%26%26u.f!%3D%3D%60init%60%26%26n.init()%2Cs%3D!0%2Cu.f%26%26n%5Bu.f%5D.apply(n%2Cu.a)%7Ds%3D%3D%3D!1%26%26l%3D%3D%3D!1%26%26n.init()%3Bfor(var%20d%3De%5Bi%5D%2Cp%3De%5Ba%5D%2Co%3D0%3Bo%3Cr.length%3Bo%2B%2B)%60e%60in%20r%5Bo%5D%26%26d%3Fd.apply(e%2Cr%5Bo%5D.e)%3A%60p%60in%20r%5Bo%5D%26%26p%26%26p.apply(e%2C%5Br%5Bo%5D.p%5D)%7Dcatch(e)%7Bconsole.error(e)%7D%7De%5Bo%5D%3De%5Bo%5D%7C%7C%7B%7D%2Ce%5Bo%5D.onLoad%3Dfunction(e)%7Bd.push(e)%2C!(c%26%26!l)%26%26p(d)%7D%2Ce%5Bo%5D.forceLoad%3Dfunction()%7Bl%3D!0%2Cc%26%26setTimeout(function()%7Bp(d)%7D)%7D%2C%5B%60init%60%2C%60addBreadcrumb%60%2C%60captureMessage%60%2C%60captureException%60%2C%60captureEvent%60%2C%60configureScope%60%2C%60withScope%60%2C%60showReportDialog%60%5D.forEach(function(t)%7Be%5Bo%5D%5Bt%5D%3Dfunction()%7Bf(%7Bf%3At%2Ca%3Aarguments%7D)%7D%7D)%3Bvar%20h%3De%5Bi%5D%3Be%5Bi%5D%3Dfunction(t%2Cn%2Cr%2Ci%2Ca)%7Bf(%7Be%3A%5B%5D.slice.call(arguments)%7D)%2Ch%26%26h.apply(e%2Carguments)%7D%3Bvar%20g%3De%5Ba%5D%3Be%5Ba%5D%3Dfunction(t)%7Bf(%7Bp%3A%60reason%60in%20t%3Ft.reason%3A%60detail%60in%20t%26%26%60reason%60in%20t.detail%3Ft.detail.reason%3At%7D)%2Cg%26%26g.apply(e%2Carguments)%7D%2Cc%7C%7CsetTimeout(function()%7Bp(d)%7D)%7D%3Bvar%20browsers_list_default%3D%2FEdge%3F%5C%2F(1%7B2%7D%5B6-9%5D%7C1%5B2-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)%7CFirefox%5C%2F(1%7B2%7D%5B7-9%5D%7C1%5B2-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)%7CChrom(ium%7Ce)%5C%2F(4%5B1-9%5D%7C%5B5-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)(%5B%5Cd.%5D%2B%24%7C.*Safari%5C%2F(%3F!%5B%5Cd.%5D%2B%20Edge%5C%2F%5B%5Cd.%5D%2B%24))%7C(Maci%7CX1%7B2%7D).%2B%20Version%5C%2F(15%5C.%5Cd%2B%7C(1%5B6-9%5D%7C%5B2-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5C.%5Cd%2B)(%5B%2C.%5D%5Cd%2B%7C)(%20%5C(%5Cw%2B%5C)%7C)(%20Mobile%5C%2F%5Cw%2B%7C)%20Safari%5C%2F%7CChrome.%2BOPR%5C%2F(10%5B1-9%5D%7C1%5B1-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B%5C.%5Cd%2B%7C(CPU%5B%20%2B%5DOS%7CiPhone%5B%20%2B%5DOS%7CCPU%5B%20%2B%5DiPhone%7CCPU%20IPhone%20OS%7CCPU%20iPad%20OS)%5B%20%2B%5D%2B(15%5B._%5D%5Cd%2B%7C(1%5B6-9%5D%7C%5B2-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5B._%5D%5Cd%2B)(%5B._%5D%5Cd%2B%7C)%2F%3Bconst%20getErrorStringProperty%3D(e%2Ct)%3D%3E%7Bif(!(e%3D%3D%3Dnull%7C%7Ctypeof%20e!%3D%60object%60%26%26typeof%20e!%3D%60function%60))try%7Blet%20n%3De%5Bt%5D%3Breturn%20typeof%20n%3D%3D%60string%60%3Fn%3Avoid%200%7Dcatch%7Breturn%7D%7D%2CmessageFilterStrings%3D%5B%60window.performance.mark%20is%20not%20a%20function%60%2C%60performance.getEntriesByName%20is%20not%20a%20function%60%2C%60window.queueMicrotask%20is%20not%20a%20function%60%2C%60runCustomize%20is%20not%20defined%60%2C%60require%20is%20not%20defined%60%2C%60n.assignedElements%20is%20not%20a%20function%60%2C%60SymBrowser_ModifyAnchorTagWithTarget%60%2C%60ibFindAllVideos%60%2C%60Unexpected%20token%20\u0027for\u0027%60%5D%2CfilterBasedOnMessage%3De%3D%3E%7Blet%20t%3DgetErrorStringProperty(e.originalException%2C%60message%60)%3Breturn!!messageFilterStrings.some(e%3D%3Et%3F.includes(e))%7D%2CstackFilterStrings%3D%5B%60findTopmostVisibleElement%60%2C%60%40virtualstate%2Fnavigation%2Ftransition%2Fabort%60%5D%2CfilterBasedOnStack%3De%3D%3E%7Blet%20t%3DgetErrorStringProperty(e.originalException%2C%60stack%60)%3Breturn!!stackFilterStrings.some(e%3D%3Et%3F.includes(e))%7D%2CfilterBasedOnUserAgent%3De%3D%3E!browsers_list_default.test(e)%2CfilterEvent%3De%3D%3E%7Blet%20t%3DfilterBasedOnUserAgent(navigator.userAgent)%3Breturn!!(filterBasedOnMessage(e)%7C%7CfilterBasedOnStack(e)%7C%7Ct)%7D%2CSENTRY_CLIENT_ERROR_SAMPLE_RATE%3D.004%2CREDACTED_ACCOUNT_RECOVERY_TOKEN%3D%60REDACTED%60%2CACCOUNT_RECOVERY_PATH_PREFIX%3D%60%2Faccount%2Frecovery%2F%60%2CRECOVERY_PATH_TOKEN%3DRegExp(%60(%24%7BACCOUNT_RECOVERY_PATH_PREFIX%7D)%5B%5E%2F%3F%23%5D%2B%60%2C%60gi%60)%2CRECOVERY_TOKEN_ID_PARAM%3D%2F(%5B%3F%26%5Dtoken_id%3D)%5B%5E%26%23%5D*%2Fgi%3Bfunction%20redactAccountRecoveryToken(e)%7Breturn%20e.replace(RECOVERY_PATH_TOKEN%2C%60%241%24%7BREDACTED_ACCOUNT_RECOVERY_TOKEN%7D%60).replace(RECOVERY_TOKEN_ID_PARAM%2C%60%241%24%7BREDACTED_ACCOUNT_RECOVERY_TOKEN%7D%60)%7Dfunction%20redactAccountRecoveryTokensDeep(e)%7Breturn%20JSON.parse(JSON.stringify(e)%2C(e%2Ct)%3D%3Etypeof%20t%3D%3D%60string%60%3FredactAccountRecoveryToken(t)%3At)%7Dfunction%20isAccountRecoveryPath(e)%7Breturn%20e.toLowerCase().startsWith(ACCOUNT_RECOVERY_PATH_PREFIX)%7Dfunction%20getAdaptiveExperienceData(e%3Ddocument.querySelector(%60shreddit-app%60))%7Blet%20t%3De%3F.getAttribute(%60experience-tier%60)%3Breturn%7Badaptive_experience_context%3At%3D%3D%3D%60standard%60%7C%7Ct%3D%3D%3D%60constrained%60%3F%7Bexperience_tier%3At%7D%3A%7B%7D%7D%7Dconst%20MAX_BATCH_SIZE%3D10%2CBATCH_FLUSH_INTERVAL%3D2e3%2CerrorEventBatch%3D%5B%5D%2CgetCookie%3De%3D%3Edocument.cookie.split(%60%3B%60).map(e%3D%3Ee.trim()).filter(Boolean).map(e%3D%3Ee.split(%60%3D%60)).find((%5Bt%5D)%3D%3Et.trim()%3D%3D%3De)%3F.%5B1%5D%3F%3Fnull%3Blet%20batchFlushTimeout%3Dnull%3Bconst%20queueErrorEvent%3De%3D%3E%7BerrorEventBatch.push(e)%2CerrorEventBatch.length%3E%3D10%3F(batchFlushTimeout%26%26(clearTimeout(batchFlushTimeout)%2CbatchFlushTimeout%3Dnull)%2CflushErrorEventBatch(errorEventBatch))%3AbatchFlushTimeout%7C%7C(batchFlushTimeout%3DsetTimeout(()%3D%3E%7BbatchFlushTimeout%3Dnull%2CerrorEventBatch.length%3E0%26%26flushErrorEventBatch(errorEventBatch)%7D%2C2e3))%7D%2CflushErrorEventBatch%3Dasync(e%2Ct)%3D%3E%7Bif(e.length%3D%3D%3D0)return%3Blet%20n%3D%5B...e%5D%3Be.length%3D0%3Btry%7B(await%20fetch(%60%2Fsvc%2Fshreddit%2Fclient-errors%60%2C%7Bmethod%3A%60POST%60%2Cheaders%3A%7B%22Content-Type%22%3A%60application%2Fjson%60%7D%2Cbody%3AJSON.stringify(%7Bcsrf_token%3AgetCookie(%60csrf_token%60)%2Cerrors%3An%7D)%2Ckeepalive%3At%3F.keepalive%7D)).status%3E%3D500%26%26(failureModeEnabled%3D!0)%7Dcatch%7BfailureModeEnabled%3D!0%7D%7D%2ChandlePageHide%3D()%3D%3E%7BbatchFlushTimeout%26%26(clearTimeout(batchFlushTimeout)%2CbatchFlushTimeout%3Dnull)%2CflushErrorEventBatch(errorEventBatch%2C%7Bkeepalive%3A!0%7D)%7D%3Bdocument.addEventListener(%60visibilitychange%60%2C()%3D%3E%7Bdocument.visibilityState%3D%3D%3D%60hidden%60%26%26handlePageHide()%7D)%2Cwindow.addEventListener(%60pagehide%60%2ChandlePageHide)%3Blet%20failureModeEnabled%3D!1%3Bconst%20extractErrorMessage%3De%3D%3E%7Blet%20t%3De.exception%3F.values%3F.%5B0%5D%3Breturn!t%3F.type%7C%7C!t%3F.value%3F%60%60%3A%60%24%7Bt.type%7D%3A%20%24%7Bt.value%7D%60%7D%2CgetExceptionStack%3De%3D%3E%7Bif(!(e%3D%3D%3Dnull%7C%7Ctypeof%20e!%3D%60object%60%26%26typeof%20e!%3D%60function%60))try%7Blet%7Bstack%3At%7D%3De%3Breturn%20typeof%20t%3D%3D%60string%60%26%26t.length%3E0%3Ft%3Avoid%200%7Dcatch%7Breturn%7D%7D%2CformatSentryStackTrace%3D(e%2Ct)%3D%3E%7Bif(t%3F.frames%3F.length)return%5Be%2C...%5B...t.frames%5D.reverse().map(e%3D%3E%60%20%20%20%20at%20%24%7Be.function%7C%7C%60%3Canonymous%3E%60%7D%20(%24%7Be.filename%7C%7C%60%3Cunknown%3E%60%7D%24%7Be.lineno%3D%3D%3Dvoid%200%3F%60%60%3A%60%3A%24%7Be.lineno%7D%60%7D%24%7Be.colno%3D%3D%3Dvoid%200%3F%60%60%3A%60%3A%24%7Be.colno%7D%60%7D)%60)%5D.join(%60%0A%60)%7D%2CextractErrorStack%3D(e%2Ct%2Cn)%3D%3EgetExceptionStack(t.originalException)%3F%3FgetExceptionStack(t.syntheticException)%3F%3FformatSentryStackTrace(n%2Ce.exception%3F.values%5B0%5D%3F.stacktrace)%3F%3FformatSentryStackTrace(n%2Ce.stacktrace)%3F%3FError(n).stack%3F%3Fn%2CredactEventOnAccountRecoveryPage%3De%3D%3EisAccountRecoveryPath(window.location.pathname)%3FredactAccountRecoveryTokensDeep(e)%3Ae%2CsentryBeforeSend%3D(e%2Ct)%3D%3E%7Bif(filterEvent(t))return%20null%3Blet%20n%3DMath.random()%3C(SENTRY_CONFIG.sampleRate%3F%3F.004)%3Bif(!failureModeEnabled%26%26e.exception)%7Blet%20n%3D%60unknown%60%2Cr%3D%60unknown%60%2Ci%3Ddocument.querySelector(%60shreddit-app%60)%2Ca%3Di%3F.getAttribute(%60release%60)%3BcustomElements.get(%60shreddit-app%60)%26%26typeof%20i%3F._trackEvent%3D%3D%60function%60%26%26(n%3Di.pageType%7C%7C%60unknown%60%2Cr%3Di.routeName%7C%7C%60unknown%60)%3Blet%20o%3DextractErrorMessage(e)%3Bo%26%26queueErrorEvent(redactEventOnAccountRecoveryPage(%7Bmessage%3Ao%2Cstack%3AextractErrorStack(e%2Ct%2Co)%2Cpage_type%3An%2Croute_name%3Ar%2C...a%3F%7Brelease%3Aa%7D%3A%7B%7D%2CctData%3Ai%3F.ctData%2C...getAdaptiveExperienceData(i)%7D))%7Dreturn%20n%3FredactEventOnAccountRecoveryPage(e)%3Anull%7D%2CinitializeSentry%3D(e%3DsentryLazyLoader)%3D%3E%7Be(window%2Cdocument%2C%60script%60%2C%60onerror%60%2C%60onunhandledrejection%60%2C%60Sentry%60%2C%7Benabled%3ASENTRY_CONFIG.enabled%2Cdsn%3ASENTRY_CONFIG.dsn%2Cenvironment%3ASENTRY_CONFIG.environment%2Crelease%3A%60268ab9eb01ecab3717ae053e6660290cc7eb602d%60%2CattachStacktrace%3A!0%2CbeforeSend%3AsentryBeforeSend%7D)%7D%3BinitializeSentry()%3B",
+                             "[TRACE +909ms] tab-1 req GET data:text/javascript,let%20navPromise%2ChasNativeNavigation%3Dtypeof%20window%3C%60u%60%26%26!!window.navigation%3Basync%20function%20getNavigation()%7Bif(!navPromise)if(prefersNavigationPolyfill())%7Bvar%20t%3BnavPromise%3D(t%3Dwindow).__shredditNavigationPolyfillInstall%3F%3F(t.__shredditNavigationPolyfillInstall%3DinstallPolyfill())%7Delse%20navPromise%3Dwindow.navigation%3FPromise.resolve(!1)%3AinstallPolyfill()%3Breturn%20await%20navPromise%2Cwindow.navigation%7Dfunction%20prefersNavigationPolyfill()%7Breturn%20document.documentElement.hasAttribute(%60data-prefer-navigation-polyfill%60)%26%26%2F%5Cb(%3F%3AFirefox%7CFxiOS)%5C%2F%2Fi.test(window.navigator.userAgent)%7Dasync%20function%20installPolyfill()%7Btry%7Blet%7BapplyPolyfill%3Ae%7D%3Dawait%20import(%60https%3A%2F%2Fwww.redditstatic.com%2Fshreddit%2Fapply-polyfill-V7rfsCUB.js%60)%3Breturn%20e()%2C!0%7Dcatch(e)%7Breturn%20window.Sentry%3F.captureException(Error(%60Navigation%20polyfill%20failed%20to%20initialize.%60%2C%7Bcause%3Ae%7D))%2C!1%7D%7Dconst%20sentryLazyLoader%3D(e%2Ct%2Cr%2Ci%2Ca%2Co%2Cs)%3D%3E%7Bvar%20c%3D!0%2Cl%3D!1%2Cu%3D!1%2Cd%3D%5B%5D%2Cf%3Dfunction(e)%7B(%60e%60in%20e%7C%7C%60p%60in%20e%7C%7Ce.f%26%26e.f.indexOf(%60capture%60)%3E-1%7C%7Ce.f%26%26e.f.indexOf(%60withScope%60)%3E-1%7C%7Ce.f%26%26e.f.indexOf(%60showReportDialog%60)%3E-1)%26%26c%26%26p(d)%2Cf.data.push(e)%7D%3Bf.data%3D%5B%5D%3Bfunction%20p(t)%7Bif(u)return%3Bu%3D!0%3Bfunction%20r()%7BgetNavigation().then(()%3D%3Eimport(%60https%3A%2F%2Fwww.redditstatic.com%2Fshreddit%2Fsentry-BnateBsO.js%60)).then(n%3D%3E%7Btry%7Be%5Bo%5D%3Dn.default%2Ce%5Bi%5D%3Dh%2Ce%5Ba%5D%3Dg%3Bvar%20r%3De%5Bo%5D%2Cc%3Dr.init%3Br.init%3Dfunction(e)%7Bvar%20t%3Ds%3Bfor(var%20n%20in%20e)Object.prototype.hasOwnProperty.call(e%2Cn)%26%26(t%5Bn%5D%3De%5Bn%5D)%3Bc(t)%7D%2Cm(t%2Cr)%7Dcatch(e)%7Bconsole.error(e)%7D%7D)%7D%60requestIdleCallback%60in%20e%3Fe.requestIdleCallback(r%2C%7Btimeout%3A3e3%7D)%3Ae.setTimeout(r%2C0)%7Dfunction%20m(t%2Cn)%7Btry%7Bfor(var%20r%3Df.data%2Co%3D0%3Bo%3Ct.length%3Bo%2B%2B)typeof%20t%5Bo%5D%3D%3D%60function%60%26%26t%5Bo%5D()%3Bvar%20s%3D!1%2Cc%3De.__SENTRY__%3Bc!%3D%3Dvoid%200%26%26c.hub%26%26c.hub.getClient()%26%26(s%3D!0)%3Bfor(var%20l%3D!1%2Co%3D0%3Bo%3Cr.length%3Bo%2B%2B)if(r%5Bo%5D.f)%7Bl%3D!0%3Bvar%20u%3Dr%5Bo%5D%3Bs%3D%3D%3D!1%26%26u.f!%3D%3D%60init%60%26%26n.init()%2Cs%3D!0%2Cu.f%26%26n%5Bu.f%5D.apply(n%2Cu.a)%7Ds%3D%3D%3D!1%26%26l%3D%3D%3D!1%26%26n.init()%3Bfor(var%20d%3De%5Bi%5D%2Cp%3De%5Ba%5D%2Co%3D0%3Bo%3Cr.length%3Bo%2B%2B)%60e%60in%20r%5Bo%5D%26%26d%3Fd.apply(e%2Cr%5Bo%5D.e)%3A%60p%60in%20r%5Bo%5D%26%26p%26%26p.apply(e%2C%5Br%5Bo%5D.p%5D)%7Dcatch(e)%7Bconsole.error(e)%7D%7De%5Bo%5D%3De%5Bo%5D%7C%7C%7B%7D%2Ce%5Bo%5D.onLoad%3Dfunction(e)%7Bd.push(e)%2C!(c%26%26!l)%26%26p(d)%7D%2Ce%5Bo%5D.forceLoad%3Dfunction()%7Bl%3D!0%2Cc%26%26setTimeout(function()%7Bp(d)%7D)%7D%2C%5B%60init%60%2C%60addBreadcrumb%60%2C%60captureMessage%60%2C%60captureException%60%2C%60captureEvent%60%2C%60configureScope%60%2C%60withScope%60%2C%60showReportDialog%60%5D.forEach(function(t)%7Be%5Bo%5D%5Bt%5D%3Dfunction()%7Bf(%7Bf%3At%2Ca%3Aarguments%7D)%7D%7D)%3Bvar%20h%3De%5Bi%5D%3Be%5Bi%5D%3Dfunction(t%2Cn%2Cr%2Ci%2Ca)%7Bf(%7Be%3A%5B%5D.slice.call(arguments)%7D)%2Ch%26%26h.apply(e%2Carguments)%7D%3Bvar%20g%3De%5Ba%5D%3Be%5Ba%5D%3Dfunction(t)%7Bf(%7Bp%3A%60reason%60in%20t%3Ft.reason%3A%60detail%60in%20t%26%26%60reason%60in%20t.detail%3Ft.detail.reason%3At%7D)%2Cg%26%26g.apply(e%2Carguments)%7D%2Cc%7C%7CsetTimeout(function()%7Bp(d)%7D)%7D%3Bvar%20browsers_list_default%3D%2FEdge%3F%5C%2F(1%7B2%7D%5B6-9%5D%7C1%5B2-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)%7CFirefox%5C%2F(1%7B2%7D%5B7-9%5D%7C1%5B2-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)%7CChrom(ium%7Ce)%5C%2F(4%5B1-9%5D%7C%5B5-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)(%5B%5Cd.%5D%2B%24%7C.*Safari%5C%2F(%3F!%5B%5Cd.%5D%2B%20Edge%5C%2F%5B%5Cd.%5D%2B%24))%7C(Maci%7CX1%7B2%7D).%2B%20Version%5C%2F(15%5C.%5Cd%2B%7C(1%5B6-9%5D%7C%5B2-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5C.%5Cd%2B)(%5B%2C.%5D%5Cd%2B%7C)(%20%5C(%5Cw%2B%5C)%7C)(%20Mobile%5C%2F%5Cw%2B%7C)%20Safari%5C%2F%7CChrome.%2BOPR%5C%2F(10%5B1-9%5D%7C1%5B1-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B%5C.%5Cd%2B%7C(CPU%5B%20%2B%5DOS%7CiPhone%5B%20%2B%5DOS%7CCPU%5B%20%2B%5DiPhone%7CCPU%20IPhone%20OS%7CCPU%20iPad%20OS)%5B%20%2B%5D%2B(15%5B._%5D%5Cd%2B%7C(1%5B6-9%5D%7C%5B2-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5B._%5D%5Cd%2B)(%5B._%5D%5Cd%2B%7C)%2F%3Bconst%20getErrorStringProperty%3D(e%2Ct)%3D%3E%7Bif(!(e%3D%3D%3Dnull%7C%7Ctypeof%20e!%3D%60object%60%26%26typeof%20e!%3D%60function%60))try%7Blet%20n%3De%5Bt%5D%3Breturn%20typeof%20n%3D%3D%60string%60%3Fn%3Avoid%200%7Dcatch%7Breturn%7D%7D%2CmessageFilterStrings%3D%5B%60window.performance.mark%20is%20not%20a%20function%60%2C%60performance.getEntriesByName%20is%20not%20a%20function%60%2C%60window.queueMicrotask%20is%20not%20a%20function%60%2C%60runCustomize%20is%20not%20defined%60%2C%60require%20is%20not%20defined%60%2C%60n.assignedElements%20is%20not%20a%20function%60%2C%60SymBrowser_ModifyAnchorTagWithTarget%60%2C%60ibFindAllVideos%60%2C%60Unexpected%20token%20\u0027for\u0027%60%5D%2CfilterBasedOnMessage%3De%3D%3E%7Blet%20t%3DgetErrorStringProperty(e.originalException%2C%60message%60)%3Breturn!!messageFilterStrings.some(e%3D%3Et%3F.includes(e))%7D%2CstackFilterStrings%3D%5B%60findTopmostVisibleElement%60%2C%60%40virtualstate%2Fnavigation%2Ftransition%2Fabort%60%5D%2CfilterBasedOnStack%3De%3D%3E%7Blet%20t%3DgetErrorStringProperty(e.originalException%2C%60stack%60)%3Breturn!!stackFilterStrings.some(e%3D%3Et%3F.includes(e))%7D%2CfilterBasedOnUserAgent%3De%3D%3E!browsers_list_default.test(e)%2CfilterEvent%3De%3D%3E%7Blet%20t%3DfilterBasedOnUserAgent(navigator.userAgent)%3Breturn!!(filterBasedOnMessage(e)%7C%7CfilterBasedOnStack(e)%7C%7Ct)%7D%2CSENTRY_CLIENT_ERROR_SAMPLE_RATE%3D.004%2CREDACTED_ACCOUNT_RECOVERY_TOKEN%3D%60REDACTED%60%2CACCOUNT_RECOVERY_PATH_PREFIX%3D%60%2Faccount%2Frecovery%2F%60%2CRECOVERY_PATH_TOKEN%3DRegExp(%60(%24%7BACCOUNT_RECOVERY_PATH_PREFIX%7D)%5B%5E%2F%3F%23%5D%2B%60%2C%60gi%60)%2CRECOVERY_TOKEN_ID_PARAM%3D%2F(%5B%3F%26%5Dtoken_id%3D)%5B%5E%26%23%5D*%2Fgi%3Bfunction%20redactAccountRecoveryToken(e)%7Breturn%20e.replace(RECOVERY_PATH_TOKEN%2C%60%241%24%7BREDACTED_ACCOUNT_RECOVERY_TOKEN%7D%60).replace(RECOVERY_TOKEN_ID_PARAM%2C%60%241%24%7BREDACTED_ACCOUNT_RECOVERY_TOKEN%7D%60)%7Dfunction%20redactAccountRecoveryTokensDeep(e)%7Breturn%20JSON.parse(JSON.stringify(e)%2C(e%2Ct)%3D%3Etypeof%20t%3D%3D%60string%60%3FredactAccountRecoveryToken(t)%3At)%7Dfunction%20isAccountRecoveryPath(e)%7Breturn%20e.toLowerCase().startsWith(ACCOUNT_RECOVERY_PATH_PREFIX)%7Dfunction%20getAdaptiveExperienceData(e%3Ddocument.querySelector(%60shreddit-app%60))%7Blet%20t%3De%3F.getAttribute(%60experience-tier%60)%3Breturn%7Badaptive_experience_context%3At%3D%3D%3D%60standard%60%7C%7Ct%3D%3D%3D%60constrained%60%3F%7Bexperience_tier%3At%7D%3A%7B%7D%7D%7Dconst%20MAX_BATCH_SIZE%3D10%2CBATCH_FLUSH_INTERVAL%3D2e3%2CerrorEventBatch%3D%5B%5D%2CgetCookie%3De%3D%3Edocument.cookie.split(%60%3B%60).map(e%3D%3Ee.trim()).filter(Boolean).map(e%3D%3Ee.split(%60%3D%60)).find((%5Bt%5D)%3D%3Et.trim()%3D%3D%3De)%3F.%5B1%5D%3F%3Fnull%3Blet%20batchFlushTimeout%3Dnull%3Bconst%20queueErrorEvent%3De%3D%3E%7BerrorEventBatch.push(e)%2CerrorEventBatch.length%3E%3D10%3F(batchFlushTimeout%26%26(clearTimeout(batchFlushTimeout)%2CbatchFlushTimeout%3Dnull)%2CflushErrorEventBatch(errorEventBatch))%3AbatchFlushTimeout%7C%7C(batchFlushTimeout%3DsetTimeout(()%3D%3E%7BbatchFlushTimeout%3Dnull%2CerrorEventBatch.length%3E0%26%26flushErrorEventBatch(errorEventBatch)%7D%2C2e3))%7D%2CflushErrorEventBatch%3Dasync(e%2Ct)%3D%3E%7Bif(e.length%3D%3D%3D0)return%3Blet%20n%3D%5B...e%5D%3Be.length%3D0%3Btry%7B(await%20fetch(%60%2Fsvc%2Fshreddit%2Fclient-errors%60%2C%7Bmethod%3A%60POST%60%2Cheaders%3A%7B%22Content-Type%22%3A%60application%2Fjson%60%7D%2Cbody%3AJSON.stringify(%7Bcsrf_token%3AgetCookie(%60csrf_token%60)%2Cerrors%3An%7D)%2Ckeepalive%3At%3F.keepalive%7D)).status%3E%3D500%26%26(failureModeEnabled%3D!0)%7Dcatch%7BfailureModeEnabled%3D!0%7D%7D%2ChandlePageHide%3D()%3D%3E%7BbatchFlushTimeout%26%26(clearTimeout(batchFlushTimeout)%2CbatchFlushTimeout%3Dnull)%2CflushErrorEventBatch(errorEventBatch%2C%7Bkeepalive%3A!0%7D)%7D%3Bdocument.addEventListener(%60visibilitychange%60%2C()%3D%3E%7Bdocument.visibilityState%3D%3D%3D%60hidden%60%26%26handlePageHide()%7D)%2Cwindow.addEventListener(%60pagehide%60%2ChandlePageHide)%3Blet%20failureModeEnabled%3D!1%3Bconst%20extractErrorMessage%3De%3D%3E%7Blet%20t%3De.exception%3F.values%3F.%5B0%5D%3Breturn!t%3F.type%7C%7C!t%3F.value%3F%60%60%3A%60%24%7Bt.type%7D%3A%20%24%7Bt.value%7D%60%7D%2CgetExceptionStack%3De%3D%3E%7Bif(!(e%3D%3D%3Dnull%7C%7Ctypeof%20e!%3D%60object%60%26%26typeof%20e!%3D%60function%60))try%7Blet%7Bstack%3At%7D%3De%3Breturn%20typeof%20t%3D%3D%60string%60%26%26t.length%3E0%3Ft%3Avoid%200%7Dcatch%7Breturn%7D%7D%2CformatSentryStackTrace%3D(e%2Ct)%3D%3E%7Bif(t%3F.frames%3F.length)return%5Be%2C...%5B...t.frames%5D.reverse().map(e%3D%3E%60%20%20%20%20at%20%24%7Be.function%7C%7C%60%3Canonymous%3E%60%7D%20(%24%7Be.filename%7C%7C%60%3Cunknown%3E%60%7D%24%7Be.lineno%3D%3D%3Dvoid%200%3F%60%60%3A%60%3A%24%7Be.lineno%7D%60%7D%24%7Be.colno%3D%3D%3Dvoid%200%3F%60%60%3A%60%3A%24%7Be.colno%7D%60%7D)%60)%5D.join(%60%0A%60)%7D%2CextractErrorStack%3D(e%2Ct%2Cn)%3D%3EgetExceptionStack(t.originalException)%3F%3FgetExceptionStack(t.syntheticException)%3F%3FformatSentryStackTrace(n%2Ce.exception%3F.values%5B0%5D%3F.stacktrace)%3F%3FformatSentryStackTrace(n%2Ce.stacktrace)%3F%3FError(n).stack%3F%3Fn%2CredactEventOnAccountRecoveryPage%3De%3D%3EisAccountRecoveryPath(window.location.pathname)%3FredactAccountRecoveryTokensDeep(e)%3Ae%2CsentryBeforeSend%3D(e%2Ct)%3D%3E%7Bif(filterEvent(t))return%20null%3Blet%20n%3DMath.random()%3C(SENTRY_CONFIG.sampleRate%3F%3F.004)%3Bif(!failureModeEnabled%26%26e.exception)%7Blet%20n%3D%60unknown%60%2Cr%3D%60unknown%60%2Ci%3Ddocument.querySelector(%60shreddit-app%60)%2Ca%3Di%3F.getAttribute(%60release%60)%3BcustomElements.get(%60shreddit-app%60)%26%26typeof%20i%3F._trackEvent%3D%3D%60function%60%26%26(n%3Di.pageType%7C%7C%60unknown%60%2Cr%3Di.routeName%7C%7C%60unknown%60)%3Blet%20o%3DextractErrorMessage(e)%3Bo%26%26queueErrorEvent(redactEventOnAccountRecoveryPage(%7Bmessage%3Ao%2Cstack%3AextractErrorStack(e%2Ct%2Co)%2Cpage_type%3An%2Croute_name%3Ar%2C...a%3F%7Brelease%3Aa%7D%3A%7B%7D%2CctData%3Ai%3F.ctData%2C...getAdaptiveExperienceData(i)%7D))%7Dreturn%20n%3FredactEventOnAccountRecoveryPage(e)%3Anull%7D%2CinitializeSentry%3D(e%3DsentryLazyLoader)%3D%3E%7Be(window%2Cdocument%2C%60script%60%2C%60onerror%60%2C%60onunhandledrejection%60%2C%60Sentry%60%2C%7Benabled%3ASENTRY_CONFIG.enabled%2Cdsn%3ASENTRY_CONFIG.dsn%2Cenvironment%3ASENTRY_CONFIG.environment%2Crelease%3A%60268ab9eb01ecab3717ae053e6660290cc7eb602d%60%2CattachStacktrace%3A!0%2CbeforeSend%3AsentryBeforeSend%7D)%7D%3BinitializeSentry()%3B"
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "reddit",
+        "mode":  "shields_off",
+        "url":  "https://www.reddit.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9191,
+        "status":  "complete",
+        "png_bytes":  756762,
+        "req_count":  206,
+        "console_errors":  2,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  163,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.80,
+                              "p95_match_us":  31.30,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  16,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  2,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.reddit.com/?solution=5e5f651a2e2bd3b55e5f651a2e2bd3b5\u0026js_challenge=1\u0026jsc_token=2824be10929bdc604753c70a67a1c331530a290a71f1906f66e1beb99f4957c4\u0026jsc_orig_r=",
+                      "title":  "Reddit - The heart of the internet",
+                      "ready":  "complete",
+                      "textLen":  1828,
+                      "elems":  1660,
+                      "svgs":  30,
+                      "uses":  0,
+                      "imgs":  36,
+                      "imgsLoaded":  36,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2698,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+                             "[TRACE +832ms] tab-1 req GET data:text/javascript,let%20navPromise%2ChasNativeNavigation%3Dtypeof%20window%3C%60u%60%26%26!!window.navigation%3Basync%20function%20getNavigation()%7Bif(!navPromise)if(prefersNavigationPolyfill())%7Bvar%20t%3BnavPromise%3D(t%3Dwindow).__shredditNavigationPolyfillInstall%3F%3F(t.__shredditNavigationPolyfillInstall%3DinstallPolyfill())%7Delse%20navPromise%3Dwindow.navigation%3FPromise.resolve(!1)%3AinstallPolyfill()%3Breturn%20await%20navPromise%2Cwindow.navigation%7Dfunction%20prefersNavigationPolyfill()%7Breturn%20document.documentElement.hasAttribute(%60data-prefer-navigation-polyfill%60)%26%26%2F%5Cb(%3F%3AFirefox%7CFxiOS)%5C%2F%2Fi.test(window.navigator.userAgent)%7Dasync%20function%20installPolyfill()%7Btry%7Blet%7BapplyPolyfill%3Ae%7D%3Dawait%20import(%60https%3A%2F%2Fwww.redditstatic.com%2Fshreddit%2Fapply-polyfill-V7rfsCUB.js%60)%3Breturn%20e()%2C!0%7Dcatch(e)%7Breturn%20window.Sentry%3F.captureException(Error(%60Navigation%20polyfill%20failed%20to%20initialize.%60%2C%7Bcause%3Ae%7D))%2C!1%7D%7Dconst%20sentryLazyLoader%3D(e%2Ct%2Cr%2Ci%2Ca%2Co%2Cs)%3D%3E%7Bvar%20c%3D!0%2Cl%3D!1%2Cu%3D!1%2Cd%3D%5B%5D%2Cf%3Dfunction(e)%7B(%60e%60in%20e%7C%7C%60p%60in%20e%7C%7Ce.f%26%26e.f.indexOf(%60capture%60)%3E-1%7C%7Ce.f%26%26e.f.indexOf(%60withScope%60)%3E-1%7C%7Ce.f%26%26e.f.indexOf(%60showReportDialog%60)%3E-1)%26%26c%26%26p(d)%2Cf.data.push(e)%7D%3Bf.data%3D%5B%5D%3Bfunction%20p(t)%7Bif(u)return%3Bu%3D!0%3Bfunction%20r()%7BgetNavigation().then(()%3D%3Eimport(%60https%3A%2F%2Fwww.redditstatic.com%2Fshreddit%2Fsentry-BnateBsO.js%60)).then(n%3D%3E%7Btry%7Be%5Bo%5D%3Dn.default%2Ce%5Bi%5D%3Dh%2Ce%5Ba%5D%3Dg%3Bvar%20r%3De%5Bo%5D%2Cc%3Dr.init%3Br.init%3Dfunction(e)%7Bvar%20t%3Ds%3Bfor(var%20n%20in%20e)Object.prototype.hasOwnProperty.call(e%2Cn)%26%26(t%5Bn%5D%3De%5Bn%5D)%3Bc(t)%7D%2Cm(t%2Cr)%7Dcatch(e)%7Bconsole.error(e)%7D%7D)%7D%60requestIdleCallback%60in%20e%3Fe.requestIdleCallback(r%2C%7Btimeout%3A3e3%7D)%3Ae.setTimeout(r%2C0)%7Dfunction%20m(t%2Cn)%7Btry%7Bfor(var%20r%3Df.data%2Co%3D0%3Bo%3Ct.length%3Bo%2B%2B)typeof%20t%5Bo%5D%3D%3D%60function%60%26%26t%5Bo%5D()%3Bvar%20s%3D!1%2Cc%3De.__SENTRY__%3Bc!%3D%3Dvoid%200%26%26c.hub%26%26c.hub.getClient()%26%26(s%3D!0)%3Bfor(var%20l%3D!1%2Co%3D0%3Bo%3Cr.length%3Bo%2B%2B)if(r%5Bo%5D.f)%7Bl%3D!0%3Bvar%20u%3Dr%5Bo%5D%3Bs%3D%3D%3D!1%26%26u.f!%3D%3D%60init%60%26%26n.init()%2Cs%3D!0%2Cu.f%26%26n%5Bu.f%5D.apply(n%2Cu.a)%7Ds%3D%3D%3D!1%26%26l%3D%3D%3D!1%26%26n.init()%3Bfor(var%20d%3De%5Bi%5D%2Cp%3De%5Ba%5D%2Co%3D0%3Bo%3Cr.length%3Bo%2B%2B)%60e%60in%20r%5Bo%5D%26%26d%3Fd.apply(e%2Cr%5Bo%5D.e)%3A%60p%60in%20r%5Bo%5D%26%26p%26%26p.apply(e%2C%5Br%5Bo%5D.p%5D)%7Dcatch(e)%7Bconsole.error(e)%7D%7De%5Bo%5D%3De%5Bo%5D%7C%7C%7B%7D%2Ce%5Bo%5D.onLoad%3Dfunction(e)%7Bd.push(e)%2C!(c%26%26!l)%26%26p(d)%7D%2Ce%5Bo%5D.forceLoad%3Dfunction()%7Bl%3D!0%2Cc%26%26setTimeout(function()%7Bp(d)%7D)%7D%2C%5B%60init%60%2C%60addBreadcrumb%60%2C%60captureMessage%60%2C%60captureException%60%2C%60captureEvent%60%2C%60configureScope%60%2C%60withScope%60%2C%60showReportDialog%60%5D.forEach(function(t)%7Be%5Bo%5D%5Bt%5D%3Dfunction()%7Bf(%7Bf%3At%2Ca%3Aarguments%7D)%7D%7D)%3Bvar%20h%3De%5Bi%5D%3Be%5Bi%5D%3Dfunction(t%2Cn%2Cr%2Ci%2Ca)%7Bf(%7Be%3A%5B%5D.slice.call(arguments)%7D)%2Ch%26%26h.apply(e%2Carguments)%7D%3Bvar%20g%3De%5Ba%5D%3Be%5Ba%5D%3Dfunction(t)%7Bf(%7Bp%3A%60reason%60in%20t%3Ft.reason%3A%60detail%60in%20t%26%26%60reason%60in%20t.detail%3Ft.detail.reason%3At%7D)%2Cg%26%26g.apply(e%2Carguments)%7D%2Cc%7C%7CsetTimeout(function()%7Bp(d)%7D)%7D%3Bvar%20browsers_list_default%3D%2FEdge%3F%5C%2F(1%7B2%7D%5B6-9%5D%7C1%5B2-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)%7CFirefox%5C%2F(1%7B2%7D%5B7-9%5D%7C1%5B2-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)%7CChrom(ium%7Ce)%5C%2F(4%5B1-9%5D%7C%5B5-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)(%5B%5Cd.%5D%2B%24%7C.*Safari%5C%2F(%3F!%5B%5Cd.%5D%2B%20Edge%5C%2F%5B%5Cd.%5D%2B%24))%7C(Maci%7CX1%7B2%7D).%2B%20Version%5C%2F(15%5C.%5Cd%2B%7C(1%5B6-9%5D%7C%5B2-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5C.%5Cd%2B)(%5B%2C.%5D%5Cd%2B%7C)(%20%5C(%5Cw%2B%5C)%7C)(%20Mobile%5C%2F%5Cw%2B%7C)%20Safari%5C%2F%7CChrome.%2BOPR%5C%2F(10%5B1-9%5D%7C1%5B1-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B%5C.%5Cd%2B%7C(CPU%5B%20%2B%5DOS%7CiPhone%5B%20%2B%5DOS%7CCPU%5B%20%2B%5DiPhone%7CCPU%20IPhone%20OS%7CCPU%20iPad%20OS)%5B%20%2B%5D%2B(15%5B._%5D%5Cd%2B%7C(1%5B6-9%5D%7C%5B2-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5B._%5D%5Cd%2B)(%5B._%5D%5Cd%2B%7C)%2F%3Bconst%20getErrorStringProperty%3D(e%2Ct)%3D%3E%7Bif(!(e%3D%3D%3Dnull%7C%7Ctypeof%20e!%3D%60object%60%26%26typeof%20e!%3D%60function%60))try%7Blet%20n%3De%5Bt%5D%3Breturn%20typeof%20n%3D%3D%60string%60%3Fn%3Avoid%200%7Dcatch%7Breturn%7D%7D%2CmessageFilterStrings%3D%5B%60window.performance.mark%20is%20not%20a%20function%60%2C%60performance.getEntriesByName%20is%20not%20a%20function%60%2C%60window.queueMicrotask%20is%20not%20a%20function%60%2C%60runCustomize%20is%20not%20defined%60%2C%60require%20is%20not%20defined%60%2C%60n.assignedElements%20is%20not%20a%20function%60%2C%60SymBrowser_ModifyAnchorTagWithTarget%60%2C%60ibFindAllVideos%60%2C%60Unexpected%20token%20\u0027for\u0027%60%5D%2CfilterBasedOnMessage%3De%3D%3E%7Blet%20t%3DgetErrorStringProperty(e.originalException%2C%60message%60)%3Breturn!!messageFilterStrings.some(e%3D%3Et%3F.includes(e))%7D%2CstackFilterStrings%3D%5B%60findTopmostVisibleElement%60%2C%60%40virtualstate%2Fnavigation%2Ftransition%2Fabort%60%5D%2CfilterBasedOnStack%3De%3D%3E%7Blet%20t%3DgetErrorStringProperty(e.originalException%2C%60stack%60)%3Breturn!!stackFilterStrings.some(e%3D%3Et%3F.includes(e))%7D%2CfilterBasedOnUserAgent%3De%3D%3E!browsers_list_default.test(e)%2CfilterEvent%3De%3D%3E%7Blet%20t%3DfilterBasedOnUserAgent(navigator.userAgent)%3Breturn!!(filterBasedOnMessage(e)%7C%7CfilterBasedOnStack(e)%7C%7Ct)%7D%2CSENTRY_CLIENT_ERROR_SAMPLE_RATE%3D.004%2CREDACTED_ACCOUNT_RECOVERY_TOKEN%3D%60REDACTED%60%2CACCOUNT_RECOVERY_PATH_PREFIX%3D%60%2Faccount%2Frecovery%2F%60%2CRECOVERY_PATH_TOKEN%3DRegExp(%60(%24%7BACCOUNT_RECOVERY_PATH_PREFIX%7D)%5B%5E%2F%3F%23%5D%2B%60%2C%60gi%60)%2CRECOVERY_TOKEN_ID_PARAM%3D%2F(%5B%3F%26%5Dtoken_id%3D)%5B%5E%26%23%5D*%2Fgi%3Bfunction%20redactAccountRecoveryToken(e)%7Breturn%20e.replace(RECOVERY_PATH_TOKEN%2C%60%241%24%7BREDACTED_ACCOUNT_RECOVERY_TOKEN%7D%60).replace(RECOVERY_TOKEN_ID_PARAM%2C%60%241%24%7BREDACTED_ACCOUNT_RECOVERY_TOKEN%7D%60)%7Dfunction%20redactAccountRecoveryTokensDeep(e)%7Breturn%20JSON.parse(JSON.stringify(e)%2C(e%2Ct)%3D%3Etypeof%20t%3D%3D%60string%60%3FredactAccountRecoveryToken(t)%3At)%7Dfunction%20isAccountRecoveryPath(e)%7Breturn%20e.toLowerCase().startsWith(ACCOUNT_RECOVERY_PATH_PREFIX)%7Dfunction%20getAdaptiveExperienceData(e%3Ddocument.querySelector(%60shreddit-app%60))%7Blet%20t%3De%3F.getAttribute(%60experience-tier%60)%3Breturn%7Badaptive_experience_context%3At%3D%3D%3D%60standard%60%7C%7Ct%3D%3D%3D%60constrained%60%3F%7Bexperience_tier%3At%7D%3A%7B%7D%7D%7Dconst%20MAX_BATCH_SIZE%3D10%2CBATCH_FLUSH_INTERVAL%3D2e3%2CerrorEventBatch%3D%5B%5D%2CgetCookie%3De%3D%3Edocument.cookie.split(%60%3B%60).map(e%3D%3Ee.trim()).filter(Boolean).map(e%3D%3Ee.split(%60%3D%60)).find((%5Bt%5D)%3D%3Et.trim()%3D%3D%3De)%3F.%5B1%5D%3F%3Fnull%3Blet%20batchFlushTimeout%3Dnull%3Bconst%20queueErrorEvent%3De%3D%3E%7BerrorEventBatch.push(e)%2CerrorEventBatch.length%3E%3D10%3F(batchFlushTimeout%26%26(clearTimeout(batchFlushTimeout)%2CbatchFlushTimeout%3Dnull)%2CflushErrorEventBatch(errorEventBatch))%3AbatchFlushTimeout%7C%7C(batchFlushTimeout%3DsetTimeout(()%3D%3E%7BbatchFlushTimeout%3Dnull%2CerrorEventBatch.length%3E0%26%26flushErrorEventBatch(errorEventBatch)%7D%2C2e3))%7D%2CflushErrorEventBatch%3Dasync(e%2Ct)%3D%3E%7Bif(e.length%3D%3D%3D0)return%3Blet%20n%3D%5B...e%5D%3Be.length%3D0%3Btry%7B(await%20fetch(%60%2Fsvc%2Fshreddit%2Fclient-errors%60%2C%7Bmethod%3A%60POST%60%2Cheaders%3A%7B%22Content-Type%22%3A%60application%2Fjson%60%7D%2Cbody%3AJSON.stringify(%7Bcsrf_token%3AgetCookie(%60csrf_token%60)%2Cerrors%3An%7D)%2Ckeepalive%3At%3F.keepalive%7D)).status%3E%3D500%26%26(failureModeEnabled%3D!0)%7Dcatch%7BfailureModeEnabled%3D!0%7D%7D%2ChandlePageHide%3D()%3D%3E%7BbatchFlushTimeout%26%26(clearTimeout(batchFlushTimeout)%2CbatchFlushTimeout%3Dnull)%2CflushErrorEventBatch(errorEventBatch%2C%7Bkeepalive%3A!0%7D)%7D%3Bdocument.addEventListener(%60visibilitychange%60%2C()%3D%3E%7Bdocument.visibilityState%3D%3D%3D%60hidden%60%26%26handlePageHide()%7D)%2Cwindow.addEventListener(%60pagehide%60%2ChandlePageHide)%3Blet%20failureModeEnabled%3D!1%3Bconst%20extractErrorMessage%3De%3D%3E%7Blet%20t%3De.exception%3F.values%3F.%5B0%5D%3Breturn!t%3F.type%7C%7C!t%3F.value%3F%60%60%3A%60%24%7Bt.type%7D%3A%20%24%7Bt.value%7D%60%7D%2CgetExceptionStack%3De%3D%3E%7Bif(!(e%3D%3D%3Dnull%7C%7Ctypeof%20e!%3D%60object%60%26%26typeof%20e!%3D%60function%60))try%7Blet%7Bstack%3At%7D%3De%3Breturn%20typeof%20t%3D%3D%60string%60%26%26t.length%3E0%3Ft%3Avoid%200%7Dcatch%7Breturn%7D%7D%2CformatSentryStackTrace%3D(e%2Ct)%3D%3E%7Bif(t%3F.frames%3F.length)return%5Be%2C...%5B...t.frames%5D.reverse().map(e%3D%3E%60%20%20%20%20at%20%24%7Be.function%7C%7C%60%3Canonymous%3E%60%7D%20(%24%7Be.filename%7C%7C%60%3Cunknown%3E%60%7D%24%7Be.lineno%3D%3D%3Dvoid%200%3F%60%60%3A%60%3A%24%7Be.lineno%7D%60%7D%24%7Be.colno%3D%3D%3Dvoid%200%3F%60%60%3A%60%3A%24%7Be.colno%7D%60%7D)%60)%5D.join(%60%0A%60)%7D%2CextractErrorStack%3D(e%2Ct%2Cn)%3D%3EgetExceptionStack(t.originalException)%3F%3FgetExceptionStack(t.syntheticException)%3F%3FformatSentryStackTrace(n%2Ce.exception%3F.values%5B0%5D%3F.stacktrace)%3F%3FformatSentryStackTrace(n%2Ce.stacktrace)%3F%3FError(n).stack%3F%3Fn%2CredactEventOnAccountRecoveryPage%3De%3D%3EisAccountRecoveryPath(window.location.pathname)%3FredactAccountRecoveryTokensDeep(e)%3Ae%2CsentryBeforeSend%3D(e%2Ct)%3D%3E%7Bif(filterEvent(t))return%20null%3Blet%20n%3DMath.random()%3C(SENTRY_CONFIG.sampleRate%3F%3F.004)%3Bif(!failureModeEnabled%26%26e.exception)%7Blet%20n%3D%60unknown%60%2Cr%3D%60unknown%60%2Ci%3Ddocument.querySelector(%60shreddit-app%60)%2Ca%3Di%3F.getAttribute(%60release%60)%3BcustomElements.get(%60shreddit-app%60)%26%26typeof%20i%3F._trackEvent%3D%3D%60function%60%26%26(n%3Di.pageType%7C%7C%60unknown%60%2Cr%3Di.routeName%7C%7C%60unknown%60)%3Blet%20o%3DextractErrorMessage(e)%3Bo%26%26queueErrorEvent(redactEventOnAccountRecoveryPage(%7Bmessage%3Ao%2Cstack%3AextractErrorStack(e%2Ct%2Co)%2Cpage_type%3An%2Croute_name%3Ar%2C...a%3F%7Brelease%3Aa%7D%3A%7B%7D%2CctData%3Ai%3F.ctData%2C...getAdaptiveExperienceData(i)%7D))%7Dreturn%20n%3FredactEventOnAccountRecoveryPage(e)%3Anull%7D%2CinitializeSentry%3D(e%3DsentryLazyLoader)%3D%3E%7Be(window%2Cdocument%2C%60script%60%2C%60onerror%60%2C%60onunhandledrejection%60%2C%60Sentry%60%2C%7Benabled%3ASENTRY_CONFIG.enabled%2Cdsn%3ASENTRY_CONFIG.dsn%2Cenvironment%3ASENTRY_CONFIG.environment%2Crelease%3A%60268ab9eb01ecab3717ae053e6660290cc7eb602d%60%2CattachStacktrace%3A!0%2CbeforeSend%3AsentryBeforeSend%7D)%7D%3BinitializeSentry()%3B",
+                             "[TRACE +833ms] tab-1 req GET data:text/javascript,let%20navPromise%2ChasNativeNavigation%3Dtypeof%20window%3C%60u%60%26%26!!window.navigation%3Basync%20function%20getNavigation()%7Bif(!navPromise)if(prefersNavigationPolyfill())%7Bvar%20t%3BnavPromise%3D(t%3Dwindow).__shredditNavigationPolyfillInstall%3F%3F(t.__shredditNavigationPolyfillInstall%3DinstallPolyfill())%7Delse%20navPromise%3Dwindow.navigation%3FPromise.resolve(!1)%3AinstallPolyfill()%3Breturn%20await%20navPromise%2Cwindow.navigation%7Dfunction%20prefersNavigationPolyfill()%7Breturn%20document.documentElement.hasAttribute(%60data-prefer-navigation-polyfill%60)%26%26%2F%5Cb(%3F%3AFirefox%7CFxiOS)%5C%2F%2Fi.test(window.navigator.userAgent)%7Dasync%20function%20installPolyfill()%7Btry%7Blet%7BapplyPolyfill%3Ae%7D%3Dawait%20import(%60https%3A%2F%2Fwww.redditstatic.com%2Fshreddit%2Fapply-polyfill-V7rfsCUB.js%60)%3Breturn%20e()%2C!0%7Dcatch(e)%7Breturn%20window.Sentry%3F.captureException(Error(%60Navigation%20polyfill%20failed%20to%20initialize.%60%2C%7Bcause%3Ae%7D))%2C!1%7D%7Dconst%20sentryLazyLoader%3D(e%2Ct%2Cr%2Ci%2Ca%2Co%2Cs)%3D%3E%7Bvar%20c%3D!0%2Cl%3D!1%2Cu%3D!1%2Cd%3D%5B%5D%2Cf%3Dfunction(e)%7B(%60e%60in%20e%7C%7C%60p%60in%20e%7C%7Ce.f%26%26e.f.indexOf(%60capture%60)%3E-1%7C%7Ce.f%26%26e.f.indexOf(%60withScope%60)%3E-1%7C%7Ce.f%26%26e.f.indexOf(%60showReportDialog%60)%3E-1)%26%26c%26%26p(d)%2Cf.data.push(e)%7D%3Bf.data%3D%5B%5D%3Bfunction%20p(t)%7Bif(u)return%3Bu%3D!0%3Bfunction%20r()%7BgetNavigation().then(()%3D%3Eimport(%60https%3A%2F%2Fwww.redditstatic.com%2Fshreddit%2Fsentry-BnateBsO.js%60)).then(n%3D%3E%7Btry%7Be%5Bo%5D%3Dn.default%2Ce%5Bi%5D%3Dh%2Ce%5Ba%5D%3Dg%3Bvar%20r%3De%5Bo%5D%2Cc%3Dr.init%3Br.init%3Dfunction(e)%7Bvar%20t%3Ds%3Bfor(var%20n%20in%20e)Object.prototype.hasOwnProperty.call(e%2Cn)%26%26(t%5Bn%5D%3De%5Bn%5D)%3Bc(t)%7D%2Cm(t%2Cr)%7Dcatch(e)%7Bconsole.error(e)%7D%7D)%7D%60requestIdleCallback%60in%20e%3Fe.requestIdleCallback(r%2C%7Btimeout%3A3e3%7D)%3Ae.setTimeout(r%2C0)%7Dfunction%20m(t%2Cn)%7Btry%7Bfor(var%20r%3Df.data%2Co%3D0%3Bo%3Ct.length%3Bo%2B%2B)typeof%20t%5Bo%5D%3D%3D%60function%60%26%26t%5Bo%5D()%3Bvar%20s%3D!1%2Cc%3De.__SENTRY__%3Bc!%3D%3Dvoid%200%26%26c.hub%26%26c.hub.getClient()%26%26(s%3D!0)%3Bfor(var%20l%3D!1%2Co%3D0%3Bo%3Cr.length%3Bo%2B%2B)if(r%5Bo%5D.f)%7Bl%3D!0%3Bvar%20u%3Dr%5Bo%5D%3Bs%3D%3D%3D!1%26%26u.f!%3D%3D%60init%60%26%26n.init()%2Cs%3D!0%2Cu.f%26%26n%5Bu.f%5D.apply(n%2Cu.a)%7Ds%3D%3D%3D!1%26%26l%3D%3D%3D!1%26%26n.init()%3Bfor(var%20d%3De%5Bi%5D%2Cp%3De%5Ba%5D%2Co%3D0%3Bo%3Cr.length%3Bo%2B%2B)%60e%60in%20r%5Bo%5D%26%26d%3Fd.apply(e%2Cr%5Bo%5D.e)%3A%60p%60in%20r%5Bo%5D%26%26p%26%26p.apply(e%2C%5Br%5Bo%5D.p%5D)%7Dcatch(e)%7Bconsole.error(e)%7D%7De%5Bo%5D%3De%5Bo%5D%7C%7C%7B%7D%2Ce%5Bo%5D.onLoad%3Dfunction(e)%7Bd.push(e)%2C!(c%26%26!l)%26%26p(d)%7D%2Ce%5Bo%5D.forceLoad%3Dfunction()%7Bl%3D!0%2Cc%26%26setTimeout(function()%7Bp(d)%7D)%7D%2C%5B%60init%60%2C%60addBreadcrumb%60%2C%60captureMessage%60%2C%60captureException%60%2C%60captureEvent%60%2C%60configureScope%60%2C%60withScope%60%2C%60showReportDialog%60%5D.forEach(function(t)%7Be%5Bo%5D%5Bt%5D%3Dfunction()%7Bf(%7Bf%3At%2Ca%3Aarguments%7D)%7D%7D)%3Bvar%20h%3De%5Bi%5D%3Be%5Bi%5D%3Dfunction(t%2Cn%2Cr%2Ci%2Ca)%7Bf(%7Be%3A%5B%5D.slice.call(arguments)%7D)%2Ch%26%26h.apply(e%2Carguments)%7D%3Bvar%20g%3De%5Ba%5D%3Be%5Ba%5D%3Dfunction(t)%7Bf(%7Bp%3A%60reason%60in%20t%3Ft.reason%3A%60detail%60in%20t%26%26%60reason%60in%20t.detail%3Ft.detail.reason%3At%7D)%2Cg%26%26g.apply(e%2Carguments)%7D%2Cc%7C%7CsetTimeout(function()%7Bp(d)%7D)%7D%3Bvar%20browsers_list_default%3D%2FEdge%3F%5C%2F(1%7B2%7D%5B6-9%5D%7C1%5B2-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)%7CFirefox%5C%2F(1%7B2%7D%5B7-9%5D%7C1%5B2-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)%7CChrom(ium%7Ce)%5C%2F(4%5B1-9%5D%7C%5B5-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5C.%5Cd%2B(%5C.%5Cd%2B%7C)(%5B%5Cd.%5D%2B%24%7C.*Safari%5C%2F(%3F!%5B%5Cd.%5D%2B%20Edge%5C%2F%5B%5Cd.%5D%2B%24))%7C(Maci%7CX1%7B2%7D).%2B%20Version%5C%2F(15%5C.%5Cd%2B%7C(1%5B6-9%5D%7C%5B2-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5C.%5Cd%2B)(%5B%2C.%5D%5Cd%2B%7C)(%20%5C(%5Cw%2B%5C)%7C)(%20Mobile%5C%2F%5Cw%2B%7C)%20Safari%5C%2F%7CChrome.%2BOPR%5C%2F(10%5B1-9%5D%7C1%5B1-9%5D%5Cd%7C%5B2-9%5D%5Cd%7B2%7D%7C%5Cd%7B4%2C%7D)%5C.%5Cd%2B%5C.%5Cd%2B%7C(CPU%5B%20%2B%5DOS%7CiPhone%5B%20%2B%5DOS%7CCPU%5B%20%2B%5DiPhone%7CCPU%20IPhone%20OS%7CCPU%20iPad%20OS)%5B%20%2B%5D%2B(15%5B._%5D%5Cd%2B%7C(1%5B6-9%5D%7C%5B2-9%5D%5Cd%7C%5Cd%7B3%2C%7D)%5B._%5D%5Cd%2B)(%5B._%5D%5Cd%2B%7C)%2F%3Bconst%20getErrorStringProperty%3D(e%2Ct)%3D%3E%7Bif(!(e%3D%3D%3Dnull%7C%7Ctypeof%20e!%3D%60object%60%26%26typeof%20e!%3D%60function%60))try%7Blet%20n%3De%5Bt%5D%3Breturn%20typeof%20n%3D%3D%60string%60%3Fn%3Avoid%200%7Dcatch%7Breturn%7D%7D%2CmessageFilterStrings%3D%5B%60window.performance.mark%20is%20not%20a%20function%60%2C%60performance.getEntriesByName%20is%20not%20a%20function%60%2C%60window.queueMicrotask%20is%20not%20a%20function%60%2C%60runCustomize%20is%20not%20defined%60%2C%60require%20is%20not%20defined%60%2C%60n.assignedElements%20is%20not%20a%20function%60%2C%60SymBrowser_ModifyAnchorTagWithTarget%60%2C%60ibFindAllVideos%60%2C%60Unexpected%20token%20\u0027for\u0027%60%5D%2CfilterBasedOnMessage%3De%3D%3E%7Blet%20t%3DgetErrorStringProperty(e.originalException%2C%60message%60)%3Breturn!!messageFilterStrings.some(e%3D%3Et%3F.includes(e))%7D%2CstackFilterStrings%3D%5B%60findTopmostVisibleElement%60%2C%60%40virtualstate%2Fnavigation%2Ftransition%2Fabort%60%5D%2CfilterBasedOnStack%3De%3D%3E%7Blet%20t%3DgetErrorStringProperty(e.originalException%2C%60stack%60)%3Breturn!!stackFilterStrings.some(e%3D%3Et%3F.includes(e))%7D%2CfilterBasedOnUserAgent%3De%3D%3E!browsers_list_default.test(e)%2CfilterEvent%3De%3D%3E%7Blet%20t%3DfilterBasedOnUserAgent(navigator.userAgent)%3Breturn!!(filterBasedOnMessage(e)%7C%7CfilterBasedOnStack(e)%7C%7Ct)%7D%2CSENTRY_CLIENT_ERROR_SAMPLE_RATE%3D.004%2CREDACTED_ACCOUNT_RECOVERY_TOKEN%3D%60REDACTED%60%2CACCOUNT_RECOVERY_PATH_PREFIX%3D%60%2Faccount%2Frecovery%2F%60%2CRECOVERY_PATH_TOKEN%3DRegExp(%60(%24%7BACCOUNT_RECOVERY_PATH_PREFIX%7D)%5B%5E%2F%3F%23%5D%2B%60%2C%60gi%60)%2CRECOVERY_TOKEN_ID_PARAM%3D%2F(%5B%3F%26%5Dtoken_id%3D)%5B%5E%26%23%5D*%2Fgi%3Bfunction%20redactAccountRecoveryToken(e)%7Breturn%20e.replace(RECOVERY_PATH_TOKEN%2C%60%241%24%7BREDACTED_ACCOUNT_RECOVERY_TOKEN%7D%60).replace(RECOVERY_TOKEN_ID_PARAM%2C%60%241%24%7BREDACTED_ACCOUNT_RECOVERY_TOKEN%7D%60)%7Dfunction%20redactAccountRecoveryTokensDeep(e)%7Breturn%20JSON.parse(JSON.stringify(e)%2C(e%2Ct)%3D%3Etypeof%20t%3D%3D%60string%60%3FredactAccountRecoveryToken(t)%3At)%7Dfunction%20isAccountRecoveryPath(e)%7Breturn%20e.toLowerCase().startsWith(ACCOUNT_RECOVERY_PATH_PREFIX)%7Dfunction%20getAdaptiveExperienceData(e%3Ddocument.querySelector(%60shreddit-app%60))%7Blet%20t%3De%3F.getAttribute(%60experience-tier%60)%3Breturn%7Badaptive_experience_context%3At%3D%3D%3D%60standard%60%7C%7Ct%3D%3D%3D%60constrained%60%3F%7Bexperience_tier%3At%7D%3A%7B%7D%7D%7Dconst%20MAX_BATCH_SIZE%3D10%2CBATCH_FLUSH_INTERVAL%3D2e3%2CerrorEventBatch%3D%5B%5D%2CgetCookie%3De%3D%3Edocument.cookie.split(%60%3B%60).map(e%3D%3Ee.trim()).filter(Boolean).map(e%3D%3Ee.split(%60%3D%60)).find((%5Bt%5D)%3D%3Et.trim()%3D%3D%3De)%3F.%5B1%5D%3F%3Fnull%3Blet%20batchFlushTimeout%3Dnull%3Bconst%20queueErrorEvent%3De%3D%3E%7BerrorEventBatch.push(e)%2CerrorEventBatch.length%3E%3D10%3F(batchFlushTimeout%26%26(clearTimeout(batchFlushTimeout)%2CbatchFlushTimeout%3Dnull)%2CflushErrorEventBatch(errorEventBatch))%3AbatchFlushTimeout%7C%7C(batchFlushTimeout%3DsetTimeout(()%3D%3E%7BbatchFlushTimeout%3Dnull%2CerrorEventBatch.length%3E0%26%26flushErrorEventBatch(errorEventBatch)%7D%2C2e3))%7D%2CflushErrorEventBatch%3Dasync(e%2Ct)%3D%3E%7Bif(e.length%3D%3D%3D0)return%3Blet%20n%3D%5B...e%5D%3Be.length%3D0%3Btry%7B(await%20fetch(%60%2Fsvc%2Fshreddit%2Fclient-errors%60%2C%7Bmethod%3A%60POST%60%2Cheaders%3A%7B%22Content-Type%22%3A%60application%2Fjson%60%7D%2Cbody%3AJSON.stringify(%7Bcsrf_token%3AgetCookie(%60csrf_token%60)%2Cerrors%3An%7D)%2Ckeepalive%3At%3F.keepalive%7D)).status%3E%3D500%26%26(failureModeEnabled%3D!0)%7Dcatch%7BfailureModeEnabled%3D!0%7D%7D%2ChandlePageHide%3D()%3D%3E%7BbatchFlushTimeout%26%26(clearTimeout(batchFlushTimeout)%2CbatchFlushTimeout%3Dnull)%2CflushErrorEventBatch(errorEventBatch%2C%7Bkeepalive%3A!0%7D)%7D%3Bdocument.addEventListener(%60visibilitychange%60%2C()%3D%3E%7Bdocument.visibilityState%3D%3D%3D%60hidden%60%26%26handlePageHide()%7D)%2Cwindow.addEventListener(%60pagehide%60%2ChandlePageHide)%3Blet%20failureModeEnabled%3D!1%3Bconst%20extractErrorMessage%3De%3D%3E%7Blet%20t%3De.exception%3F.values%3F.%5B0%5D%3Breturn!t%3F.type%7C%7C!t%3F.value%3F%60%60%3A%60%24%7Bt.type%7D%3A%20%24%7Bt.value%7D%60%7D%2CgetExceptionStack%3De%3D%3E%7Bif(!(e%3D%3D%3Dnull%7C%7Ctypeof%20e!%3D%60object%60%26%26typeof%20e!%3D%60function%60))try%7Blet%7Bstack%3At%7D%3De%3Breturn%20typeof%20t%3D%3D%60string%60%26%26t.length%3E0%3Ft%3Avoid%200%7Dcatch%7Breturn%7D%7D%2CformatSentryStackTrace%3D(e%2Ct)%3D%3E%7Bif(t%3F.frames%3F.length)return%5Be%2C...%5B...t.frames%5D.reverse().map(e%3D%3E%60%20%20%20%20at%20%24%7Be.function%7C%7C%60%3Canonymous%3E%60%7D%20(%24%7Be.filename%7C%7C%60%3Cunknown%3E%60%7D%24%7Be.lineno%3D%3D%3Dvoid%200%3F%60%60%3A%60%3A%24%7Be.lineno%7D%60%7D%24%7Be.colno%3D%3D%3Dvoid%200%3F%60%60%3A%60%3A%24%7Be.colno%7D%60%7D)%60)%5D.join(%60%0A%60)%7D%2CextractErrorStack%3D(e%2Ct%2Cn)%3D%3EgetExceptionStack(t.originalException)%3F%3FgetExceptionStack(t.syntheticException)%3F%3FformatSentryStackTrace(n%2Ce.exception%3F.values%5B0%5D%3F.stacktrace)%3F%3FformatSentryStackTrace(n%2Ce.stacktrace)%3F%3FError(n).stack%3F%3Fn%2CredactEventOnAccountRecoveryPage%3De%3D%3EisAccountRecoveryPath(window.location.pathname)%3FredactAccountRecoveryTokensDeep(e)%3Ae%2CsentryBeforeSend%3D(e%2Ct)%3D%3E%7Bif(filterEvent(t))return%20null%3Blet%20n%3DMath.random()%3C(SENTRY_CONFIG.sampleRate%3F%3F.004)%3Bif(!failureModeEnabled%26%26e.exception)%7Blet%20n%3D%60unknown%60%2Cr%3D%60unknown%60%2Ci%3Ddocument.querySelector(%60shreddit-app%60)%2Ca%3Di%3F.getAttribute(%60release%60)%3BcustomElements.get(%60shreddit-app%60)%26%26typeof%20i%3F._trackEvent%3D%3D%60function%60%26%26(n%3Di.pageType%7C%7C%60unknown%60%2Cr%3Di.routeName%7C%7C%60unknown%60)%3Blet%20o%3DextractErrorMessage(e)%3Bo%26%26queueErrorEvent(redactEventOnAccountRecoveryPage(%7Bmessage%3Ao%2Cstack%3AextractErrorStack(e%2Ct%2Co)%2Cpage_type%3An%2Croute_name%3Ar%2C...a%3F%7Brelease%3Aa%7D%3A%7B%7D%2CctData%3Ai%3F.ctData%2C...getAdaptiveExperienceData(i)%7D))%7Dreturn%20n%3FredactEventOnAccountRecoveryPage(e)%3Anull%7D%2CinitializeSentry%3D(e%3DsentryLazyLoader)%3D%3E%7Be(window%2Cdocument%2C%60script%60%2C%60onerror%60%2C%60onunhandledrejection%60%2C%60Sentry%60%2C%7Benabled%3ASENTRY_CONFIG.enabled%2Cdsn%3ASENTRY_CONFIG.dsn%2Cenvironment%3ASENTRY_CONFIG.environment%2Crelease%3A%60268ab9eb01ecab3717ae053e6660290cc7eb602d%60%2CattachStacktrace%3A!0%2CbeforeSend%3AsentryBeforeSend%7D)%7D%3BinitializeSentry()%3B"
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "facebook",
+        "mode":  "shields_on",
+        "url":  "https://www.facebook.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9284,
+        "status":  "complete",
+        "png_bytes":  752659,
+        "req_count":  191,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  90,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  11.30,
+                              "p95_match_us":  84.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  16,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.facebook.com/",
+                      "title":  "Facebook – log in or sign up",
+                      "ready":  "complete",
+                      "textLen":  554,
+                      "elems":  396,
+                      "svgs":  2,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  847,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "facebook",
+        "mode":  "shields_off",
+        "url":  "https://www.facebook.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9114,
+        "status":  "complete",
+        "png_bytes":  753093,
+        "req_count":  191,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  90,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  0.80,
+                              "p95_match_us":  22.00,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.facebook.com/",
+                      "title":  "Facebook – log in or sign up",
+                      "ready":  "complete",
+                      "textLen":  554,
+                      "elems":  395,
+                      "svgs":  2,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  847,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "wikipedia",
+        "mode":  "shields_on",
+        "url":  "https://vi.wikipedia.org/wiki/Vi%E1%BB%87t_Nam",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9605,
+        "status":  "complete",
+        "png_bytes":  395681,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  393,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  9.90,
+                              "p95_match_us":  64.10,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  115,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://vi.wikipedia.org/wiki/Vi%E1%BB%87t_Nam",
+                      "title":  "Việt Nam – Wikipedia tiếng Việt",
+                      "ready":  "complete",
+                      "textLen":  194461,
+                      "elems":  20061,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  205,
+                      "imgsLoaded":  205,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  74927,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "wikipedia",
+        "mode":  "shields_off",
+        "url":  "https://vi.wikipedia.org/wiki/Vi%E1%BB%87t_Nam",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9444,
+        "status":  "complete",
+        "png_bytes":  411077,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  393,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.10,
+                              "p95_match_us":  13.90,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  109,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://vi.wikipedia.org/wiki/Vi%E1%BB%87t_Nam",
+                      "title":  "Việt Nam – Wikipedia tiếng Việt",
+                      "ready":  "complete",
+                      "textLen":  194533,
+                      "elems":  20081,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  205,
+                      "imgsLoaded":  205,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  74927,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "mdn",
+        "mode":  "shields_on",
+        "url":  "https://developer.mozilla.org/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9119,
+        "status":  "complete",
+        "png_bytes":  271435,
+        "req_count":  102,
+        "console_errors":  1,
+        "console_warns":  0,
+        "uncaught_exceptions":  1,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  94,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  7.80,
+                              "p95_match_us":  85.90,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://developer.mozilla.org/en-US/",
+                      "title":  "MDN Web Docs",
+                      "ready":  "complete",
+                      "textLen":  4165,
+                      "elems":  722,
+                      "svgs":  5,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2872,
+                      "scrollWidth":  2723,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  true,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                         ],
+        "first_uncaught":  [
+                               "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "mdn",
+        "mode":  "shields_off",
+        "url":  "https://developer.mozilla.org/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9078,
+        "status":  "complete",
+        "png_bytes":  271435,
+        "req_count":  102,
+        "console_errors":  1,
+        "console_warns":  0,
+        "uncaught_exceptions":  1,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  94,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.10,
+                              "p95_match_us":  16.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  18,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://developer.mozilla.org/en-US/",
+                      "title":  "MDN Web Docs",
+                      "ready":  "complete",
+                      "textLen":  4165,
+                      "elems":  721,
+                      "svgs":  5,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2872,
+                      "scrollWidth":  2723,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  true,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                         ],
+        "first_uncaught":  [
+                               "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.error] Error at :0:1 uncaught exception: undefined"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "bbc",
+        "mode":  "shields_on",
+        "url":  "https://www.bbc.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9151,
+        "status":  "complete",
+        "png_bytes":  28776,
+        "req_count":  2,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  1,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  36.10,
+                              "p95_match_us":  36.10,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  19,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.bbc.com/",
+                      "title":  "Error loading page",
+                      "ready":  "complete",
+                      "textLen":  57,
+                      "elems":  6,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  726,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "  tab-1 status=complete url=https://www.bbc.com/ title=\"Error loading page\" hist=1 back=false fwd=false"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "bbc",
+        "mode":  "shields_off",
+        "url":  "https://www.bbc.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9318,
+        "status":  "complete",
+        "png_bytes":  28776,
+        "req_count":  2,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  1,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  14.30,
+                              "p95_match_us":  14.30,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.bbc.com/",
+                      "title":  "Error loading page",
+                      "ready":  "complete",
+                      "textLen":  57,
+                      "elems":  5,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  0,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  726,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "  tab-1 status=complete url=https://www.bbc.com/ title=\"Error loading page\" hist=1 back=false fwd=false"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "amazon",
+        "mode":  "shields_on",
+        "url":  "https://www.amazon.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  29405,
+        "status":  "complete",
+        "png_bytes":  734762,
+        "req_count":  132,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  1,
+        "shields_stats":  {
+                              "evaluated_requests":  125,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  2,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  1,
+                              "median_match_us":  11.10,
+                              "p95_match_us":  86.30,
+                              "blocked_by_type":  {
+                                                      "Subdocument":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.amazon.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20008,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  2,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.amazon.com/",
+                      "title":  "Amazon.com. Spend less. Smile more.",
+                      "ready":  "complete",
+                      "textLen":  2195,
+                      "elems":  1588,
+                      "svgs":  8,
+                      "uses":  0,
+                      "imgs":  40,
+                      "imgsLoaded":  40,
+                      "imgsBroken":  0,
+                      "vids":  2,
+                      "ytd":  0,
+                      "scrollHeight":  1642,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +4130ms] tab-1 SHIELDS_BLOCK (Subdocument) https://s.amazon-adsystem.com/iu3?d=amazon.com\u0026slot=navFooter\u0026a2=0101095ff2d1e4e41d5344a049c696a4a985e434d20a39e1afd0efe9e90a7eef50ef\u0026old_oo=0\u0026ts=1798438747986\u0026s=Ae3SAYqFdJdLAM94LoIynWxRL7xbiw9HM_n-mPPjQRIf\u0026gdpr_consent=\u0026gdpr_consent_avl=\u0026cb=1798438747986"
+                           ]
+    },
+    {
+        "site":  "amazon",
+        "mode":  "shields_off",
+        "url":  "https://www.amazon.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9349,
+        "status":  "complete",
+        "png_bytes":  742017,
+        "req_count":  217,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  210,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.00,
+                              "p95_match_us":  30.90,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  21,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  2,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.amazon.com/",
+                      "title":  "Amazon.com. Spend less. Smile more.",
+                      "ready":  "complete",
+                      "textLen":  2207,
+                      "elems":  1491,
+                      "svgs":  8,
+                      "uses":  0,
+                      "imgs":  40,
+                      "imgsLoaded":  40,
+                      "imgsBroken":  0,
+                      "vids":  2,
+                      "ytd":  0,
+                      "scrollHeight":  1658,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "microsoft",
+        "mode":  "shields_on",
+        "url":  "https://www.microsoft.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  44494,
+        "status":  "complete",
+        "png_bytes":  467363,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  313,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  11.40,
+                              "p95_match_us":  102.60,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20017,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  null,
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "microsoft",
+        "mode":  "shields_off",
+        "url":  "https://www.microsoft.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  41075,
+        "status":  "complete",
+        "png_bytes":  467362,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  311,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.10,
+                              "p95_match_us":  13.80,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20007,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  null,
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "chatgpt",
+        "mode":  "shields_on",
+        "url":  "https://chatgpt.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  8979,
+        "status":  "complete",
+        "png_bytes":  138295,
+        "req_count":  231,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  208,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  6.30,
+                              "p95_match_us":  51.00,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://chatgpt.com/",
+                      "title":  "ChatGPT: Chat, Work, Create \u0026 Code with AI",
+                      "ready":  "complete",
+                      "textLen":  594,
+                      "elems":  918,
+                      "svgs":  62,
+                      "uses":  52,
+                      "imgs":  2,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  892,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "chatgpt",
+        "mode":  "shields_off",
+        "url":  "https://chatgpt.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9065,
+        "status":  "complete",
+        "png_bytes":  140316,
+        "req_count":  232,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  208,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  0.90,
+                              "p95_match_us":  16.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  16,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://chatgpt.com/",
+                      "title":  "ChatGPT: Chat, Work, Create \u0026 Code with AI",
+                      "ready":  "complete",
+                      "textLen":  608,
+                      "elems":  929,
+                      "svgs":  64,
+                      "uses":  54,
+                      "imgs":  2,
+                      "imgsLoaded":  1,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  892,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "notion",
+        "mode":  "shields_on",
+        "url":  "https://www.notion.so/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  31108,
+        "status":  "complete",
+        "png_bytes":  378909,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  514,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  6.80,
+                              "p95_match_us":  47.10,
+                              "blocked_by_type":  {
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.notion.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20015,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.notion.com/",
+                      "title":  "A shared brain for your team and agents | Notion",
+                      "ready":  "complete",
+                      "textLen":  3324,
+                      "elems":  2239,
+                      "svgs":  126,
+                      "uses":  15,
+                      "imgs":  102,
+                      "imgsLoaded":  102,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  6351,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.info] 2026-12-28T06:21:30.059Z [error] eventTrailApiHelpers: initialize {\"error\": {\"name\": \"TypeError\", \"message\": \"can\u0027t access property \\\"request\\\", navigator.locks is undefined\", \"stack\": \"@https://www.notion.com/_next/static/chunks/26nmz_3f-c33d.js:2:22214\\n$\u003c/\u003c@https://www.notion.com/_next/static/chunks/26nmz_3f-c33d.js:2:12015\\n$\u003c@https://www.notion.com/_next/static/chunks/26nmz_3f-c33d.js:2:11394\\n\"}}"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "notion",
+        "mode":  "shields_off",
+        "url":  "https://www.notion.so/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  29311,
+        "status":  "complete",
+        "png_bytes":  378114,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  605,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  0.80,
+                              "p95_match_us":  14.20,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20014,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.notion.com/",
+                      "title":  "A shared brain for your team and agents | Notion",
+                      "ready":  "complete",
+                      "textLen":  3230,
+                      "elems":  2270,
+                      "svgs":  126,
+                      "uses":  15,
+                      "imgs":  107,
+                      "imgsLoaded":  105,
+                      "imgsBroken":  2,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  6351,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.info] 2026-12-28T06:22:01.369Z [error] eventTrailApiHelpers: initialize {\"error\": {\"name\": \"TypeError\", \"message\": \"can\u0027t access property \\\"request\\\", navigator.locks is undefined\", \"stack\": \"@https://www.notion.com/_next/static/chunks/26nmz_3f-c33d.js:2:22214\\n$\u003c/\u003c@https://www.notion.com/_next/static/chunks/26nmz_3f-c33d.js:2:12015\\n$\u003c@https://www.notion.com/_next/static/chunks/26nmz_3f-c33d.js:2:11394\\n\"}}"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "vnexpress",
+        "mode":  "shields_on",
+        "url":  "https://vnexpress.net/",
+        "exit_code":  1,
+        "timed_out":  false,
+        "elapsed_ms":  9465,
+        "status":  "unknown",
+        "png_bytes":  0,
+        "req_count":  257,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  43,
+        "shields_stats":  null,
+        "screenshot_meta":  null,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://vnexpress.net/",
+                      "title":  "Báo VnExpress - Báo tiếng Việt nhiều người xem nhất",
+                      "ready":  "interactive",
+                      "textLen":  8656,
+                      "elems":  1645,
+                      "svgs":  89,
+                      "uses":  84,
+                      "imgs":  54,
+                      "imgsLoaded":  6,
+                      "imgsBroken":  30,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  6717,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "SERVO SHELL ERROR: render error: navigation superseded during screenshot (expected gen 13, now 14)"
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +358ms] tab-1 SHIELDS_BLOCK (Script) https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+                               "[TRACE +358ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/prebid.js",
+                               "[TRACE +358ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/do_pc_vne_home_home.js",
+                               "[TRACE +397ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/inventory.js",
+                               "[TRACE +397ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-N3FNJF",
+                               "[TRACE +397ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/prebid.js",
+                               "[TRACE +397ms] tab-1 SHIELDS_BLOCK (Script) https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+                               "[TRACE +397ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/do_pc_vne_home_home.js",
+                               "[TRACE +397ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/dfpbrand.js",
+                               "[TRACE +397ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/zone/1000000/do_pc_home_1000000.js",
+                               "[TRACE +398ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-NMB96XWK",
+                               "[TRACE +398ms] tab-1 SHIELDS_BLOCK (Script) https://www.google-analytics.com/analytics.js",
+                               "[TRACE +398ms] tab-1 SHIELDS_BLOCK (Script) https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+                               "[TRACE +398ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/delivery/dfp/dfpbrand.js",
+                               "[TRACE +398ms] tab-1 SHIELDS_BLOCK (Script) https://s.eclick.vn/zone/1000000/do_pc_home_1000000.js"
+                           ]
+    },
+    {
+        "site":  "vnexpress",
+        "mode":  "shields_off",
+        "url":  "https://vnexpress.net/",
+        "exit_code":  1,
+        "timed_out":  false,
+        "elapsed_ms":  13767,
+        "status":  "unknown",
+        "png_bytes":  0,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  null,
+        "screenshot_meta":  null,
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://vnexpress.net/",
+                      "title":  "Báo VnExpress - Báo tiếng Việt nhiều người xem nhất",
+                      "ready":  "loading",
+                      "textLen":  3741,
+                      "elems":  803,
+                      "svgs":  39,
+                      "uses":  39,
+                      "imgs":  28,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  0,
+                      "vids":  1,
+                      "ytd":  0,
+                      "scrollHeight":  3857,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "SERVO SHELL ERROR: render error: navigation superseded during screenshot (expected gen 3, now 4)"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "thanhnien",
+        "mode":  "shields_on",
+        "url":  "https://thanhnien.vn/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9124,
+        "status":  "complete",
+        "png_bytes":  960812,
+        "req_count":  295,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  5,
+        "shields_stats":  {
+                              "evaluated_requests":  404,
+                              "blocked_requests":  15,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  9.40,
+                              "p95_match_us":  71.80,
+                              "blocked_by_type":  {
+                                                      "Script":  8,
+                                                      "Image":  7
+                                                  },
+                              "blocked_by_site":  {
+                                                      "thanhnien.vn":  15
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  16,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://thanhnien.vn/",
+                      "title":  "Tin tức 24h mới nhất, tin nhanh, tin nóng hàng ngày | Báo Thanh Niên",
+                      "ready":  "complete",
+                      "textLen":  2287,
+                      "elems":  1546,
+                      "svgs":  67,
+                      "uses":  26,
+                      "imgs":  63,
+                      "imgsLoaded":  63,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  5092,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +192ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtag/js?id=G-DDKGVNZ9BG",
+                               "[TRACE +209ms] tab-1 SHIELDS_BLOCK (Script) https://media1.admicro.vn/cms/Arf.min.js",
+                               "[TRACE +209ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-N6KHZR6C",
+                               "[TRACE +846ms] tab-1 SHIELDS_BLOCK (Script) https://media1.admicro.vn/cms/Arf.min.js",
+                               "[TRACE +846ms] tab-1 SHIELDS_BLOCK (Script) https://media1.admicro.vn/ads_codes/ads_code_1.ads"
+                           ]
+    },
+    {
+        "site":  "thanhnien",
+        "mode":  "shields_off",
+        "url":  "https://thanhnien.vn/",
+        "exit_code":  -1,
+        "timed_out":  true,
+        "elapsed_ms":  48265,
+        "status":  "unknown",
+        "png_bytes":  954902,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  1,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  null,
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  2374,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://thanhnien.vn/",
+                      "title":  "Tin tức 24h mới nhất, tin nhanh, tin nóng hàng ngày | Báo Thanh Niên",
+                      "ready":  "complete",
+                      "textLen":  2295,
+                      "elems":  1590,
+                      "svgs":  67,
+                      "uses":  26,
+                      "imgs":  64,
+                      "imgsLoaded":  63,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  5092,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+                               "thread \u0027IndexedDBManager\u0027 (15236) panicked at C:\\Users\\lamgi\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\servo-storage-traits-0.9.0\\client_storage.rs:71:35:"
+                           ],
+        "first_failed":  [
+                             "called `Result::unwrap()` on an `Err` value: SerializationError(\"Error in IO: The pipe is being closed. (os error -2147024664).\")"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "shopee",
+        "mode":  "shields_on",
+        "url":  "https://shopee.vn/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  10177,
+        "status":  "complete",
+        "png_bytes":  22310,
+        "req_count":  299,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  1,
+        "shields_stats":  {
+                              "evaluated_requests":  255,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  8.50,
+                              "p95_match_us":  82.60,
+                              "blocked_by_type":  {
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "shopee.vn":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  776,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://shopee.vn/",
+                      "title":  "Shopee Việt Nam | Mua Sắm Online",
+                      "ready":  "complete",
+                      "textLen":  15888,
+                      "elems":  2723,
+                      "svgs":  13,
+                      "uses":  0,
+                      "imgs":  49,
+                      "imgsLoaded":  45,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  4804,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +425ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-WJZQSJF"
+                           ]
+    },
+    {
+        "site":  "shopee",
+        "mode":  "shields_off",
+        "url":  "https://shopee.vn/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11481,
+        "status":  "complete",
+        "png_bytes":  831502,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  295,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  0.90,
+                              "p95_match_us":  19.50,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  1183,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://shopee.vn/",
+                      "title":  "Shopee Việt Nam | Mua Sắm Online",
+                      "ready":  "complete",
+                      "textLen":  6220,
+                      "elems":  1574,
+                      "svgs":  12,
+                      "uses":  0,
+                      "imgs":  40,
+                      "imgsLoaded":  37,
+                      "imgsBroken":  2,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  2695,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "tiki",
+        "mode":  "shields_on",
+        "url":  "https://tiki.vn/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  8988,
+        "status":  "complete",
+        "png_bytes":  787930,
+        "req_count":  259,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  4,
+        "shields_stats":  {
+                              "evaluated_requests":  245,
+                              "blocked_requests":  4,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  9.20,
+                              "p95_match_us":  66.60,
+                              "blocked_by_type":  {
+                                                      "Script":  4
+                                                  },
+                              "blocked_by_site":  {
+                                                      "tiki.vn":  4
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://tiki.vn/",
+                      "title":  "Tiki - Mua hàng online giá tốt, hàng chuẩn, ship nhanh",
+                      "ready":  "complete",
+                      "textLen":  9795,
+                      "elems":  1585,
+                      "svgs":  19,
+                      "uses":  0,
+                      "imgs":  91,
+                      "imgsLoaded":  91,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  5918,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.log] Error DMCA Badge update url failed"
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +617ms] tab-1 SHIELDS_BLOCK (Script) https://cdn.amplitude.com/libs/amplitude-8.18.4-min.gz.js",
+                               "[TRACE +1316ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtag/js?id=GT-KTPLZJF",
+                               "[TRACE +5423ms] tab-1 SHIELDS_BLOCK (Script) https://connect.facebook.net/en_US/sdk.js",
+                               "[TRACE +5423ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-KR9FQH"
+                           ]
+    },
+    {
+        "site":  "tiki",
+        "mode":  "shields_off",
+        "url":  "https://tiki.vn/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  11337,
+        "status":  "complete",
+        "png_bytes":  787930,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  325,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.00,
+                              "p95_match_us":  19.50,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  134,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://tiki.vn/",
+                      "title":  "Tiki - Mua hàng online giá tốt, hàng chuẩn, ship nhanh",
+                      "ready":  "complete",
+                      "textLen":  9939,
+                      "elems":  1667,
+                      "svgs":  19,
+                      "uses":  0,
+                      "imgs":  92,
+                      "imgsLoaded":  91,
+                      "imgsBroken":  1,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  5918,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.log] Error DMCA Badge update url failed"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "zalo_web",
+        "mode":  "shields_on",
+        "url":  "https://chat.zalo.me/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9273,
+        "status":  "complete",
+        "png_bytes":  27271,
+        "req_count":  73,
+        "console_errors":  2,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  70,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  9.80,
+                              "p95_match_us":  108.20,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  30,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://chat.zalo.me/",
+                      "title":  "Zalo",
+                      "ready":  "complete",
+                      "textLen":  17,
+                      "elems":  57,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  2,
+                      "imgsLoaded":  2,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at https://chat.zalo.me/libs/libsignal-protocol.static.js:1:600981 WebCrypto not found",
+                             "[tab-1 console.error] do open indexeddb zlocalstorage undefined"
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.error] Error at https://chat.zalo.me/libs/libsignal-protocol.static.js:1:600981 WebCrypto not found"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "zalo_web",
+        "mode":  "shields_off",
+        "url":  "https://chat.zalo.me/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9168,
+        "status":  "complete",
+        "png_bytes":  27252,
+        "req_count":  73,
+        "console_errors":  2,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  1,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  70,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.20,
+                              "p95_match_us":  27.50,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  28,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://chat.zalo.me/",
+                      "title":  "Zalo",
+                      "ready":  "complete",
+                      "textLen":  17,
+                      "elems":  56,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  2,
+                      "imgsLoaded":  2,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+                             "[tab-1 console.error] Error at https://chat.zalo.me/libs/libsignal-protocol.static.js:1:600981 WebCrypto not found",
+                             "[tab-1 console.error] do open indexeddb zlocalstorage undefined"
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+                             "[tab-1 console.error] Error at https://chat.zalo.me/libs/libsignal-protocol.static.js:1:600981 WebCrypto not found"
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "stackoverflow",
+        "mode":  "shields_on",
+        "url":  "https://stackoverflow.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9120,
+        "status":  "complete",
+        "png_bytes":  97547,
+        "req_count":  25,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  14,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  71.10,
+                              "p95_match_us":  112.10,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  15,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://stackoverflow.com/",
+                      "title":  "Just a moment...",
+                      "ready":  "complete",
+                      "textLen":  265,
+                      "elems":  48,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  1,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "stackoverflow",
+        "mode":  "shields_off",
+        "url":  "https://stackoverflow.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9148,
+        "status":  "complete",
+        "png_bytes":  97511,
+        "req_count":  27,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  13,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  23.00,
+                              "p95_match_us":  32.30,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  17,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://stackoverflow.com/",
+                      "title":  "Just a moment...",
+                      "ready":  "complete",
+                      "textLen":  265,
+                      "elems":  47,
+                      "svgs":  0,
+                      "uses":  0,
+                      "imgs":  1,
+                      "imgsLoaded":  0,
+                      "imgsBroken":  1,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "figma_landing",
+        "mode":  "shields_on",
+        "url":  "https://www.figma.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  21035,
+        "status":  "complete",
+        "png_bytes":  466229,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  1,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  533,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  8.90,
+                              "p95_match_us":  73.60,
+                              "blocked_by_type":  {
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "www.figma.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  11408,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://www.figma.com/",
+                      "title":  "Figma: The collaborative canvas for design, code, and AI",
+                      "ready":  "interactive",
+                      "textLen":  2803,
+                      "elems":  1675,
+                      "svgs":  68,
+                      "uses":  0,
+                      "imgs":  124,
+                      "imgsLoaded":  124,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  8183,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "figma_landing",
+        "mode":  "shields_off",
+        "url":  "https://www.figma.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  41441,
+        "status":  "complete",
+        "png_bytes":  432257,
+        "req_count":  300,
+        "console_errors":  0,
+        "console_warns":  1,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  283,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  0.90,
+                              "p95_match_us":  14.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "frame_ready_fallback",
+                                "capture_ms":  20008,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  null,
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "spotify_landing",
+        "mode":  "shields_on",
+        "url":  "https://open.spotify.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  10007,
+        "status":  "complete",
+        "png_bytes":  103155,
+        "req_count":  188,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  1,
+        "shields_stats":  {
+                              "evaluated_requests":  175,
+                              "blocked_requests":  1,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  8.90,
+                              "p95_match_us":  82.90,
+                              "blocked_by_type":  {
+                                                      "Script":  1
+                                                  },
+                              "blocked_by_site":  {
+                                                      "open.spotify.com":  1
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  420,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://open.spotify.com/",
+                      "title":  "Spotify – Web Player",
+                      "ready":  "complete",
+                      "textLen":  362,
+                      "elems":  472,
+                      "svgs":  23,
+                      "uses":  0,
+                      "imgs":  2,
+                      "imgsLoaded":  2,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+                               "[TRACE +3627ms] tab-1 SHIELDS_BLOCK (Script) https://www.googletagmanager.com/gtm.js?id=GTM-PZHN3VD"
+                           ]
+    },
+    {
+        "site":  "spotify_landing",
+        "mode":  "shields_off",
+        "url":  "https://open.spotify.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9893,
+        "status":  "complete",
+        "png_bytes":  103155,
+        "req_count":  199,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  186,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.00,
+                              "p95_match_us":  20.20,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  405,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://open.spotify.com/",
+                      "title":  "Spotify – Web Player",
+                      "ready":  "complete",
+                      "textLen":  362,
+                      "elems":  476,
+                      "svgs":  23,
+                      "uses":  0,
+                      "imgs":  2,
+                      "imgsLoaded":  2,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  718,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "cloudflare_docs",
+        "mode":  "shields_on",
+        "url":  "https://developers.cloudflare.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9795,
+        "status":  "complete",
+        "png_bytes":  231893,
+        "req_count":  135,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  85,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  1,
+                              "active_rule_count":  130,
+                              "engine_load_ms":  0,
+                              "median_match_us":  7.20,
+                              "p95_match_us":  60.60,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  651,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://developers.cloudflare.com/",
+                      "title":  "Cloudflare Developer Docs | Cloudflare Docs",
+                      "ready":  "complete",
+                      "textLen":  9272,
+                      "elems":  1848,
+                      "svgs":  115,
+                      "uses":  0,
+                      "imgs":  19,
+                      "imgsLoaded":  19,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  7145,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    },
+    {
+        "site":  "cloudflare_docs",
+        "mode":  "shields_off",
+        "url":  "https://developers.cloudflare.com/",
+        "exit_code":  0,
+        "timed_out":  false,
+        "elapsed_ms":  9203,
+        "status":  "complete",
+        "png_bytes":  231893,
+        "req_count":  135,
+        "console_errors":  0,
+        "console_warns":  0,
+        "uncaught_exceptions":  0,
+        "failed_subresources":  0,
+        "shields_blocks":  0,
+        "shields_stats":  {
+                              "evaluated_requests":  85,
+                              "blocked_requests":  0,
+                              "cosmetic_injections":  0,
+                              "active_rule_count":  0,
+                              "engine_load_ms":  0,
+                              "median_match_us":  1.00,
+                              "p95_match_us":  18.70,
+                              "blocked_by_type":  {
+
+                                                  },
+                              "blocked_by_site":  {
+
+                                                  }
+                          },
+        "screenshot_meta":  {
+                                "source":  "servo_take_screenshot",
+                                "capture_ms":  226,
+                                "width":  1280,
+                                "height":  718,
+                                "navigation_generation":  1,
+                                "frame_state":  "presented"
+                            },
+        "bottles_leaked":  false,
+        "probe":  {
+                      "url":  "https://developers.cloudflare.com/",
+                      "title":  "Cloudflare Developer Docs | Cloudflare Docs",
+                      "ready":  "complete",
+                      "textLen":  9272,
+                      "elems":  1847,
+                      "svgs":  115,
+                      "uses":  0,
+                      "imgs":  19,
+                      "imgsLoaded":  19,
+                      "imgsBroken":  0,
+                      "vids":  0,
+                      "ytd":  0,
+                      "scrollHeight":  7145,
+                      "scrollWidth":  1280,
+                      "innerHeight":  718,
+                      "innerWidth":  1280,
+                      "overflowX":  false,
+                      "sw":  false,
+                      "wa":  false,
+                      "caches":  false,
+                      "mse":  false,
+                      "lang":  "en-US"
+                  },
+        "first_errors":  [
+
+                         ],
+        "first_uncaught":  [
+
+                           ],
+        "first_failed":  [
+
+                         ],
+        "blocked_sample":  [
+
+                           ]
+    }
+]
